@@ -23,9 +23,13 @@ const TOO_LONG: &str = "an object identifier has more than 39 contents octets";
 /// [`MAXIMUM_CONTENTS`](Self::MAXIMUM_CONTENTS) of them, so the type never
 /// allocates and its size does not depend on the input.
 ///
-/// The type offers no dotted form and no arcs yet. They come with the
-/// encoder of dotted text and the round trip of ADR-0024, rules 4.3 and
-/// 4.5 (#129).
+/// The type applies only the content check of ADR-0024, rule 4.4, and
+/// the length limit below. It is not yet parsed by `const-oid` and has no
+/// round trip, as rules 4.1 and 4.5 require before an identifier is used
+/// for more than a comparison with known ones: `88 37 03` (2.999.3), for
+/// example, is accepted here, though `const-oid` refuses it. The type
+/// offers no dotted form and no arcs yet. They come with the encoder of
+/// dotted text and the round trip of ADR-0024, rules 4.3 and 4.5 (#129).
 #[derive(Clone)]
 pub struct ObjectIdentifier {
     /// The contents octets, followed by zeros.

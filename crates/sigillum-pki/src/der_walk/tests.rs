@@ -24,9 +24,9 @@ fn limits() -> Limits {
 }
 
 fn depth(levels: u32) -> Limits {
-    Limits::new()
-        .with_depth(EncodingKind::Der, levels)
-        .unwrap_or_default()
+    let limits = Limits::new().with_depth(EncodingKind::Der, levels);
+    assert!(limits.is_ok(), "the depth {levels} is above the maximum");
+    limits.unwrap_or_default()
 }
 
 fn error(kind: ErrorKind, message: &'static str, offset: u64) -> Error {
@@ -450,6 +450,20 @@ fn refused_contents() -> Vec<(Vec<u8>, ErrorKind, &'static str)> {
         ),
         (
             vec![0x2a, 0x81, 0x80, 0x80, 0x80, 0x80, 0x80, 0x00],
+            NotSupported,
+            OID_TOO_LONG,
+        ),
+        // Six octets, and two subidentifiers of five octets: the octets
+        // past the fourth are counted, not toggled.
+        (
+            vec![0x2a, 0x81, 0x80, 0x80, 0x80, 0x80, 0x00],
+            NotSupported,
+            OID_TOO_LONG,
+        ),
+        (
+            vec![
+                0x2a, 0x81, 0x80, 0x80, 0x80, 0x00, 0x81, 0x80, 0x80, 0x80, 0x00,
+            ],
             NotSupported,
             OID_TOO_LONG,
         ),

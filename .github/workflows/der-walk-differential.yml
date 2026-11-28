@@ -38,6 +38,9 @@ jobs:
       - name: Compare the walks over the fuzz corpus
         env:
           SIGILLUM_FUZZ_CORPUS: ${{ github.workspace }}/fuzz-corpus
-        run: >-
-          cargo test --locked -p sigillum-oracle --test der_walk
-          the_walks_agree_on_the_fuzz_corpus_when_given -- --exact --nocapture
+        # The test passes without the corpus, and a filter that matches no
+        # test passes too: the step fails unless exactly that test ran.
+        run: |
+          cargo test --locked -p sigillum-oracle --test der_walk \
+            the_walks_agree_on_the_fuzz_corpus_when_given -- --exact --nocapture 2>&1 | tee "$RUNNER_TEMP/test.log"
+          grep -q "test result: ok. 1 passed" "$RUNNER_TEMP/test.log"

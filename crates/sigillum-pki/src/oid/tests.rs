@@ -106,7 +106,7 @@ fn the_length_is_checked_before_the_contents() {
 }
 
 #[test]
-fn equality_and_hash_ignore_the_unused_octets() -> Result<(), Error> {
+fn a_trailing_zero_subidentifier_makes_another_identifier() -> Result<(), Error> {
     let short = ObjectIdentifier::from_contents(&[0x2a, 0x03])?;
     let long = ObjectIdentifier::from_contents(&[0x2a, 0x03, 0x00])?;
     assert_ne!(short, long);
