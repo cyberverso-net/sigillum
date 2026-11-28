@@ -72,7 +72,7 @@ for name in RUST_NIGHTLY CARGO_FUZZ_VERSION; do
 done
 
 # cargo mutants: the version that the mutation workflows install.
-for file in mutants.yml mutants-config.yml; do
+for file in mutants-shards.yml mutants-config.yml; do
     mutants=$(sed -n 's/.*tool: cargo-mutants@\([0-9.]*\).*/\1/p' "$workflows/$file")
     [ "$(value CARGO_MUTANTS_VERSION)" = "$mutants" ] \
         || differs "CARGO_MUTANTS_VERSION is $(value CARGO_MUTANTS_VERSION), $file installs $mutants"

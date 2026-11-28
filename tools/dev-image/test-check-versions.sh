@@ -72,7 +72,7 @@ cases=(
     "tools/dev-image/versions.env|s/^CARGO_FUZZ_VERSION=.*/CARGO_FUZZ_VERSION=0.13.1/|another cargo fuzz"
     ".github/workflows/fuzz-nightly.yml|s/RUST_NIGHTLY: nightly-[0-9-]*/RUST_NIGHTLY: nightly-2026-01-01/|a fuzzing workflow with another nightly"
     ".github/workflows/fuzz-nightly.yml|s/CARGO_FUZZ_VERSION: [0-9.]*/CARGO_FUZZ_VERSION: 0.13.1/|a fuzzing workflow with another cargo fuzz"
-    ".github/workflows/mutants.yml|s/cargo-mutants@[0-9.]*/cargo-mutants@27.0.0/|a workflow with another cargo mutants"
+    ".github/workflows/mutants-shards.yml|s/cargo-mutants@[0-9.]*/cargo-mutants@27.0.0/|a workflow with another cargo mutants"
     ".github/workflows/mutants-config.yml|s/cargo-mutants@[0-9.]*/cargo-mutants@27.0.0/|a second workflow with another cargo mutants"
     "Cargo.toml|s/^rust-version = .*/rust-version = \"1.90\"/|a workspace with another minimum Rust version"
 )

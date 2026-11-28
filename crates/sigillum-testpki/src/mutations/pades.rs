@@ -34,6 +34,10 @@ pub(crate) const MAX_SIZE: u32 = 8_388_608;
 /// The most cross-reference sections that are followed through `/Prev`.
 const MAX_SECTIONS: usize = 64;
 
+/// The most subsections that a cross-reference section may hold (threat
+/// P2 of the threat model). The sections of the corpus hold four at most.
+const MAX_SUBSECTIONS: usize = 64;
+
 /// The content stream that the incremental update adds to the page.
 pub(crate) const ADDED_CONTENT: &str = "BT /F1 12 Tf 72 740 Td (text added after signing) Tj ET";
 
@@ -115,17 +119,14 @@ fn trailer_entries(text: &str) -> Result<Vec<(&str, &str)>, Unsupported> {
     let bytes = inner.as_bytes();
     let mut entries = Vec::new();
     let mut at = 0;
-    let skip = |mut at: usize| {
-        while bytes.get(at).is_some_and(|&b| is_white(b)) {
-            at += 1;
-        }
-        at
-    };
-    let digits = |mut at: usize| {
-        while bytes.get(at).is_some_and(u8::is_ascii_digit) {
-            at += 1;
-        }
-        at
+    // Each step reads forward over a slice of the text, so that it ends
+    // within the text by construction.
+    let skip = |at: usize| at + bytes[at..].iter().take_while(|&&b| is_white(b)).count();
+    let digits = |at: usize| {
+        at + bytes[at..]
+            .iter()
+            .take_while(|b| b.is_ascii_digit())
+            .count()
     };
     loop {
         at = skip(at);
@@ -139,21 +140,19 @@ fn trailer_entries(text: &str) -> Result<Vec<(&str, &str)>, Unsupported> {
             return Err(NOT_READ);
         }
         let name_start = at + 1;
-        at = name_start;
-        while bytes
-            .get(at)
-            .is_some_and(|&b| !is_white(b) && !is_delimiter(b))
-        {
-            at += 1;
-        }
+        at = name_start
+            + bytes[name_start..]
+                .iter()
+                .take_while(|&&b| !is_white(b) && !is_delimiter(b))
+                .count();
         let name = &inner[name_start..at];
         at = skip(at);
         let value_start = at;
         match bytes.get(at) {
             Some(b'[') => {
                 let end = inner[at..].find(']').ok_or(NOT_READ)? + at;
-                if inner[at + 1..end].contains(['[', '(', ')']) || inner[at + 1..end].contains("<<")
-                {
+                let items = &inner[at + 1..end];
+                if items.contains(['[', '(', ')']) || items.contains("<<") {
                     return Err(NOT_READ);
                 }
                 at = end + 1;
@@ -163,19 +162,18 @@ fn trailer_entries(text: &str) -> Result<Vec<(&str, &str)>, Unsupported> {
             }
             Some(byte) if byte.is_ascii_digit() => {
                 // An integer, or an indirect reference (clause 7.3.10): two
-                // integers and R, separated by white space, R followed by
-                // white space, a delimiter or the end.
+                // integers and R, separated by white space. White space
+                // before R implies the second integer and the white space
+                // before it: `skip` stops at a byte that is not white space,
+                // and `digits` at one that is not a digit. What follows R is
+                // checked by the next step, which accepts only white space,
+                // then the end or the `/` of a name.
                 let first_end = digits(at);
                 let second = skip(first_end);
                 let second_end = digits(second);
                 let r = skip(second_end);
-                let reference = second > first_end
-                    && second_end > second
-                    && r > second_end
+                let reference = r > second_end
                     && bytes.get(r) == Some(&b'R')
-                    && bytes
-                        .get(r + 1)
-                        .is_none_or(|&b| is_white(b) || is_delimiter(b))
                     && integer(&inner[at..first_end]).is_ok()
                     && integer(&inner[second..second_end]).is_ok();
                 at = if reference { r + 1 } else { first_end };
@@ -230,6 +228,11 @@ impl<'a> Section<'a> {
             let start = end + 1;
             let stop = subsection_end(start, count).ok_or(NOT_READ)?;
             let entries = rest.get(start..stop).ok_or(NOT_READ)?;
+            if subsections.len() == MAX_SUBSECTIONS {
+                return Err(Unsupported(
+                    "the cross-reference section has more subsections than the limit",
+                ));
+            }
             subsections.push((first, entries));
             at = stop;
         }
@@ -451,17 +454,21 @@ impl<'a> Pdf<'a> {
         offsets.sort_unstable();
         let xref = out.len();
         out.extend_from_slice(b"xref\n");
-        let mut at = 0;
-        while at < offsets.len() {
-            let mut end = at + 1;
-            while end < offsets.len() && offsets[end].0 == offsets[end - 1].0 + 1 {
-                end += 1;
-            }
-            out.extend_from_slice(format!("{} {}\n", offsets[at].0, end - at).as_bytes());
-            for (_, offset) in &offsets[at..end] {
+        // One subsection per run of consecutive numbers, each run taken
+        // from the slice in turn, and no more than Section::read reads.
+        let runs: Vec<&[(u32, usize)]> = offsets
+            .chunk_by(|before, after| after.0 == before.0 + 1)
+            .collect();
+        if runs.len() > MAX_SUBSECTIONS {
+            return Err(Unsupported(
+                "the update needs more subsections than the limit",
+            ));
+        }
+        for run in runs {
+            out.extend_from_slice(format!("{} {}\n", run[0].0, run.len()).as_bytes());
+            for (_, offset) in run {
                 out.extend_from_slice(format!("{offset:010} 00000 n\r\n").as_bytes());
             }
-            at = end;
         }
         let mut trailer = format!("trailer\n<< /Size {size}");
         for (name, value) in &self.entries {

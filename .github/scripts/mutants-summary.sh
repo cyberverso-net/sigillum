@@ -7,10 +7,11 @@
 # Usage: mutants-summary.sh <threshold> <directory of shards>
 #
 # Each subdirectory of <directory of shards> is the mutants.out directory
-# of cargo-mutants 27.1.0 of one shard, with two files that mutants.yml
-# adds: shard, which holds <index>/<count>, and exit-status, which holds
-# the exit code of cargo mutants. The count of shards comes from these
-# files, so a shard that left no directory is still noticed.
+# of cargo-mutants 27.1.0 of one shard, with two files that
+# mutants-shards.yml adds: shard, which holds <index>/<count>, and
+# exit-status, which holds the exit code of cargo mutants. The count of
+# shards comes from these files, so a shard that left no directory is
+# still noticed.
 #
 # The score is the share of caught mutants among those that the tests
 # ran against: caught / (caught + missed + timeouts). A timeout counts as
@@ -87,9 +88,16 @@ for dir in ${dirs[@]+"${dirs[@]}"}; do
   fi
   # Exit codes of cargo-mutants 27.1.0 (src/exit_code.rs): 0 every mutant
   # caught or nothing to test, 2 missed mutants, 3 timeouts, 4 baseline
-  # failed. Every other code is a failure of the run itself.
+  # failed. mutants-shards.yml stops cargo mutants at the time budget of
+  # the shard, with 124, or 137 when it has to kill it; 137 also follows a
+  # kill by anything else, such as the kernel out of memory. Every other
+  # code is a failure of the run itself.
   case "$status" in
     0 | 2 | 3) ;;
+    124 | 137)
+      problem "$label: cargo mutants was stopped at the time budget of the shard, or killed, before it finished, and its mutants are left out of the counts. Its output is in the log of the job."
+      continue
+      ;;
     4)
       problem "$label: the tests fail without any mutation, so its mutants were not tested. The log of the baseline is in \`log/\` of its artefact."
       continue
