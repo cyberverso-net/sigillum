@@ -448,6 +448,18 @@ fn trailer_entries_are_read_as_written() -> TestResult {
         "<< /X [<< /A 1 >>] >>",
         "<< /X [1 2 >>",
         "<< /X <AB >>",
+        // A nested dictionary is refused even when it would end as a
+        // hexadecimal string.
+        "<< /X <<> >>",
+        // An indirect reference needs white space between its integers
+        // and before R.
+        "<< /Root 1 0R >>",
+        "<< /Root 10 R >>",
+        "<< /Root 1  R >>",
+        "<< /Root 1 0 Rx >>",
+        "<< /Root 1 0 R[1] >>",
+        // A value is not a name.
+        "<< /X /Y 1 >>",
     ] {
         assert!(trailer_entries(refused).is_err(), "{refused}");
     }
@@ -624,6 +636,31 @@ fn the_new_byte_range_must_fit_where_the_old_one_was() -> TestResult {
     assert_eq!(
         &output[value + new.len()..roomy.len()],
         &roomy[value + new.len()..]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_byte_range_at_the_start_of_the_second_range_is_not_a_hexadecimal_string() -> TestResult {
+    // The second range starts at the `[` of the ByteRange itself: the
+    // dictionary is at the end of the gap, so the ranges are around it,
+    // but the gap ends with the space before `[`, not with `>`.
+    let source = synthetic(64, 4, false)?;
+    let open = find(&source, b"/ByteRange [").ok_or("no /ByteRange")? + 11;
+    let close = open + find(&source[open..], b"]").ok_or("no ]")?;
+    let [_, a, _, _] = byte_range(&source)?;
+    let value = format!("[0 {a} {open} {}]", source.len() - open);
+    let space = close + 1 - open + 4;
+    assert!(value.len() <= space, "{value}");
+    let padded = format!("{value:<space$}");
+    let input = [&source[..open], padded.as_bytes(), &source[open + space..]].concat();
+    assert_eq!(input.len(), source.len());
+    assert_eq!(byte_range(&input)?, [0, a, open, source.len() - open]);
+    assert_eq!(
+        wrap_byte_range(&input).err(),
+        Some(Unsupported(
+            "the bytes between the ranges are not a hexadecimal string"
+        ))
     );
     Ok(())
 }
@@ -838,5 +875,26 @@ fn an_object_ends_before_pdf_white_space() -> TestResult {
     let pdf = Pdf::parse(&source)?;
     let output = pdf.update(&[(4, "<< /A 1 >>\u{0}\u{c}\t".to_owned())], &[])?;
     assert_eq!(Pdf::parse(&output)?.object(4)?, b"<< /A 1 >>");
+    Ok(())
+}
+
+/// A cross-reference section at offset 0 with `count` empty subsections
+/// and an empty trailer.
+fn section_of_empty_subsections(count: usize) -> Vec<u8> {
+    format!("xref\n{}trailer\n<<>>\nstartxref\n", "1 0\n".repeat(count)).into_bytes()
+}
+
+#[test]
+fn a_section_holds_at_most_the_limit_of_subsections() -> TestResult {
+    let bytes = section_of_empty_subsections(MAX_SUBSECTIONS);
+    let section = Section::read(&bytes, 0)?;
+    assert_eq!(section.subsections.len(), MAX_SUBSECTIONS);
+    assert_eq!(section.trailer, "<<>>\n");
+    assert_eq!(
+        Section::read(&section_of_empty_subsections(MAX_SUBSECTIONS + 1), 0).err(),
+        Some(Unsupported(
+            "the cross-reference section has more subsections than the limit"
+        ))
+    );
     Ok(())
 }

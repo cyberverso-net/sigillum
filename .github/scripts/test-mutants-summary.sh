@@ -4,7 +4,7 @@
 # failures of cargo mutants itself, and shards that are missing or did not
 # complete. Each case runs on shard directories written here: the
 # mutants.out of cargo-mutants 27.1.0, with the files shard and
-# exit-status that mutants.yml adds. Requires jq.
+# exit-status that mutants-shards.yml adds. Requires jq.
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -152,6 +152,12 @@ shard 1 3 1 5 0 0 0
 expect 1 "a usage error" 80 "exit code 1"
 shard 1 3 70 5 0 0 0
 expect 1 "an internal error" 80 "exit code 70"
+shard 1 3 124 5 0 0 0
+expect 1 "a shard stopped at its time budget" 80 "| Caught | 9 |" \
+  "Shard 1 of 3: cargo mutants was stopped at the time budget of the shard" "!exit code 124"
+shard 1 3 137 5 0 0 0
+expect 1 "a shard killed at its time budget" 80 "| Caught | 9 |" \
+  "Shard 1 of 3: cargo mutants was stopped at the time budget of the shard" "!exit code 137"
 shard 1 3 2 5 1 0 0
 rm "$shards/mutants-out-shard-1/outcomes.json"
 expect 1 "no outcomes after a run with missed mutants" 80 "no outcomes.json"

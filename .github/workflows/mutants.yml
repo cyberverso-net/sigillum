@@ -23,65 +23,75 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  shard:
-    name: Mutation testing (shard ${{ matrix.shard }})
+  # The only place that sets the number of shards.
+  plan:
+    name: Shards to run
     runs-on: ubuntu-24.04
-    # 45 minutes on a pull request, so that a run over its budget fails
-    # visibly instead of holding the runners; 240 for all critical modules.
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 45 || 240 }}
-    strategy:
-      fail-fast: false
-      matrix:
-        # The only place that sets the number of shards: each job reads
-        # its index and the count from strategy.job-index and job-total.
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
-    env:
-      CARGO_TERM_COLOR: always
+    timeout-minutes: 5
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+      count: ${{ steps.plan.outputs.count }}
     steps:
-      # On a pull request, the merge commit and its first parent, the base.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 2
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
-        with:
-          toolchain: stable
-      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
-        with:
-          tool: cargo-mutants@27.1.0
-          fallback: none
-      - name: Write the diff of the pull request
-        if: github.event_name == 'pull_request'
-        run: git diff HEAD^1 HEAD > "$RUNNER_TEMP/changes.diff"
-      # Three jobs on the four processors of the runner, and round-robin
-      # sharding, which spreads the slow files over the shards. The exit
-      # code is kept for the report job, which judges it.
-      - name: Test the mutants of the shard
-        env:
-          SHARD: ${{ strategy.job-index }}
-          SHARDS: ${{ strategy.job-total }}
+      - name: List the shards
+        id: plan
         run: |
-          args=(--no-shuffle --jobs 3 --shard "$SHARD/$SHARDS" --sharding round-robin --cargo-arg=--locked)
-          if [ -f "$RUNNER_TEMP/changes.diff" ]; then
-            args+=(--in-diff "$RUNNER_TEMP/changes.diff")
-          fi
-          start=$(date +%s)
-          status=0
-          cargo mutants "${args[@]}" || status=$?
-          echo "Shard $SHARD of $SHARDS: $(( $(date +%s) - start )) s, exit code $status" | tee -a "$GITHUB_STEP_SUMMARY"
-          mkdir -p mutants.out
-          echo "$SHARD/$SHARDS" > mutants.out/shard
-          echo "$status" > mutants.out/exit-status
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() }}
-        with:
-          name: mutants-out-shard-${{ matrix.shard }}
-          path: mutants.out
-          if-no-files-found: ignore
+          echo "count=8" >> "$GITHUB_OUTPUT"
+          echo "shards=[0, 1, 2, 3, 4, 5, 6, 7]" >> "$GITHUB_OUTPUT"
+
+  shard:
+    name: Shards
+    needs: plan
+    uses: ./.github/workflows/mutants-shards.yml
+    with:
+      shards: ${{ needs.plan.outputs.shards }}
+      count: ${{ fromJSON(needs.plan.outputs.count) }}
+
+  # A shard that left no artefact lost its runner, or failed to set up or
+  # to upload: it stops cargo mutants itself before the time limit of its
+  # job, so that a shard over its budget still reports. Such shards are
+  # run once more, and only they: a shard that reported missed mutants,
+  # timeouts, a failure or its time budget is never run again.
+  missing:
+    name: Lost shards
+    needs: [plan, shard]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # To list the artefacts of the run.
+    permissions:
+      actions: read
+    outputs:
+      shards: ${{ steps.find.outputs.shards }}
+    steps:
+      # The names of the artefacts of the run are listed, without
+      # downloading them.
+      - name: Find the shards that left no artefact
+        id: find
+        env:
+          COUNT: ${{ needs.plan.outputs.count }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          names=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --jq '.artifacts[].name')
+          lost=()
+          for ((index = 0; index < COUNT; index++)); do
+            grep -qx "mutants-out-shard-$index" <<< "$names" || lost+=("$index")
+          done
+          shards="[$(IFS=,; echo "${lost[*]}")]"
+          echo "Lost shards: $shards"
+          echo "shards=$shards" >> "$GITHUB_OUTPUT"
+
+  retry:
+    name: Lost shards, again
+    needs: [plan, missing]
+    if: ${{ !cancelled() && needs.missing.result == 'success' && needs.missing.outputs.shards != '[]' }}
+    uses: ./.github/workflows/mutants-shards.yml
+    with:
+      shards: ${{ needs.missing.outputs.shards }}
+      count: ${{ fromJSON(needs.plan.outputs.count) }}
 
   report:
     name: Mutation testing
-    needs: shard
+    needs: [shard, missing, retry]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10

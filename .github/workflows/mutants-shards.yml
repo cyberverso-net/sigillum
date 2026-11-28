@@ -1,0 +1,94 @@
+name: Mutation testing shards
+
+# The shards of .github/workflows/mutants.yml, which calls this workflow
+# for all of them and again for those that lost their runner. Each shard
+# tests its share of the mutants and keeps its mutants.out directory as
+# the artefact mutants-out-shard-<index>.
+on:
+  workflow_call:
+    inputs:
+      shards:
+        description: The indices of the shards to run, as a JSON array.
+        required: true
+        type: string
+      count:
+        description: The number of shards of the whole run.
+        required: true
+        type: number
+
+permissions:
+  contents: read
+
+jobs:
+  shard:
+    name: Mutation testing (shard ${{ matrix.shard }})
+    runs-on: ubuntu-24.04
+    # 45 minutes on a pull request, so that a run over its budget fails
+    # visibly instead of holding the runners; 240 for all critical modules.
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 45 || 240 }}
+    # A shard that fails, by losing its runner for example, does not fail
+    # the run: the report job of mutants.yml judges every shard, after
+    # the shards that left no artefact have been run once more, so that a
+    # successful second run is enough.
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(inputs.shards) }}
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      # On a pull request, the merge commit and its first parent, the base.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: cargo-mutants@27.1.0
+          fallback: none
+      - name: Write the diff of the pull request
+        if: github.event_name == 'pull_request'
+        run: git diff HEAD^1 HEAD > "$RUNNER_TEMP/changes.diff"
+      # Three jobs on the four processors of the runner, and round-robin
+      # sharding, which spreads the slow files over the shards. The exit
+      # code is kept for the report job, which judges it.
+      #
+      # Each mutant has a test timeout of four times the time of the tests
+      # without mutation, instead of the five times that cargo mutants
+      # sets by default, so that a mutant that hangs is recorded as a
+      # timeout sooner and the shard goes on; on 2026-11-28 the tests took
+      # 142 s on a runner. A timeout still counts as not caught.
+      #
+      # cargo mutants is stopped 15 minutes, less the setup of the job,
+      # before the limit of the job: with exit code 124, or 137 when it
+      # has to be killed a minute later. A shard over its budget then still
+      # uploads its artefact and is reported as such. A shard that leaves
+      # none lost its runner, or failed to set up or to upload, and
+      # mutants.yml runs only those again.
+      - name: Test the mutants of the shard
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ inputs.count }}
+          BUDGET_MINUTES: ${{ github.event_name == 'pull_request' && 30 || 225 }}
+        run: |
+          args=(--no-shuffle --jobs 3 --shard "$SHARD/$SHARDS" --sharding round-robin --timeout-multiplier 4 --cargo-arg=--locked)
+          if [ -f "$RUNNER_TEMP/changes.diff" ]; then
+            args+=(--in-diff "$RUNNER_TEMP/changes.diff")
+          fi
+          start=$(date +%s)
+          status=0
+          timeout --kill-after=60 "${BUDGET_MINUTES}m" cargo mutants "${args[@]}" || status=$?
+          echo "Shard $SHARD of $SHARDS: $(( $(date +%s) - start )) s, exit code $status" | tee -a "$GITHUB_STEP_SUMMARY"
+          mkdir -p mutants.out
+          echo "$SHARD/$SHARDS" > mutants.out/shard
+          echo "$status" > mutants.out/exit-status
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: mutants-out-shard-${{ matrix.shard }}
+          path: mutants.out
+          if-no-files-found: ignore
