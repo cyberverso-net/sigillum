@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::hash::{BuildHasher, RandomState};
 
 use proptest::prelude::*;
 
@@ -145,4 +146,19 @@ proptest! {
         prop_assert_eq!(a.is_ok() && b.is_ok(), true);
         prop_assert_eq!(a == b, first == second);
     }
+}
+
+#[test]
+fn an_identifier_hashes_as_its_contents_octets() -> Result<(), Error> {
+    let oid = ObjectIdentifier::from_contents(&SHA256)?;
+    let hasher = RandomState::new();
+    assert_eq!(hasher.hash_one(&oid), hasher.hash_one(&SHA256[..]));
+    Ok(())
+}
+
+#[test]
+fn an_identifier_is_debugged_as_its_contents_octets() -> Result<(), Error> {
+    let oid = ObjectIdentifier::from_contents(&[0x2a, 0x03])?;
+    assert_eq!(format!("{oid:?}"), "ObjectIdentifier { contents: [42, 3] }");
+    Ok(())
 }
