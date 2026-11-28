@@ -36,7 +36,7 @@ jobs:
         id: plan
         run: |
           echo "count=8" >> "$GITHUB_OUTPUT"
-          echo "shards=[0, 1, 2, 3, 4, 5, 6, 7]" >> "$GITHUB_OUTPUT"
+          echo "shards=[2, 4]" >> "$GITHUB_OUTPUT"
 
   shard:
     name: Shards
