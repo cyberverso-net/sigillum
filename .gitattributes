@@ -1,3 +1,7 @@
 # The manifest records the SHA-256 digest of every test artefact, so Git
 # must not convert their line endings on checkout.
 testdata/** -text
+
+# The seeds of the fuzz projects are inputs byte for byte, some of them
+# binary DER that Git could take for text.
+crates/*/fuzz/seeds/** -text

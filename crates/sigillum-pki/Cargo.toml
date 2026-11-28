@@ -38,6 +38,8 @@ spki = { version = "0.8.1", features = ["alloc"] }
 x509-cert = { version = "0.3.0", default-features = false }
 
 [dev-dependencies]
+# Decodes the PEM certificates and keys of the corpus in the tests.
+base64ct = { version = "1.8.3", features = ["alloc"] }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 
 [lints]

@@ -1,0 +1,43 @@
+name: DER walk differential
+
+# Compares the DER length walk of sigillum-pki with check_der of
+# sigillum-testpki over the fuzz corpus that the nightly fuzzing keeps on
+# the branch fuzz-corpus (ADR-0025, rule 5). The test job of ci.yml
+# already compares them over the corpus of testdata/ and the seeds of the
+# fuzz projects; this workflow adds the fuzz corpus, which is not in the
+# repository. It runs each day after the nightly fuzzing, so that the
+# inputs it found are compared.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz-corpus:
+    name: DER walks agree on the fuzz corpus
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: fuzz-corpus
+          path: fuzz-corpus
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+      - name: Compare the walks over the fuzz corpus
+        env:
+          SIGILLUM_FUZZ_CORPUS: ${{ github.workspace }}/fuzz-corpus
+        run: >-
+          cargo test --locked -p sigillum-oracle --test der_walk
+          the_walks_agree_on_the_fuzz_corpus_when_given -- --exact --nocapture

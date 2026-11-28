@@ -68,6 +68,10 @@ exclude_re = [
     # and octet is below 256, so | and ^ give the same value (issue #164).
     '^crates/sigillum-testpki/src/openssl\.rs:\d+:\d+: replace \| with \^ in length_at$',
     '^crates/sigillum-testpki/src/timestamp/input\.rs:\d+:\d+: replace \| with \^ in check_value$',
+    # (number << 7) | (octet & 0x7f) and (len << 8) | octet: the low seven
+    # or eight bits of the shifted value are zero, and the right operand
+    # fits in them, so | and ^ give the same value (issue #128).
+    '^crates/sigillum-pki/src/der_walk\.rs:\d+:\d+: replace \| with \^ in read_header$',
     # (serial[0] & 0x3f) | 0x40: the mask clears bit 6, which 0x40 sets,
     # so | and ^ give the same octet (issue #164).
     '^crates/sigillum-testpki/src/timestamp\.rs:\d+:\d+: replace \| with \^ in serial_number$',

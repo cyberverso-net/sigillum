@@ -1,0 +1,31 @@
+[package]
+name = "sigillum-pki-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+# The decoders that run after the walk, and the parser of object
+# identifiers whose output the target formats and iterates (ADR-0024,
+# rule 4.7).
+const-oid = "0.10.2"
+der = { version = "0.8.3", features = ["alloc"] }
+x509-cert = { version = "0.3.0", default-features = false }
+
+[dependencies.sigillum-pki]
+path = ".."
+
+[[bin]]
+name = "der_walk"
+path = "fuzz_targets/der_walk.rs"
+test = false
+doc = false
+bench = false
+
+# The fuzz targets form their own workspace, built with the nightly toolchain.
+[workspace]
+members = ["."]

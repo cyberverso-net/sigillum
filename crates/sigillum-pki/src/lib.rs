@@ -26,15 +26,27 @@
 //!   default and maximum for each limit (ADR-0024, rule 1; threat P2);
 //! - [`Error`], with its [`ErrorKind`] and [`Location`], which never
 //!   carries input content (threat R3).
+//!
+//! It provides the bounded decoding of untrusted DER that every library
+//! crate runs before it decodes (ADR-0024, rules 2 and 4):
+//!
+//! - [`der_walk`], the allocation-free length walk, with its checks of
+//!   object identifier contents;
+//! - [`ObjectIdentifier`], an object identifier kept as its checked
+//!   contents octets, at most 39 of them held inline, and compared by
+//!   them.
 
 #![forbid(unsafe_code)]
 
 mod context;
+pub mod der_walk;
 mod error;
 mod limits;
+mod oid;
 mod time;
 
 pub use context::Context;
 pub use error::{Error, ErrorKind, JsonPointer, JsonPointerToken, Location};
 pub use limits::{EncodingKind, InputKind, Limits};
+pub use oid::ObjectIdentifier;
 pub use time::UnixTime;

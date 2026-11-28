@@ -30,6 +30,8 @@ jobs:
         run: |
           .github/scripts/test-fuzz-targets.sh
           .github/scripts/test-fuzz-minimise.sh
+      - name: Check the fuzz targets of sigillum-pki
+        run: cargo check --locked --manifest-path crates/sigillum-pki/fuzz/Cargo.toml
       - name: Check the fuzz targets of sigillum-testpki
         run: cargo check --locked --manifest-path crates/sigillum-testpki/fuzz/Cargo.toml
       - name: Check the fuzz targets of sigillum-oracle
