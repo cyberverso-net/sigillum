@@ -38,6 +38,9 @@ jobs:
     env:
       CARGO_TERM_COLOR: always
     steps:
+      # The budget of cargo mutants counts from here, the start of the job.
+      - name: Record the start of the job
+        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
       # On a pull request, the merge commit and its first parent, the base.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,31 +60,35 @@ jobs:
       # sharding, which spreads the slow files over the shards. The exit
       # code is kept for the report job, which judges it.
       #
-      # Each mutant has a test timeout of four times the time of the tests
-      # without mutation, instead of the five times that cargo mutants
-      # sets by default, so that a mutant that hangs is recorded as a
-      # timeout sooner and the shard goes on; on 2026-11-28 the tests took
-      # 142 s on a runner. A timeout still counts as not caught.
+      # Each mutant has a test timeout of five times the time of the tests
+      # without mutation, the default of cargo mutants 27.1.0, stated here
+      # so that it does not change unnoticed: a mutant that hangs is
+      # recorded as a timeout and the shard goes on, while a correct but
+      # slow mutant, tested three at a time, keeps its margin. On
+      # 2026-11-28 the tests took 142 s on a runner. A timeout still counts
+      # as not caught.
       #
-      # cargo mutants is stopped 15 minutes, less the setup of the job,
-      # before the limit of the job: with exit code 124, or 137 when it
-      # has to be killed a minute later. A shard over its budget then still
-      # uploads its artefact and is reported as such. A shard that leaves
-      # none lost its runner, or failed to set up or to upload, and
+      # cargo mutants is stopped when 15 minutes of the job remain,
+      # counted from the start of the job: with exit code 124, or 137 when
+      # it has to be killed a minute later. A shard over its budget then
+      # still uploads its artefact and is reported as such. A shard that
+      # leaves none lost its runner, or failed to set up or to upload, and
       # mutants.yml runs only those again.
       - name: Test the mutants of the shard
         env:
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ inputs.count }}
-          BUDGET_MINUTES: ${{ github.event_name == 'pull_request' && 30 || 225 }}
+          # The limit of the job, timeout-minutes above.
+          JOB_MINUTES: ${{ github.event_name == 'pull_request' && 45 || 240 }}
         run: |
-          args=(--no-shuffle --jobs 3 --shard "$SHARD/$SHARDS" --sharding round-robin --timeout-multiplier 4 --cargo-arg=--locked)
+          args=(--no-shuffle --jobs 3 --shard "$SHARD/$SHARDS" --sharding round-robin --timeout-multiplier 5 --cargo-arg=--locked)
           if [ -f "$RUNNER_TEMP/changes.diff" ]; then
             args+=(--in-diff "$RUNNER_TEMP/changes.diff")
           fi
           start=$(date +%s)
+          budget=$(( (JOB_MINUTES - 15) * 60 - (start - JOB_START) ))
           status=0
-          timeout --kill-after=60 "${BUDGET_MINUTES}m" cargo mutants "${args[@]}" || status=$?
+          timeout --kill-after=60 "${budget}s" cargo mutants "${args[@]}" || status=$?
           echo "Shard $SHARD of $SHARDS: $(( $(date +%s) - start )) s, exit code $status" | tee -a "$GITHUB_STEP_SUMMARY"
           mkdir -p mutants.out
           echo "$SHARD/$SHARDS" > mutants.out/shard

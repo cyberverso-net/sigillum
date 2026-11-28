@@ -15,8 +15,8 @@ if [ "$#" -ne 1 ] || ! [[ "$1" =~ ^[1-9][0-9]*$ ]]; then
 fi
 count=$1
 names=$(cat)
-lost=()
+lost=
 for ((index = 0; index < count; index++)); do
-  grep -qxF "mutants-out-shard-$index" <<< "$names" || lost+=("$index")
+  grep -qxF "mutants-out-shard-$index" <<< "$names" || lost=${lost:+$lost,}$index
 done
-echo "[$(IFS=,; echo "${lost[*]}")]"
+echo "[$lost]"

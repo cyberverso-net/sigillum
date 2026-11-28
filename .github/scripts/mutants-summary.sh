@@ -89,12 +89,13 @@ for dir in ${dirs[@]+"${dirs[@]}"}; do
   # Exit codes of cargo-mutants 27.1.0 (src/exit_code.rs): 0 every mutant
   # caught or nothing to test, 2 missed mutants, 3 timeouts, 4 baseline
   # failed. mutants-shards.yml stops cargo mutants at the time budget of
-  # the shard, with 124, or 137 when it has to kill it. Every other code
-  # is a failure of the run itself.
+  # the shard, with 124, or 137 when it has to kill it; 137 also follows a
+  # kill by anything else, such as the kernel out of memory. Every other
+  # code is a failure of the run itself.
   case "$status" in
     0 | 2 | 3) ;;
     124 | 137)
-      problem "$label: cargo mutants was stopped at the time budget of the shard, before it finished, and its mutants are left out of the counts. Its output is in the log of the job."
+      problem "$label: cargo mutants was stopped at the time budget of the shard, or killed, before it finished, and its mutants are left out of the counts. Its output is in the log of the job."
       continue
       ;;
     4)

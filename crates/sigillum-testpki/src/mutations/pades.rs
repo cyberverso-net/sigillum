@@ -36,7 +36,7 @@ const MAX_SECTIONS: usize = 64;
 
 /// The most subsections that a cross-reference section may hold (threat
 /// P2 of the threat model). The sections of the corpus hold four at most.
-pub(crate) const MAX_SUBSECTIONS: usize = 64;
+const MAX_SUBSECTIONS: usize = 64;
 
 /// The content stream that the incremental update adds to the page.
 pub(crate) const ADDED_CONTENT: &str = "BT /F1 12 Tf 72 740 Td (text added after signing) Tj ET";
@@ -455,8 +455,16 @@ impl<'a> Pdf<'a> {
         let xref = out.len();
         out.extend_from_slice(b"xref\n");
         // One subsection per run of consecutive numbers, each run taken
-        // from the slice in turn.
-        for run in offsets.chunk_by(|before, after| after.0 == before.0 + 1) {
+        // from the slice in turn, and no more than Section::read reads.
+        let runs: Vec<&[(u32, usize)]> = offsets
+            .chunk_by(|before, after| after.0 == before.0 + 1)
+            .collect();
+        if runs.len() > MAX_SUBSECTIONS {
+            return Err(Unsupported(
+                "the update needs more subsections than the limit",
+            ));
+        }
+        for run in runs {
             out.extend_from_slice(format!("{} {}\n", run[0].0, run.len()).as_bytes());
             for (_, offset) in run {
                 out.extend_from_slice(format!("{offset:010} 00000 n\r\n").as_bytes());

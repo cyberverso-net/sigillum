@@ -898,3 +898,28 @@ fn a_section_holds_at_most_the_limit_of_subsections() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn an_update_writes_at_most_the_limit_of_subsections() -> TestResult {
+    let source = document(documents::SIMPLE_PDF_ID)?;
+    let pdf = Pdf::parse(&source)?;
+    // A file with objects 6 onwards to spare, in which every second
+    // object written again is a run of its own.
+    let larger = pdf.update(&[], &vec!["<< >>".to_owned(); 2 * MAX_SUBSECTIONS + 2])?;
+    let room = Pdf::parse(&larger)?;
+    let runs = |count: u32| -> Vec<(u32, String)> {
+        (0..count)
+            .map(|run| (6 + 2 * run, "<< >>".to_owned()))
+            .collect()
+    };
+    let limit = u32::try_from(MAX_SUBSECTIONS)?;
+    let output = room.update(&runs(limit), &[])?;
+    assert!(Pdf::parse(&output).is_ok());
+    assert_eq!(
+        room.update(&runs(limit + 1), &[]).err(),
+        Some(Unsupported(
+            "the update needs more subsections than the limit"
+        ))
+    );
+    Ok(())
+}

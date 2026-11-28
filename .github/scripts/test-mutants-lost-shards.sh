@@ -5,13 +5,15 @@ set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 failures=0
+scratch=$(mktemp)
+trap 'rm -f "$scratch"' EXIT
 
 # expect <name> <wanted exit code> <wanted output> <count> [<artefact name>...]
 expect() {
   local name=$1 wanted_code=$2 wanted=$3 count=$4 code=0 output
   shift 4
-  output=$(printf '%s\n' "$@" | "$here/mutants-lost-shards.sh" "$count" 2> /dev/null) || code=$?
-  if [ "$code" -ne "$wanted_code" ] || { [ "$wanted_code" -eq 0 ] && [ "$output" != "$wanted" ]; }; then
+  output=$(printf '%s\n' "$@" | "$here/mutants-lost-shards.sh" "$count" 2> "$scratch") || code=$?
+  if [ "$code" -ne "$wanted_code" ] || { [ "$wanted_code" -eq 0 ] && { [ "$output" != "$wanted" ] || [ -s "$scratch" ]; }; }; then
     echo "FAILED: $name: exit code $code, output '$output', wanted $wanted_code and '$wanted'"
     failures=$((failures + 1))
   else
