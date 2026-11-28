@@ -79,14 +79,6 @@ jobs:
           if [ -f "$RUNNER_TEMP/changes.diff" ]; then
             args+=(--in-diff "$RUNNER_TEMP/changes.diff")
           fi
-          (
-            while sleep 60; do
-              echo "== resources $(date -u +%T)"
-              free -m | sed -n 2,3p
-              df -h / "$RUNNER_TEMP" | tail -n +2
-              ps -eo pid,pgid,etimes,pcpu,rss,args --sort=-pcpu | head -8 | cut -c1-200
-            done
-          ) &
           start=$(date +%s)
           status=0
           timeout --kill-after=60 "${BUDGET_MINUTES}m" cargo mutants "${args[@]}" || status=$?
