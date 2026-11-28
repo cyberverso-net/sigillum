@@ -57,26 +57,27 @@ jobs:
     if: ${{ !cancelled() && needs.plan.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    # To list the artefacts of the run.
+    # To check out the scripts and list the artefacts of the run.
     permissions:
       actions: read
+      contents: read
     outputs:
       shards: ${{ steps.find.outputs.shards }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # The names of the artefacts of the run are listed, without
-      # downloading them.
+      # downloading them. A failure of the listing fails this job, and the
+      # report then counts the lost shards as missing.
       - name: Find the shards that left no artefact
         id: find
         env:
           COUNT: ${{ needs.plan.outputs.count }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          names=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --jq '.artifacts[].name')
-          lost=()
-          for ((index = 0; index < COUNT; index++)); do
-            grep -qx "mutants-out-shard-$index" <<< "$names" || lost+=("$index")
-          done
-          shards="[$(IFS=,; echo "${lost[*]}")]"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --jq '.artifacts[].name' > "$RUNNER_TEMP/artefacts"
+          shards=$(.github/scripts/mutants-lost-shards.sh "$COUNT" < "$RUNNER_TEMP/artefacts")
           echo "Lost shards: $shards"
           echo "shards=$shards" >> "$GITHUB_OUTPUT"
 

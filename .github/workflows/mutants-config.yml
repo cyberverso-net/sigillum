@@ -24,6 +24,8 @@ jobs:
           persist-credentials: false
       - name: Test the summary script
         run: .github/scripts/test-mutants-summary.sh
+      - name: Test the search for lost shards
+        run: .github/scripts/test-mutants-lost-shards.sh
       - name: Test the glob check
         run: .github/scripts/test-check-mutants-globs.sh
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
