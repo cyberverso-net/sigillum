@@ -1742,8 +1742,10 @@ version = "0.0.0"
 name = "sigillum-oracle"
 version = "0.0.0"
 dependencies = [
+ "base64ct",
  "proptest",
  "serde_json",
+ "sigillum-pki",
  "sigillum-testpki",
  "time",
 ]
@@ -1758,6 +1760,7 @@ version = "0.0.0"
 dependencies = [
  "aes 0.9.4",
  "aes-gcm",
+ "base64ct",
  "cbc 0.2.1",
  "const-oid 0.10.2",
  "der 0.8.3",

@@ -25,7 +25,13 @@ sigillum-testpki = { path = "../sigillum-testpki", version = "0.0.0" }
 time = { version = "0.3", features = ["formatting"] }
 
 [dev-dependencies]
+# Decodes the PEM certificates and keys of the corpus in the tests.
+base64ct = { version = "1.8.3", features = ["alloc"] }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+# The library walk, compared with the walk of sigillum-testpki in
+# tests/der_walk.rs (ADR-0025, rule 5). A tooling crate may depend on a
+# library crate; sigillum-testpki may not.
+sigillum-pki = { path = "../sigillum-pki", version = "0.0.0" }
 time = { version = "0.3", features = ["macros"] }
 
 [lints]
