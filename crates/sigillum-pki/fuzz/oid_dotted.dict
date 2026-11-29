@@ -1,0 +1,17 @@
+# Arcs and separators at the limits of the dotted syntax (ADR-0024,
+# rule 4.2): the edges of each number of octets and 2^28.
+"."
+"0."
+"1."
+"2."
+"39"
+"40"
+"127"
+"128"
+"16383"
+"16384"
+"2097151"
+"2097152"
+"268435455"
+"268435456"
+"4294967296"

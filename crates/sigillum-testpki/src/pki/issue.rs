@@ -20,7 +20,8 @@ use x509_cert::ext::pkix::crl::dp::DistributionPoint;
 use x509_cert::ext::pkix::name::{DistributionPointName, GeneralName};
 use x509_cert::ext::pkix::{
     AccessDescription, AuthorityInfoAccessSyntax, AuthorityKeyIdentifier, BasicConstraints,
-    CrlDistributionPoints, ExtendedKeyUsage, KeyUsage, KeyUsages, SubjectKeyIdentifier,
+    CertificatePolicies, CrlDistributionPoints, ExtendedKeyUsage, KeyUsage, KeyUsages,
+    SubjectKeyIdentifier,
 };
 use x509_cert::ext::{AsExtension, Extension};
 use x509_cert::name::{Name, RdnSequence, RelativeDistinguishedName};
@@ -48,6 +49,34 @@ pub const TEST_ARC: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.6.1.4.1
 /// section 4.2, and section 6.1.4, step (o)). Its value is a DER NULL.
 pub const UNKNOWN_CRITICAL_EXTENSION: ObjectIdentifier =
     ObjectIdentifier::new_unwrap("1.3.6.1.4.1.32473.1.1");
+
+/// The value of the certificatePolicies extension of the DIV-2 fixture of
+/// `docs/design/divergences.md`, `pki/signer-large-policy-arc`: one
+/// policy, `1.3.6.1.4.1.32473.1.3.268435456`, under the arc
+/// `1.3.6.1.4.1.32473.1.3` of [`TEST_ARC`], with no qualifiers (RFC 5280,
+/// section 4.2.1.4).
+///
+/// The bytes are written by hand. `const-oid` 0.9.6, which this crate
+/// uses, encodes the arc 2^28 from text as 0 and panics on displaying
+/// some such arcs (ADR-0024), so the identifier never passes through it.
+/// Each subidentifier follows ITU-T X.690 (02/2021), clause 8.19: base 128,
+/// most significant group first, bit 8 set on every octet but the last.
+///
+/// - `30 13`: certificatePolicies, a SEQUENCE of 19 octets.
+/// - `30 11`: one PolicyInformation, a SEQUENCE of 17 octets, with the
+///   policyIdentifier only.
+/// - `06 0f`: the policyIdentifier, an OBJECT IDENTIFIER of 15 contents
+///   octets:
+///   - `2b`: the first subidentifier, 40 * 1 + 3 = 43 (clause 8.19.4);
+///   - `06 01 04 01`: the arcs 6, 1, 4 and 1;
+///   - `81 fd 59`: 32473 = 1 * 128^2 + 125 * 128 + 89;
+///   - `01 03`: the arcs 1 and 3;
+///   - `81 80 80 80 00`: 268435456 = 2^28 = 1 * 128^4, the shortest
+///     subidentifier of five octets.
+pub const LARGE_ARC_POLICIES: [u8; 21] = [
+    0x30, 0x13, 0x30, 0x11, 0x06, 0x0f, 0x2b, 0x06, 0x01, 0x04, 0x01, 0x81, 0xfd, 0x59, 0x01, 0x03,
+    0x81, 0x80, 0x80, 0x80, 0x00,
+];
 
 /// The issuer of a certificate: its specification, key and certificate.
 pub struct Issuer<'a> {
@@ -119,6 +148,9 @@ pub(super) fn spki_of(key: &KeyPair) -> Result<SubjectPublicKeyInfoOwned, PkiErr
 ///   except in the root.
 /// - `id-pkix-ocsp-nocheck` for the OCSP responder (RFC 6960,
 ///   section 4.2.2.2.1), non-critical, with a NULL value.
+/// - The unknown critical extension, for the case of that name.
+/// - Certificate policies (RFC 5280, section 4.2.1.4), non-critical, with
+///   [`LARGE_ARC_POLICIES`], for the DIV-2 fixture.
 fn extensions(
     spec: &CertSpec,
     issuer: Option<&str>,
@@ -145,9 +177,9 @@ fn extensions(
         Role::Root | Role::IssuingCa | Role::CaWithoutCaFlag | Role::CaWithoutBasicConstraints => {
             KeyUsages::KeyCertSign | KeyUsages::CRLSign
         }
-        Role::Signer | Role::SignerWithUnknownCriticalExtension => {
-            KeyUsages::DigitalSignature | KeyUsages::NonRepudiation
-        }
+        Role::Signer
+        | Role::SignerWithUnknownCriticalExtension
+        | Role::SignerWithLargePolicyArc => KeyUsages::DigitalSignature | KeyUsages::NonRepudiation,
         Role::SignerWithoutNonRepudiation | Role::TimeStamping | Role::OcspSigning => {
             KeyUsages::DigitalSignature.into()
         }
@@ -232,6 +264,16 @@ fn extensions(
             true,
             &der::asn1::Null,
         )?);
+    }
+    if spec.role == Role::SignerWithLargePolicyArc {
+        // Non-critical, so that the certificate is valid for a verifier
+        // that does not process the policy (RFC 5280, section 4.2.1.4).
+        extensions.push(Extension {
+            extn_id: rfc5280::ID_CE_CERTIFICATE_POLICIES,
+            critical: false,
+            extn_value: OctetString::new(LARGE_ARC_POLICIES.to_vec())
+                .map_err(|_| PkiError::Encoding)?,
+        });
     }
     Ok(extensions)
 }
@@ -364,6 +406,7 @@ fn add_extension(
         AuthorityInfoAccessSyntax::OID => add::<AuthorityInfoAccessSyntax>(builder, extension),
         OcspNoCheck::OID => add::<OcspNoCheck>(builder, extension),
         UnknownCriticalExtension::OID => add::<UnknownCriticalExtension>(builder, extension),
+        CertificatePolicies::OID => add::<CertificatePolicies>(builder, extension),
         _ => Err(PkiError::Encoding),
     }
 }

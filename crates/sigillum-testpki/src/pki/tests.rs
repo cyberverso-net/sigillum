@@ -23,7 +23,9 @@ use x509_cert::ext::pkix::{
 };
 
 use super::hierarchy::{CERTIFICATES, CertSpec, Offset, Role, ca, chain, find, revoked, signer};
-use super::issue::{ORGANISATION, TEST_ARC, UNKNOWN_CRITICAL_EXTENSION, URI_BASE, issue};
+use super::issue::{
+    LARGE_ARC_POLICIES, ORGANISATION, TEST_ARC, UNKNOWN_CRITICAL_EXTENSION, URI_BASE, issue,
+};
 use super::keys::{KeyPair, KeyType, RSA_PKCS1_SHA3_256, SignatureAlgorithm};
 use super::rng::TestRng;
 use super::*;
@@ -673,6 +675,9 @@ fn check_extensions(
     if spec.role == Role::SignerWithUnknownCriticalExtension {
         expected.push(UNKNOWN_CRITICAL_EXTENSION);
     }
+    if spec.role == Role::SignerWithLargePolicyArc {
+        expected.push(rfc5280::ID_CE_CERTIFICATE_POLICIES);
+    }
     assert_eq!(oids, expected, "{name}");
 
     // RFC 5280, section 4.2.1.2, and RFC 7093, section 2, method 1.
@@ -705,9 +710,9 @@ fn check_extensions(
         Role::Root | Role::IssuingCa | Role::CaWithoutCaFlag | Role::CaWithoutBasicConstraints => {
             KeyUsages::KeyCertSign | KeyUsages::CRLSign
         }
-        Role::Signer | Role::SignerWithUnknownCriticalExtension => {
-            KeyUsages::DigitalSignature | KeyUsages::NonRepudiation
-        }
+        Role::Signer
+        | Role::SignerWithUnknownCriticalExtension
+        | Role::SignerWithLargePolicyArc => KeyUsages::DigitalSignature | KeyUsages::NonRepudiation,
         _ => KeyUsages::DigitalSignature.into(),
     };
     assert_eq!(usage.0, expected_usage, "{name}");
@@ -784,6 +789,7 @@ fn check_extensions(
             Role::Signer
                 | Role::SignerWithoutNonRepudiation
                 | Role::SignerWithUnknownCriticalExtension
+                | Role::SignerWithLargePolicyArc
                 | Role::TimeStamping
         ) {
             expected.push((
@@ -969,6 +975,108 @@ fn misconfiguration_cases_have_their_defect() -> TestResult {
     let ext = extension(&unknown, UNKNOWN_CRITICAL_EXTENSION).ok_or("no unknown extension")?;
     assert!(ext.critical);
     assert_eq!(ext.extn_value.as_bytes(), [0x05, 0x00]);
+    Ok(())
+}
+
+/// Splits the contents octets of an object identifier into its
+/// subidentifiers, with plain integer arithmetic, as ITU-T X.690
+/// (02/2021), clause 8.19.2, defines them: bits 7 to 1 of each octet, most
+/// significant first, bit 8 set on every octet but the last. Each
+/// subidentifier is returned with its number of octets.
+fn subidentifiers(contents: &[u8]) -> Result<Vec<(u64, usize)>, Box<dyn std::error::Error>> {
+    let mut result = Vec::new();
+    let mut value: u64 = 0;
+    let mut octets = 0;
+    for &octet in contents {
+        if octets == 0 && octet == 0x80 {
+            return Err("a subidentifier does not use the fewest octets".into());
+        }
+        value =
+            value.checked_mul(128).ok_or("a subidentifier overflows")? | u64::from(octet & 0x7f);
+        octets += 1;
+        if octet & 0x80 == 0 {
+            result.push((value, octets));
+            value = 0;
+            octets = 0;
+        }
+    }
+    if octets != 0 {
+        return Err("the last subidentifier is not terminated".into());
+    }
+    Ok(result)
+}
+
+/// Acceptance criterion 5 of #129: the DIV-2 fixture carries one policy
+/// whose last arc is 2^28, encoded by hand, never through `const-oid`.
+#[test]
+fn the_large_policy_arc_case_has_its_policy() -> TestResult {
+    let fixture = certificate("signer-large-policy-arc")?;
+    let policies = extension(&fixture, rfc5280::ID_CE_CERTIFICATE_POLICIES)
+        .ok_or("no certificate policies")?;
+    assert!(!policies.critical);
+    assert_eq!(policies.extn_value.as_bytes(), LARGE_ARC_POLICIES);
+    // RFC 5280, section 4.2.1.4: certificatePolicies, a SEQUENCE of one
+    // PolicyInformation, a SEQUENCE that holds only the policyIdentifier.
+    let bytes = LARGE_ARC_POLICIES;
+    assert_eq!(bytes.len(), 21);
+    assert_eq!(bytes[..6], [0x30, 0x13, 0x30, 0x11, 0x06, 0x0f]);
+    let contents = &bytes[6..];
+    assert_eq!(contents.len(), 0x0f);
+    let arcs = subidentifiers(contents)?;
+    // X.690, clause 8.19.4: the first subidentifier is 40 * 1 + 3.
+    let values: Vec<u64> = arcs.iter().map(|&(value, _)| value).collect();
+    assert_eq!(values, [43, 6, 1, 4, 1, 32_473, 1, 3, 268_435_456]);
+    // The arc 2^28 takes five octets, one more than the walk of
+    // sigillum-pki accepts (ADR-0024, rule 4.4), so it is refused there.
+    assert_eq!(arcs.last(), Some(&(1 << 28, 5)));
+    assert!(
+        arcs[..arcs.len() - 1]
+            .iter()
+            .all(|&(_, octets)| octets <= 3)
+    );
+    // The policy sits under the sigillum test arc, at 1.3.6.1.4.1.32473.1.3.
+    let arc = TEST_ARC.as_bytes();
+    assert_eq!(&contents[..arc.len()], arc);
+    assert_eq!(contents[arc.len()], 0x03);
+    Ok(())
+}
+
+#[test]
+fn the_subidentifiers_are_split_as_clause_8_19_2_defines() -> TestResult {
+    assert_eq!(subidentifiers(&[0x2a, 0x03])?, [(42, 1), (3, 1)]);
+    assert_eq!(subidentifiers(&[0x81, 0x00])?, [(128, 2)]);
+    assert_eq!(subidentifiers(&[0x81, 0xfd, 0x59])?, [(32_473, 3)]);
+    assert!(subidentifiers(&[0x80, 0x01]).is_err());
+    assert!(subidentifiers(&[0x2a, 0x81]).is_err());
+    Ok(())
+}
+
+/// The DIV-2 fixture follows the convention of DIV-7: `expected-dss`
+/// holds what DSS is predicted to give, PASSED, with no `dss-divergence`,
+/// and the notes give the result of sigillum, INDETERMINATE with "not
+/// supported", and name DIV-2.
+#[test]
+fn the_large_policy_arc_case_names_the_divergence_div_2() -> TestResult {
+    let fixture = spec("signer-large-policy-arc")?;
+    assert_eq!(fixture.role, Role::SignerWithLargePolicyArc);
+    assert_eq!(fixture.issuer, Some("ca-ecdsa"));
+    assert_eq!(fixture.expected_dss.indication, Indication::Passed);
+    assert_eq!(fixture.expected_dss.sub_indication, None);
+    assert_eq!(fixture.dss_divergence, None);
+    let notes = fixture.notes.ok_or("no notes")?;
+    assert!(notes.contains("DIV-2"), "{notes}");
+    assert!(
+        notes.contains("INDETERMINATE with \"not supported\""),
+        "{notes}"
+    );
+    assert!(notes.contains("1.3.6.1.4.1.32473.1.3.268435456"), "{notes}");
+    // Only this certificate carries the policy.
+    let carriers: Vec<&str> = CERTIFICATES
+        .iter()
+        .filter(|spec| spec.role == Role::SignerWithLargePolicyArc)
+        .map(|spec| spec.name)
+        .collect();
+    assert_eq!(carriers, ["signer-large-policy-arc"]);
     Ok(())
 }
 

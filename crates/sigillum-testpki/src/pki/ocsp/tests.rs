@@ -28,7 +28,7 @@ type Error = Box<dyn std::error::Error>;
 
 /// Every end entity of the test PKI other than the responder, in the
 /// order of `CERTIFICATES`.
-const END_ENTITIES: [&str; 22] = [
+const END_ENTITIES: [&str; 23] = [
     "signer-rsa-2048",
     "signer-rsa-3072",
     "signer-rsa-sha3-256",
@@ -46,6 +46,7 @@ const END_ENTITIES: [&str; 22] = [
     "signer-under-ca-without-ca-flag",
     "signer-under-ca-without-basic-constraints",
     "signer-unknown-critical-extension",
+    "signer-large-policy-arc",
     "signer-rsa-revoked",
     "signer-rsa-pss-revoked",
     "signer-p256-revoked",
@@ -1071,6 +1072,24 @@ fn a_revocation_counts_from_this_update() -> TestResult {
             "{name}"
         );
     }
+    Ok(())
+}
+
+/// The response for the DIV-2 fixture has no large arc of its own. It
+/// takes the prediction of DSS for the certificate it covers, PASSED, as
+/// every regular response does, and its notes name DIV-2.
+#[test]
+fn the_response_for_the_large_policy_arc_case_names_div_2() -> TestResult {
+    let spec = spec("signer-large-policy-arc")?;
+    assert_eq!(spec.covered, "signer-large-policy-arc");
+    assert_eq!(spec.expected_dss, indication(Indication::Passed, None));
+    assert_eq!(spec.dss_divergence, None);
+    let notes = spec.notes.as_deref().ok_or("no notes")?;
+    assert!(notes.contains("DIV-2"), "{notes}");
+    assert!(
+        notes.contains("INDETERMINATE with \"not supported\""),
+        "{notes}"
+    );
     Ok(())
 }
 

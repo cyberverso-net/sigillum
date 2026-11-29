@@ -72,6 +72,9 @@ exclude_re = [
     # or eight bits of the shifted value are zero, and the right operand
     # fits in them, so | and ^ give the same value (issue #128).
     '^crates/sigillum-pki/src/der_walk\.rs:\d+:\d+: replace \| with \^ in read_header$',
+    # group | 0x80: group is masked with 0x7f, so bit 8 is zero, and | and
+    # ^ give the same value (issue #129).
+    '^crates/sigillum-pki/src/oid\.rs:\d+:\d+: replace \| with \^ in push$',
     # (serial[0] & 0x3f) | 0x40: the mask clears bit 6, which 0x40 sets,
     # so | and ^ give the same octet (issue #164).
     '^crates/sigillum-testpki/src/timestamp\.rs:\d+:\d+: replace \| with \^ in serial_number$',
