@@ -56,6 +56,8 @@ pub enum PkiError {
     Time,
     /// A certificate names an issuer that is not issued before it.
     UnknownIssuer(String),
+    /// The issuers above the named certificate form a cycle.
+    IssuerCycle(String),
 }
 
 impl fmt::Display for PkiError {
@@ -71,6 +73,9 @@ impl fmt::Display for PkiError {
                     f,
                     "the issuer \"{name}\" is not issued before its certificates"
                 )
+            }
+            Self::IssuerCycle(name) => {
+                write!(f, "the issuers above \"{name}\" form a cycle")
             }
         }
     }

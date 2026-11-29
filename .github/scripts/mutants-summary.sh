@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Reports a run of cargo mutants in shards as Markdown on standard output,
 # for the job summary: the counts of each outcome, the mutation score, the
-# result against the threshold, the missed and timed out mutants, and the
-# problems: shards that did not complete, and mutants of another outcome.
+# result against the threshold, the missed and timed out mutants, those
+# stopped by the memory cap, and the problems: shards that did not
+# complete, and mutants of another outcome.
 #
 # Usage: mutants-summary.sh <threshold> <directory of shards>
 #
@@ -14,10 +15,11 @@
 # still noticed.
 #
 # The score is the share of caught mutants among those that the tests
-# ran against: caught / (caught + missed + timeouts). A timeout counts as
-# not caught. Unviable mutants, which do not build, are left out. The score
-# is shown rounded down to one decimal place, over the shards that
-# completed.
+# ran against: caught / (caught + missed + timeouts + stopped by the
+# memory cap). A timeout counts as not caught, and so does a mutant whose
+# test process ran out of memory under the cap of the shard. Unviable
+# mutants, which do not build, are left out. The score is shown rounded
+# down to one decimal place, over the shards that completed.
 #
 # Exits with 0 when every shard completed and the score meets the
 # threshold, or no mutant was tested; 1 when the score is below the
@@ -185,17 +187,37 @@ total() {
   echo "$sum"
 }
 
-caught=$(total caught)
+# The caught mutants whose test process ran out of memory under the cap of
+# the shard (mutants-shards.yml): the Rust message for an allocation that
+# fails, or the error of a process that cannot get memory. They count as
+# not caught, like timeouts, since no test caught them.
+memory_names=$(for dir in "${with_outcomes[@]}"; do
+  jq -r '.outcomes[] | select(.summary == "CaughtMutant" and .log_path != null) | [.log_path, .scenario.Mutant.name] | @tsv' \
+    "$dir/outcomes.json" | while IFS=$'\t' read -r log name; do
+    if grep -qE 'memory allocation of [0-9]+ bytes failed|Cannot allocate memory' "$dir/$log" 2> /dev/null; then
+      echo "$name"
+    fi
+  done
+done | grep . || true)
+memory=0
+if [ -n "$memory_names" ]; then
+  memory=$(grep -c . <<< "$memory_names")
+fi
+
+caught=$(($(total caught) - memory))
 missed=$(total missed)
 timeout=$(total timeout)
 unviable=$(total unviable)
-tested=$((caught + missed + timeout))
+tested=$((caught + missed + timeout + memory))
 
 echo "| Outcome | Mutants |"
 echo "| --- | ---: |"
 echo "| Caught | $caught |"
 echo "| Missed | $missed |"
 echo "| Timeouts | $timeout |"
+if [ "$memory" -gt 0 ]; then
+  echo "| Stopped by the memory cap | $memory |"
+fi
 echo "| Unviable | $unviable |"
 
 if [ "$tested" -eq 0 ]; then
@@ -240,11 +262,23 @@ list() {
   fi
 }
 
-if [ "$missed" -eq 0 ] && [ "$timeout" -eq 0 ]; then
+if [ "$missed" -eq 0 ] && [ "$timeout" -eq 0 ] && [ "$memory" -eq 0 ]; then
   echo
   echo "No mutant was missed."
 fi
 list "Missed mutants" missed.txt
 list "Timeouts" timeout.txt
+if [ "$memory" -gt 0 ]; then
+  echo
+  echo "### Stopped by the memory cap"
+  echo
+  echo '````text'
+  head -n "$max_listed" <<< "$memory_names"
+  echo '````'
+  if [ "$memory" -gt "$max_listed" ]; then
+    echo
+    echo "$((memory - max_listed)) more in the logs of the artefacts."
+  fi
+fi
 report_problems
 exit "$result"

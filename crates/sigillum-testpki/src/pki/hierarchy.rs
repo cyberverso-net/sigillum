@@ -692,23 +692,47 @@ pub const CERTIFICATES: [CertSpec; 33] = [
 
 /// Returns the specification of the certificate with this name.
 pub fn find(name: &str) -> Option<&'static CertSpec> {
-    CERTIFICATES.iter().find(|spec| spec.name == name)
+    find_in(name, &CERTIFICATES)
+}
+
+/// Returns the specification of the certificate with this name in
+/// `certificates`.
+fn find_in(name: &str, certificates: &'static [CertSpec]) -> Option<&'static CertSpec> {
+    certificates.iter().find(|spec| spec.name == name)
 }
 
 /// The chain above a certificate, from its issuer up to the root.
 ///
 /// # Errors
 ///
-/// Returns [`PkiError::UnknownIssuer`] if an issuer is not in [`CERTIFICATES`].
+/// Returns [`PkiError::UnknownIssuer`] if an issuer is not in
+/// [`CERTIFICATES`], and [`PkiError::IssuerCycle`] if the issuers form a
+/// cycle.
 pub fn chain(spec: &CertSpec) -> Result<Vec<&'static CertSpec>, PkiError> {
+    chain_in(spec, &CERTIFICATES)
+}
+
+/// The chain above a certificate, its issuers taken from `certificates`.
+///
+/// A chain holds at most as many certificates as `certificates`: one more
+/// issuer means that the issuers form a cycle, which is refused instead of
+/// followed for ever, an explicit bound in the spirit of threat P2. Every issuer of [`CERTIFICATES`]
+/// precedes its certificates, as a test checks, so its chains end at the
+/// root.
+pub(crate) fn chain_in(
+    spec: &CertSpec,
+    certificates: &'static [CertSpec],
+) -> Result<Vec<&'static CertSpec>, PkiError> {
     let mut chain = Vec::new();
     let mut next = spec.issuer;
-    while let Some(name) = next {
-        // Every issuer precedes its certificates in CERTIFICATES, as a test
-        // checks, so the chain ends at the root.
-        let issuer = find(name).ok_or_else(|| PkiError::UnknownIssuer(name.to_owned()))?;
+    for _ in 0..=certificates.len() {
+        let Some(name) = next else {
+            return Ok(chain);
+        };
+        let issuer =
+            find_in(name, certificates).ok_or_else(|| PkiError::UnknownIssuer(name.to_owned()))?;
         chain.push(issuer);
         next = issuer.issuer;
     }
-    Ok(chain)
+    Err(PkiError::IssuerCycle(spec.name.to_owned()))
 }

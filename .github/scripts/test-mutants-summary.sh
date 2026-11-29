@@ -54,6 +54,21 @@ EOF
   done
 }
 
+# caught_with_log <index> <line> <text of the log>: adds to the outcomes of
+# shard <index> a caught mutant whose log holds the text, as the shard step
+# keeps it in log/ of the artefact.
+caught_with_log() {
+  local dir=$shards/mutants-out-shard-$1 line=$2 text=$3 name log
+  name="crates/sigillum-testpki/src/m$1.rs:$line:9: replace len with 0"
+  log="log/m$1_line_$line.log"
+  mkdir -p "$dir/log"
+  printf '%s\n' "$text" > "$dir/$log"
+  jq --arg name "$name" --arg log "$log" \
+    '.outcomes += [{"scenario": {"Mutant": {"name": $name}}, "summary": "CaughtMutant", "log_path": $log}]' \
+    "$dir/outcomes.json" > "$dir/outcomes.tmp"
+  mv "$dir/outcomes.tmp" "$dir/outcomes.json"
+}
+
 failures=0
 # expect <wanted exit code> <name> <threshold> [<text the output must contain>...]
 # A text that starts with ! must not be in the output.
@@ -208,6 +223,28 @@ fi
 shard 0 1 2 0 600 0 0
 expect 1 "a long list is cut" 80 "| Missed | 600 |" "crates/sigillum-cms/src/s0.rs:500:5:" \
   "!crates/sigillum-cms/src/s0.rs:501:5:" "100 more in missed.txt of the artefacts"
+
+# Mutants stopped by the memory cap of the shard are caught by cargo
+# mutants, since their test process fails, but they count as not caught,
+# like timeouts, and are listed apart.
+reset
+shard 0 1 0 10 0 0 0
+caught_with_log 0 7 "memory allocation of 4294967296 bytes failed"
+caught_with_log 0 9 "thread 'main' panicked: Cannot allocate memory (os error 12)"
+caught_with_log 0 11 "test result: FAILED. 3 passed; 1 failed"
+expect 0 "mutants stopped by the memory cap" 80 "| Caught | 8 |" "| Stopped by the memory cap | 2 |" \
+  "| Score | 80.0% |" "### Stopped by the memory cap" \
+  "crates/sigillum-testpki/src/m0.rs:7:9: replace len with 0" \
+  "crates/sigillum-testpki/src/m0.rs:9:9: replace len with 0" \
+  "!crates/sigillum-testpki/src/m0.rs:11:9:"
+shard 0 1 0 10 0 0 0
+caught_with_log 0 7 "memory allocation of 4294967296 bytes failed"
+caught_with_log 0 8 "memory allocation of 8 bytes failed"
+caught_with_log 0 9 "memory allocation of 1 bytes failed"
+expect 1 "mutants stopped by the memory cap below the threshold" 80 "| Caught | 7 |" \
+  "| Stopped by the memory cap | 3 |" "| Score | 70.0% |" "The score is below the threshold of 80%."
+shard 0 1 0 10 0 0 0
+expect 0 "no mutant stopped by the memory cap" 80 "| Caught | 10 |" "!Stopped by the memory cap"
 
 if [ "$failures" -ne 0 ]; then
   echo "$failures case(s) failed" >&2
