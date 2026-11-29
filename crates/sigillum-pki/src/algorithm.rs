@@ -47,9 +47,9 @@
 //! No IETF text defines SHA-3 inside `RSASSA-PSS-params`: RFC 4055,
 //! section 2.1, and RFC 8017, Appendix A.2.1, list SHA-1 and SHA-2 only.
 //! There, in the hash field and in the parameter of MGF1, the SHA-3
-//! identifiers take the rule of the SHA-2 identifiers, absent or NULL, and
-//! are written with NULL, as Bouncy Castle, which DSS uses, writes them. On their own they stay
-//! absent only.
+//! identifiers take the rule of the SHA-2 identifiers, absent or NULL,
+//! and are written with NULL, as Bouncy Castle, which DSS uses, writes
+//! them. On their own they stay absent only.
 //!
 //! [`SignatureAlgorithm::RsaPss`] stands for RSASSA-PSS with MGF1 over the
 //! same digest, a salt as long as the digest output, and the trailer field
@@ -64,9 +64,10 @@
 //! [`Limits`] and refuses an identifier longer than the size limit of
 //! [`InputKind::AlgorithmIdentifier`] with [`ErrorKind::LimitExceeded`]
 //! before it reads it (ADR-0024, rule 1). It then allocates nothing and
-//! reads each byte a fixed number of times. The walk runs with the maximum
-//! DER depth of [`Limits`], whatever the limits given, so it never refuses
-//! for its depth a value that the walk of the enclosing structure accepted.
+//! reads each byte a fixed number of times. The walk runs at the DER depth
+//! of the limits given. For an identifier inside a larger structure, the
+//! count starts again at the identifier, so it never refuses for its
+//! depth a value that the walk of the enclosing structure accepted.
 //!
 //! # Digests
 //!

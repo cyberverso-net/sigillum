@@ -9,7 +9,7 @@ use const_oid::ObjectIdentifier;
 use der::asn1::{AnyRef, Null};
 use der::{Decode, Encode};
 use proptest::prelude::*;
-use sigillum_pki::{DigestAlgorithm, Limits, SignatureAlgorithm};
+use sigillum_pki::{DigestAlgorithm, Limits, SignatureAlgorithm, der_walk};
 use spki::AlgorithmIdentifierRef;
 use x509_cert::Certificate;
 
@@ -247,7 +247,10 @@ fn the_encodings_are_those_of_spki() -> TestResult {
 proptest! {
     /// Any `AlgorithmIdentifier` that `spki` encodes, with a supported
     /// object identifier and parameters of any type, decodes to the
-    /// algorithm or is refused as malformed.
+    /// algorithm or is refused as malformed, unless the length walk
+    /// refuses the parameters with another kind, which the decoder then
+    /// gives: a tag number of more than four subsequent octets is not
+    /// supported (ADR-0024, rule 2).
     #[test]
     fn identifiers_encoded_by_spki_decode_or_are_malformed(
         index in 0usize..13,
@@ -268,7 +271,33 @@ proptest! {
             .map_err(|e| TestCaseError::fail(e.to_string()))?;
         match S::from_der(&der, &Limits::new()) {
             Ok(decoded) => prop_assert_eq!(decoded, algorithm),
-            Err(error) => prop_assert_eq!(error.kind(), sigillum_pki::ErrorKind::Malformed),
+            Err(error) => {
+                let walked = der_walk::check(&der, &Limits::new()).err().map(|e| e.kind());
+                let wanted = walked.unwrap_or(sigillum_pki::ErrorKind::Malformed);
+                prop_assert_eq!(error.kind(), wanted);
+            }
         }
     }
+}
+
+/// Parameters that hold a tag number of more than four subsequent octets
+/// are refused as the length walk refuses them, not supported: a case
+/// that the property test above found.
+#[test]
+fn parameters_with_a_long_tag_number_are_not_supported() -> Result<(), Box<dyn std::error::Error>> {
+    let (_, text, _) = signature_identifiers()[0];
+    let oid = ObjectIdentifier::new(text)?;
+    let value = [0x30, 0x06, 0x1f, 0x81, 0x80, 0x80, 0x80, 0x00];
+    let parameters = AnyRef::from_der(&value)?;
+    let der = AlgorithmIdentifierRef {
+        oid,
+        parameters: Some(parameters),
+    }
+    .to_der()?;
+    let error = S::from_der(&der, &Limits::new()).err();
+    assert_eq!(
+        error.map(|e| e.kind()),
+        Some(sigillum_pki::ErrorKind::NotSupported)
+    );
+    Ok(())
 }

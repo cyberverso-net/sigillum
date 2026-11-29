@@ -715,8 +715,9 @@ fn explicit_inner(field: AnyRef<'_>) -> Result<AnyRef<'_>, Error> {
 ///
 /// No IETF text defines SHA-3 here: RFC 4055, section 2.1, and RFC 8017,
 /// Appendix A.2.1, list SHA-1 and SHA-2 only. SHA-3 takes their rule,
-/// absent or NULL, as Bouncy Castle, which DSS uses, writes it, rather than the "absent, not NULL"
-/// of a SHA-3 identifier on its own (RFC 9688, section 2).
+/// absent or NULL, as Bouncy Castle, which DSS uses, writes it, rather
+/// than the "absent, not NULL" of a SHA-3 identifier on its own (RFC 9688,
+/// section 2).
 fn read_digest(value: AnyRef<'_>) -> Result<DigestAlgorithm, Error> {
     let identifier = read_identifier_value(value)?;
     let (algorithm, form) = find_digest(&identifier.algorithm)?;
