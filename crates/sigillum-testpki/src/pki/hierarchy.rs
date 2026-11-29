@@ -692,7 +692,13 @@ pub const CERTIFICATES: [CertSpec; 33] = [
 
 /// Returns the specification of the certificate with this name.
 pub fn find(name: &str) -> Option<&'static CertSpec> {
-    CERTIFICATES.iter().find(|spec| spec.name == name)
+    find_in(name, &CERTIFICATES)
+}
+
+/// Returns the specification of the certificate with this name in
+/// `certificates`.
+fn find_in(name: &str, certificates: &'static [CertSpec]) -> Option<&'static CertSpec> {
+    certificates.iter().find(|spec| spec.name == name)
 }
 
 /// The chain above a certificate, from its issuer up to the root.
@@ -710,7 +716,7 @@ pub fn chain(spec: &CertSpec) -> Result<Vec<&'static CertSpec>, PkiError> {
 ///
 /// A chain holds at most as many certificates as `certificates`: one more
 /// issuer means that the issuers form a cycle, which is refused instead of
-/// followed for ever (threat P2). Every issuer of [`CERTIFICATES`]
+/// followed for ever, an explicit bound in the spirit of threat P2. Every issuer of [`CERTIFICATES`]
 /// precedes its certificates, as a test checks, so its chains end at the
 /// root.
 pub(crate) fn chain_in(
@@ -723,10 +729,8 @@ pub(crate) fn chain_in(
         let Some(name) = next else {
             return Ok(chain);
         };
-        let issuer = certificates
-            .iter()
-            .find(|candidate| candidate.name == name)
-            .ok_or_else(|| PkiError::UnknownIssuer(name.to_owned()))?;
+        let issuer =
+            find_in(name, certificates).ok_or_else(|| PkiError::UnknownIssuer(name.to_owned()))?;
         chain.push(issuer);
         next = issuer.issuer;
     }

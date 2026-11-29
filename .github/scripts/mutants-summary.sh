@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Reports a run of cargo mutants in shards as Markdown on standard output,
 # for the job summary: the counts of each outcome, the mutation score, the
-# result against the threshold, the missed and timed out mutants, and the
-# problems: shards that did not complete, and mutants of another outcome.
+# result against the threshold, the missed and timed out mutants, those
+# stopped by the memory cap, and the problems: shards that did not
+# complete, and mutants of another outcome.
 #
 # Usage: mutants-summary.sh <threshold> <directory of shards>
 #
@@ -16,9 +17,9 @@
 # The score is the share of caught mutants among those that the tests
 # ran against: caught / (caught + missed + timeouts + stopped by the
 # memory cap). A timeout counts as not caught, and so does a mutant whose
-# test process ran out of memory under the cap of the shard. Unviable mutants, which do not build, are left out. The score
-# is shown rounded down to one decimal place, over the shards that
-# completed.
+# test process ran out of memory under the cap of the shard. Unviable
+# mutants, which do not build, are left out. The score is shown rounded
+# down to one decimal place, over the shards that completed.
 #
 # Exits with 0 when every shard completed and the score meets the
 # threshold, or no mutant was tested; 1 when the score is below the
@@ -274,6 +275,10 @@ if [ "$memory" -gt 0 ]; then
   echo '````text'
   head -n "$max_listed" <<< "$memory_names"
   echo '````'
+  if [ "$memory" -gt "$max_listed" ]; then
+    echo
+    echo "$((memory - max_listed)) more in the logs of the artefacts."
+  fi
 fi
 report_problems
 exit "$result"

@@ -271,7 +271,7 @@ fn the_hierarchy_is_consistent() -> TestResult {
 
 /// A chain holds at most as many certificates as the list it is built
 /// from: issuers that form a cycle are refused instead of followed for
-/// ever (threat P2, #207).
+/// ever (#207).
 #[test]
 fn issuers_that_form_a_cycle_are_refused() -> TestResult {
     let base = *spec("signer-p256")?;
@@ -299,8 +299,9 @@ fn issuers_that_form_a_cycle_are_refused() -> TestResult {
         hierarchy::chain_in(&cycle[2], cycle),
         Err(PkiError::IssuerCycle("own".to_owned()))
     );
-    // A chain as long as the list is still built: c is issued by d, the
-    // root, and the chain of c holds d alone.
+    // A chain as long as the list is still built: e, outside the list, is
+    // issued by c, which d, the root, issues, so the chain of e holds both
+    // certificates of the list, which takes the last step of the bound.
     let root = *spec("root-ca")?;
     let c = CertSpec {
         name: "c",
@@ -308,7 +309,13 @@ fn issuers_that_form_a_cycle_are_refused() -> TestResult {
         ..base
     };
     let d = CertSpec { name: "d", ..root };
+    let e = CertSpec {
+        name: "e",
+        issuer: Some("c"),
+        ..base
+    };
     let line: &'static [CertSpec] = Box::leak(Box::new([d, c]));
+    assert_eq!(hierarchy::chain_in(&e, line).map(|c| c.len()), Ok(2));
     assert_eq!(hierarchy::chain_in(&line[1], line).map(|c| c.len()), Ok(1));
     Ok(())
 }
@@ -1245,6 +1252,10 @@ fn errors_are_described() {
         (
             PkiError::UnknownIssuer("x".to_owned()),
             "the issuer \"x\" is not issued before its certificates",
+        ),
+        (
+            PkiError::IssuerCycle("x".to_owned()),
+            "the issuers above \"x\" form a cycle",
         ),
     ];
     for (error, message) in messages {

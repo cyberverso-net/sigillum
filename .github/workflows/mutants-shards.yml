@@ -85,10 +85,15 @@ jobs:
           # mutant that allocates without bound fails its test process
           # instead of taking the memory of the runner; mutants-summary.sh
           # lists it as stopped by the memory cap. On 2026-11-29 the tests
-          # of every package passed with a cap of 512 MiB, and failed with
-          # 16 MiB, on a runner of 16 GB; 2 GiB leaves four times that
-          # margin, and three test processes at once stay well within the
-          # memory of the runner.
+          # of every package passed with caps from 3 GiB down to 512 MiB,
+          # the smallest tried, and those of sigillum-pki failed with
+          # 16 MiB, which shows that the cap applies; 2 GiB is four times
+          # the smallest passing cap. The cap is per process: each process
+          # that a test starts gets its own 2 GiB. With three jobs and the
+          # four tests that each test binary runs at once, a mutant whose
+          # processes all allocate without bound could still exceed the
+          # 16 GB of the runner; the cap stops the common case of one
+          # process, and the code is bounded in its own right.
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: ${{ github.workspace }}/.github/scripts/run-capped.sh
           MEMORY_CAP_KIB: 2097152
         run: |
