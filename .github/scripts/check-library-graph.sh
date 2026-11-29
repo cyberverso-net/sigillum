@@ -25,7 +25,7 @@ if ! command -v jq >/dev/null; then
 fi
 
 # Name and version prefix of each package that the library must not use.
-forbidden='^(crypto-bigint v0\.5\.|der v0\.7\.|curve25519-dalek v([0-4]\.|5\.0\.))'
+forbidden='^(crypto-bigint v0\.5\.|der v0\.7\.|curve25519-dalek v([0-4]\.|5\.0\.|5\.1\.0-))'
 
 if [ "$#" -gt 0 ]; then
   crates=$(printf '%s\n' "$@")
@@ -62,6 +62,6 @@ noun=crates
 if [ "$status" -eq 0 ]; then
   echo "No library crate depends on crypto-bigint 0.5, der 0.7 or curve25519-dalek below 5.1 ($count $noun checked: $(printf '%s\n' "$crates" | paste -sd ',' - | sed 's/,/, /g'))."
 else
-  echo "The library crates must stay on the der 0.8 generation (ADR-0025). $count $noun checked."
+  echo "The library crates must not depend on these releases (ADR-0025, ADR-0020). $count $noun checked."
 fi
 exit "$status"
