@@ -245,6 +245,29 @@ impl Error {
         self
     }
 
+    /// Returns this error with its offset counted from the start of an
+    /// outer input, in which the bytes that the error was found in start at
+    /// `offset`.
+    ///
+    /// A decoder that decodes a value encapsulated in its input, such as
+    /// the `extnValue` of a certificate extension, which is an OCTET STRING
+    /// holding DER (RFC 5280, section 4.1), calls it with the offset of
+    /// that value, so that the location counts from the input of the
+    /// public call, as [`Location::Offset`] states. An error located at
+    /// [`Location::Offset`] `n` is moved to `offset + n`. An error without
+    /// a location is located at `offset`, the start of the value. Other
+    /// locations are left as they are. A sum beyond `u64::MAX` gives
+    /// `u64::MAX`.
+    #[must_use]
+    pub fn offset_by(mut self, offset: u64) -> Self {
+        self.location = match self.location {
+            Some(Location::Offset(inner)) => Some(Location::Offset(inner.saturating_add(offset))),
+            None => Some(Location::Offset(offset)),
+            other => other,
+        };
+        self
+    }
+
     /// Returns the kind of the error.
     #[must_use]
     pub const fn kind(&self) -> ErrorKind {

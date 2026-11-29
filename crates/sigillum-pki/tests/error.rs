@@ -380,3 +380,42 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn an_offset_in_an_encapsulated_value_is_shifted_to_the_input() {
+    let inner =
+        Error::new(ErrorKind::Malformed, "the length runs past the input").at(Location::Offset(5));
+    let shifted = inner.offset_by(100);
+    assert_eq!(shifted.location(), Some(&Location::Offset(105)));
+    assert_eq!(shifted.kind(), ErrorKind::Malformed);
+    assert_eq!(shifted.message(), "the length runs past the input");
+    // Shifted twice, as for a value encapsulated in another.
+    assert_eq!(
+        shifted.offset_by(1000).location(),
+        Some(&Location::Offset(1105))
+    );
+    // Without a location, the error is located at the value.
+    let unlocated = Error::new(ErrorKind::NotSupported, "the value is not supported");
+    assert_eq!(
+        unlocated.offset_by(42).location(),
+        Some(&Location::Offset(42))
+    );
+    // Other locations are left as they are.
+    let pdf = Error::new(ErrorKind::Malformed, "the object is wrong").at(Location::PdfObject {
+        number: 3,
+        generation: 0,
+    });
+    assert_eq!(
+        pdf.offset_by(7).location(),
+        Some(&Location::PdfObject {
+            number: 3,
+            generation: 0
+        })
+    );
+    // The sum saturates.
+    let far = Error::new(ErrorKind::Malformed, "far").at(Location::Offset(u64::MAX - 1));
+    assert_eq!(
+        far.offset_by(10).location(),
+        Some(&Location::Offset(u64::MAX))
+    );
+}
