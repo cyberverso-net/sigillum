@@ -47,6 +47,13 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "public_key"
+path = "fuzz_targets/public_key.rs"
+test = false
+doc = false
+bench = false
+
 # The fuzz targets form their own workspace, built with the nightly toolchain.
 [workspace]
 members = ["."]

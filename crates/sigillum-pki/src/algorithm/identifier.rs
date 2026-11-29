@@ -470,10 +470,11 @@ pub(super) const SIGNATURES: &[(&str, SignatureAlgorithm, Parameters)] = &[
 ];
 
 /// An `AlgorithmIdentifier` read from DER, borrowing its input.
-struct Identifier<'a> {
-    algorithm: ObjectIdentifier,
+pub(crate) struct Identifier<'a> {
+    /// The object identifier of the algorithm.
+    pub(crate) algorithm: ObjectIdentifier,
     /// The parameters, a whole DER value, if present.
-    parameters: Option<AnyRef<'a>>,
+    pub(crate) parameters: Option<AnyRef<'a>>,
 }
 
 /// Decodes the `AlgorithmIdentifier` of a digest algorithm.
@@ -543,7 +544,7 @@ fn read_identifier(der: &[u8]) -> Result<Identifier<'_>, Error> {
 }
 
 /// Reads an `AlgorithmIdentifier` from its decoded value.
-fn read_identifier_value(sequence: AnyRef<'_>) -> Result<Identifier<'_>, Error> {
+pub(crate) fn read_identifier_value(sequence: AnyRef<'_>) -> Result<Identifier<'_>, Error> {
     if sequence.tag() != Tag::Sequence {
         return Err(malformed(NOT_IDENTIFIER));
     }
@@ -570,7 +571,7 @@ fn read_identifier_value(sequence: AnyRef<'_>) -> Result<Identifier<'_>, Error> 
 }
 
 /// Whether `oid` is the known identifier of `text`.
-fn is(oid: &ObjectIdentifier, text: &str) -> bool {
+pub(crate) fn is(oid: &ObjectIdentifier, text: &str) -> bool {
     ObjectIdentifier::known(text).as_ref() == Some(oid)
 }
 
@@ -619,7 +620,7 @@ fn check_parameters(parameters: Option<AnyRef<'_>>, form: Parameters) -> Result<
 
 /// Whether a value is NULL, with no contents octets (ITU-T X.690 (02/2021),
 /// clause 8.8).
-fn is_null(value: AnyRef<'_>) -> bool {
+pub(crate) fn is_null(value: AnyRef<'_>) -> bool {
     value.tag() == Tag::Null && value.value().is_empty()
 }
 

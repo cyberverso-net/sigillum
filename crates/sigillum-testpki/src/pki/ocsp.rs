@@ -292,9 +292,13 @@ fn regular(spec: &CertSpec, validation_time: OffsetDateTime) -> Result<OcspSpec,
         },
         // The covered certificate's own expected result, which already
         // assumes the revocation data that its entry links.
-        expected_dss: DssResult::Indication {
-            indication: spec.expected_dss.indication,
-            sub_indication: spec.expected_dss.sub_indication.map(str::to_owned),
+        expected_dss: if spec.dss_rejects {
+            DssResult::Rejected
+        } else {
+            DssResult::Indication {
+                indication: spec.expected_dss.indication,
+                sub_indication: spec.expected_dss.sub_indication.map(str::to_owned),
+            }
         },
         // The covered certificate's divergence, for the same reason.
         dss_divergence: spec.dss_divergence.map(DssDivergence::to_manifest),
@@ -302,6 +306,8 @@ fn regular(spec: &CertSpec, validation_time: OffsetDateTime) -> Result<OcspSpec,
             Some("thisUpdate equals the notAfter of pki/signer-expired, and the response carries no archiveCutoff, so it shows no status after the certificate expired, as ETSI EN 319 102-1 V1.4.1, clause 5.2.6.4, NOTE 8, describes for a certificate known not to have been revoked. Step 7 then gives OUT_OF_BOUNDS_NO_POE. DSS 6.5.1 gives OUT_OF_BOUNDS_NOT_REVOKED, a class 2 divergence recorded as DIV-5 in docs/design/divergences.md.".to_owned())
         } else if spec.name == "signer-large-policy-arc" {
             Some("The response holds no large arc of its own. Its result is that of the certificate it covers, whose policy identifier 1.3.6.1.4.1.32473.1.3.268435456 has the arc 2^28: DSS 6.5.1 is predicted to give PASSED, which the fixture verification with DSS is to confirm, and sigillum reports INDETERMINATE with \"not supported\" (ADR-0024, rule 4), a class 3 divergence recorded as DIV-2 in docs/design/divergences.md.".to_owned())
+        } else if spec.name == "signer-ed25519-small-order" {
+            Some("The response itself is valid. Its result is that of the certificate it covers, whose Ed25519 public key is of small order: DSS 6.5.1 is predicted to reject that certificate when it loads it, which the fixture verification with DSS is to confirm, and sigillum refuses any signature value under the key as not supported, INDETERMINATE with \"not supported\" (ADR-0019), a class 3 divergence recorded as DIV-8 in docs/design/divergences.md.".to_owned())
         } else {
             signer_expired.then(|| {
             format!(

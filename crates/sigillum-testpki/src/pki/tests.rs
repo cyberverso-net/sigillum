@@ -26,7 +26,7 @@ use super::hierarchy::{CERTIFICATES, CertSpec, Offset, Role, ca, chain, find, re
 use super::issue::{
     LARGE_ARC_POLICIES, ORGANISATION, TEST_ARC, UNKNOWN_CRITICAL_EXTENSION, URI_BASE, issue,
 };
-use super::keys::{KeyPair, KeyType, RSA_PKCS1_SHA3_256, SignatureAlgorithm};
+use super::keys::{KeyPair, KeyType, RSA_PKCS1_SHA3_256, SMALL_ORDER_ED25519, SignatureAlgorithm};
 use super::rng::TestRng;
 use super::*;
 use crate::manifest::{Indication, Manifest};
@@ -486,7 +486,10 @@ fn signatures_are_reproducible() -> TestResult {
 /// Private keys are PKCS#8 (RFC 5958) in PEM with LF line endings.
 #[test]
 fn private_keys_are_pkcs8_pem() -> TestResult {
-    for spec in &CERTIFICATES {
+    for spec in CERTIFICATES
+        .iter()
+        .filter(|spec| spec.fixed_public_key.is_none())
+    {
         let file = file(&key_id(spec.name))?;
         let text = std::str::from_utf8(&file.contents)?;
         assert!(
@@ -604,13 +607,14 @@ fn every_certificate_matches_its_specification() -> TestResult {
             "{name}"
         );
 
-        // Subject public key.
+        // Subject public key: the fixed one where the specification gives
+        // one.
         let key = KeyPair::derive(spec.key, spec.name)?;
-        assert_eq!(
-            tbs.subject_public_key_info.to_der()?,
-            key.spki_der()?,
-            "{name}"
-        );
+        let expected = match &spec.fixed_public_key {
+            Some(octets) => super::keys::ed25519_spki_der(octets)?,
+            None => key.spki_der()?,
+        };
+        assert_eq!(tbs.subject_public_key_info.to_der()?, expected, "{name}");
 
         // Issuer name and signature.
         let issuer = match spec.issuer {
@@ -1080,6 +1084,77 @@ fn the_large_policy_arc_case_names_the_divergence_div_2() -> TestResult {
     Ok(())
 }
 
+/// The small-order fixture of DIV-8 (ADR-0019): its subject key is a point
+/// of order 8, which no private key matches.
+#[test]
+fn the_small_order_case_has_a_key_of_order_8() -> TestResult {
+    let fixture = spec("signer-ed25519-small-order")?;
+    assert_eq!(fixture.fixed_public_key, Some(SMALL_ORDER_ED25519));
+    assert_eq!(
+        (fixture.issuer, fixture.algorithm),
+        (Some("ca-ed25519"), SignatureAlgorithm::Ed25519)
+    );
+    let key = ed25519_dalek::VerifyingKey::from_bytes(&SMALL_ORDER_ED25519)?;
+    // Of small order, and none of the points of order 1, 2 and 4: the
+    // identity (y = 1), y = -1, and y = 0 with either sign of x. The eight
+    // points of small order that remain have order 8.
+    assert!(key.is_weak());
+    let low_orders = [
+        "0100000000000000000000000000000000000000000000000000000000000000",
+        "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "0000000000000000000000000000000000000000000000000000000000000080",
+    ];
+    let encoding: String = SMALL_ORDER_ED25519
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    assert!(!low_orders.contains(&encoding.as_str()));
+    // The certificate holds that key, no key file is written for it, and
+    // it is signed by its CA.
+    let certificate = certificate("signer-ed25519-small-order")?;
+    let spki = &certificate.tbs_certificate.subject_public_key_info;
+    assert_eq!(spki.algorithm.oid, rfc8410::ID_ED_25519);
+    assert_eq!(spki.subject_public_key.raw_bytes(), SMALL_ORDER_ED25519);
+    assert!(file(&key_id("signer-ed25519-small-order")).is_err());
+    let ca = KeyPair::derive(KeyType::Ed25519, "ca-ed25519")?;
+    assert!(verifies(
+        SignatureAlgorithm::Ed25519,
+        &ca.spki_der()?,
+        &certificate.tbs_certificate.to_der()?,
+        certificate.signature.raw_bytes()
+    )?);
+    Ok(())
+}
+
+/// As for DIV-2, `expected-dss` holds what DSS is predicted to give, here
+/// a rejection, with no `dss-divergence`, and the notes give the result of
+/// sigillum and name DIV-8.
+#[test]
+fn the_small_order_case_names_the_divergence_div_8() -> TestResult {
+    let fixture = spec("signer-ed25519-small-order")?;
+    assert!(fixture.dss_rejects);
+    assert_eq!(fixture.dss_divergence, None);
+    let notes = fixture.notes.ok_or("no notes")?;
+    assert!(notes.contains("DIV-8"), "{notes}");
+    assert!(
+        notes.contains("INDETERMINATE with \"not supported\""),
+        "{notes}"
+    );
+    let artefact = &file(&certificate_id("signer-ed25519-small-order"))?.artefact;
+    assert_eq!(artefact.expected_dss, DssResult::Rejected);
+    assert_eq!(artefact.expected_openssl, OpensslResult::Verified);
+    // Only this certificate has a fixed key or is predicted to be
+    // rejected by DSS.
+    let fixed: Vec<&str> = CERTIFICATES
+        .iter()
+        .filter(|spec| spec.fixed_public_key.is_some() || spec.dss_rejects)
+        .map(|spec| spec.name)
+        .collect();
+    assert_eq!(fixed, ["signer-ed25519-small-order"]);
+    Ok(())
+}
+
 /// The test OIDs sit under the RFC 5612 documentation enterprise number.
 #[test]
 fn test_oids_use_the_documentation_enterprise_number() {
@@ -1095,7 +1170,8 @@ fn test_oids_use_the_documentation_enterprise_number() {
 #[test]
 fn every_file_has_a_manifest_entry() -> TestResult {
     let files = generated()?;
-    assert_eq!(files.len(), 2 * CERTIFICATES.len());
+    // Every certificate has its key, except the one with a fixed key.
+    assert_eq!(files.len(), 2 * CERTIFICATES.len() - 1);
     let mut manifest = Manifest::parse(
         "[header]\nformat-version = 3\nvalidation-time = \"2030-01-15T10:00:00Z\"\nopenssl-version = \"3.5.9\"\ndss-version = \"6.5.1\"\n",
     )?;
@@ -1104,6 +1180,10 @@ fn every_file_has_a_manifest_entry() -> TestResult {
         assert_eq!(artefact.sha256, sha256_hex(&file.contents));
         let path = artefact.path.to_string_lossy().into_owned();
         match artefact.kind {
+            Kind::Certificate if artefact.expected_dss == DssResult::Rejected => {
+                assert_eq!(artefact.id, "pki/signer-ed25519-small-order");
+                assert_eq!(artefact.expected_openssl, OpensslResult::Verified);
+            }
             Kind::Certificate => {
                 assert_eq!(path, format!("{}.pem", artefact.id));
                 assert_eq!(artefact.expected_openssl == OpensslResult::Verified, {

@@ -72,6 +72,16 @@ pub enum InputKind {
     /// octets, and an excluded algorithm is decoded so that a result can
     /// name it.
     AlgorithmIdentifier,
+    /// One `SubjectPublicKeyInfo` in DER (RFC 5280, section 4.1.2.7),
+    /// given to [`PublicKey::from_der`](crate::PublicKey::from_der) or
+    /// [`SignatureAlgorithm::verify`](crate::SignatureAlgorithm::verify).
+    /// Default 16 KiB, maximum 64 KiB. The largest key that sigillum
+    /// supports, RSA with a modulus of
+    /// [`PublicKey::MAXIMUM_RSA_MODULUS_BITS`](crate::PublicKey::MAXIMUM_RSA_MODULUS_BITS)
+    /// bits, takes about 1.1 KiB. The default leaves room for the larger
+    /// keys of algorithms that sigillum does not support, so that they are
+    /// refused as not supported rather than as too large.
+    SubjectPublicKeyInfo,
 }
 
 impl InputKind {
@@ -86,6 +96,7 @@ impl InputKind {
             Self::Crl => 16 * MIB,
             Self::State => 32 * MIB,
             Self::AlgorithmIdentifier => 4 * KIB,
+            Self::SubjectPublicKeyInfo => 16 * KIB,
         }
     }
 
@@ -97,7 +108,7 @@ impl InputKind {
             Self::Document | Self::State => GIB,
             Self::Certificate | Self::OcspResponse | Self::TimestampToken | Self::JoseHeader => MIB,
             Self::Crl => 256 * MIB,
-            Self::AlgorithmIdentifier => 64 * KIB,
+            Self::AlgorithmIdentifier | Self::SubjectPublicKeyInfo => 64 * KIB,
         }
     }
 }
@@ -175,6 +186,7 @@ pub struct Limits {
     jose_header: u64,
     state: u64,
     algorithm_identifier: u64,
+    subject_public_key_info: u64,
 }
 
 impl Limits {
@@ -217,6 +229,7 @@ impl Limits {
             jose_header: InputKind::JoseHeader.default_size(),
             state: InputKind::State.default_size(),
             algorithm_identifier: InputKind::AlgorithmIdentifier.default_size(),
+            subject_public_key_info: InputKind::SubjectPublicKeyInfo.default_size(),
         }
     }
 
@@ -334,6 +347,7 @@ impl Limits {
             InputKind::JoseHeader => self.jose_header,
             InputKind::State => self.state,
             InputKind::AlgorithmIdentifier => self.algorithm_identifier,
+            InputKind::SubjectPublicKeyInfo => self.subject_public_key_info,
         }
     }
 
@@ -357,6 +371,7 @@ impl Limits {
             InputKind::JoseHeader => &mut self.jose_header,
             InputKind::State => &mut self.state,
             InputKind::AlgorithmIdentifier => &mut self.algorithm_identifier,
+            InputKind::SubjectPublicKeyInfo => &mut self.subject_public_key_info,
         };
         *field = bytes;
         Ok(self)

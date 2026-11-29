@@ -1,6 +1,6 @@
 # Fuzz targets of sigillum-pki
 
-The project holds four targets: `der_walk` for the DER length walk, `oid_dotted` and `oid_contents` for object identifiers in dotted text and in DER contents octets, and `algorithm_identifier` for the identifiers of digest and signature algorithms.
+The project holds five targets: `der_walk` for the DER length walk, `oid_dotted` and `oid_contents` for object identifiers in dotted text and in DER contents octets, `algorithm_identifier` for the identifiers of digest and signature algorithms, and `public_key` for public keys and the verification of signature values.
 
 The target `der_walk` feeds arbitrary bytes to the DER length walk of the module `der_walk` (ADR-0024, rule 2). It runs the walk in both modes, `check` for the whole input and `leading_value_len` for the leading value, which must agree, and checks that a lower depth limit never accepts what a higher one refuses. It also gives the bytes to `check_object_identifier` and `ObjectIdentifier::from_contents`. Up to 39 contents octets, `from_contents` must refuse what the helper refuses, with the same error, and may refuse what the helper accepts only as not supported; beyond that, it must refuse them as not supported. The leading value that the walk accepts is then decoded with `der` 0.8, as a tree of values, as a certificate, with each `extnValue` walked and decoded on its own, and as a CRL. Every object identifier among the decoded values must pass `check_object_identifier`, and is parsed with `const-oid`, formatted and iterated (ADR-0024, rule 4.7). Every arc must be below 2^28. It needs the nightly toolchain and `cargo-fuzz`:
 
@@ -26,4 +26,10 @@ The target `algorithm_identifier` gives the bytes to `DigestAlgorithm::from_der`
 
 ```
 cargo +nightly fuzz run algorithm_identifier corpus/algorithm_identifier seeds/algorithm_identifier -- -dict=algorithm_identifier.dict -max_total_time=600
+```
+
+The target `public_key` gives a `SubjectPublicKeyInfo`, data and a signature value to `PublicKey::from_der` and `SignatureAlgorithm::verify` (ADR-0024, rules 1, 2 and 5; threat K9), with a size limit of 2048 octets for `InputKind::SubjectPublicKeyInfo`. Its input is one octet that selects the algorithm among RSA PKCS#1 v1.5, RSASSA-PSS, ECDSA and Ed25519, each with one of the six digests or SHA-1, two octets that give the length of the key, big-endian, the key, one octet that gives the length of the data, the data, and the signature value. An excluded algorithm must be refused as not supported, and a longer key as a limit exceeded, before any decoding. A key refused by `from_der` must be refused by `verify` with the same kind, malformed, not supported or a limit exceeded, with no location. For a decoded key, a key of another type than the algorithm must be invalid input, an RSA key shorter than 2048 bits not supported, and any other result a verification or a mismatch, or for ECDSA a malformed value, and for Ed25519 a key of small order not supported. `seeds/public_key` holds the first valid vector of each file of the Project Wycheproof subset in `testdata/external/wycheproof`, TEST 1 of RFC 8032, section 7.1, the small-order key of `pki/signer-ed25519-small-order`, and the base point of P-256 in compressed form.
+
+```
+cargo +nightly fuzz run public_key corpus/public_key seeds/public_key -- -max_total_time=600
 ```
