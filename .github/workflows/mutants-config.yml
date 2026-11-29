@@ -7,6 +7,7 @@ on:
     paths:
       - .cargo/mutants.toml
       - .github/scripts/*mutants*
+      - .github/scripts/*run-capped*
       - .github/workflows/mutants*.yml
       - crates/**
 
@@ -24,6 +25,8 @@ jobs:
           persist-credentials: false
       - name: Test the summary script
         run: .github/scripts/test-mutants-summary.sh
+      - name: Test the memory cap of the test processes
+        run: .github/scripts/test-run-capped.sh
       - name: Test the search for lost shards
         run: .github/scripts/test-mutants-lost-shards.sh
       - name: Test the glob check

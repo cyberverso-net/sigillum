@@ -23,27 +23,21 @@ jobs:
           toolchain: stable
       - name: Build the tests
         run: cargo test --workspace --locked --no-run
-      # Every 0.1 s, the VmPeak of every process run from target/, kept as
-      # the largest seen for each program.
-      - name: Run the tests and sample their peak virtual memory
+      # The tests of each package as cargo mutants runs them, with every
+      # test binary run under run-capped.sh at each cap, largest first:
+      # the smallest cap at which a package passes bounds its peak.
+      - name: Run the tests under decreasing caps
         run: |
-          (
-            while :; do
-              for status in /proc/[0-9]*/status; do
-                dir=${status%/status}
-                exe=$(readlink "$dir/exe" 2> /dev/null) || continue
-                case "$exe" in *"/target/debug/"*) ;; *) continue ;; esac
-                peak=$(awk '/^VmPeak/ { print $2 }' "$status" 2> /dev/null) || continue
-                echo "${peak:-0} ${exe##*/target/debug/}"
-              done >> "$RUNNER_TEMP/samples"
-              sleep 0.1
-            done
-          ) &
-          sampler=$!
           for package in sigillum-pki sigillum-cms sigillum-cades sigillum-pades sigillum-jades sigillum-testpki sigillum-oracle; do
-            /usr/bin/time -v cargo test --locked --package "$package" 2> "$RUNNER_TEMP/time-$package" > /dev/null || echo "tests of $package failed"
-            grep "Maximum resident" "$RUNNER_TEMP/time-$package" | sed "s/^/$package: /"
+            for cap_mib in 3072 2048 1536 1024 768 512; do
+              code=0
+              CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$GITHUB_WORKSPACE/.github/scripts/run-capped.sh" \
+                MEMORY_CAP_KIB=$((cap_mib * 1024)) \
+                cargo test --locked --package "$package" > "$RUNNER_TEMP/log" 2>&1 || code=$?
+              echo "$package at $cap_mib MiB: exit $code"
+              if [ "$code" -ne 0 ]; then
+                grep -m 3 -E "memory allocation|Cannot allocate|failed|error" "$RUNNER_TEMP/log" | cut -c1-200 || true
+                break
+              fi
+            done
           done
-          kill "$sampler"
-          echo "Largest VmPeak in KiB, by program:"
-          sort -k2,2 -k1,1nr "$RUNNER_TEMP/samples" | awk '!seen[$2]++' | sort -nr | head -25
