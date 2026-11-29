@@ -14,7 +14,7 @@ use time::{Duration, OffsetDateTime};
 use x509_cert::ext::pkix::crl::CrlReason;
 
 use super::PkiError;
-use super::keys::{KeyType, SignatureAlgorithm};
+use super::keys::{KeyType, SMALL_ORDER_ED25519, SignatureAlgorithm};
 use crate::manifest::{Divergence, Indication, OpensslResult};
 use KeyType::{Ed25519, P256, P384, P521, Rsa};
 use SignatureAlgorithm as Sig;
@@ -157,6 +157,14 @@ pub struct CertSpec {
     /// The result that DSS gives in place of `expected_dss`, recorded as a
     /// divergence, or `None` when DSS gives the expected result.
     pub dss_divergence: Option<DssDivergence>,
+    /// The subject public key, given as its 32 octets in place of the key
+    /// derived from the name, for an Ed25519 key that no private key
+    /// matches: [`super::keys::SMALL_ORDER_ED25519`]. Such a certificate
+    /// has no private-key file.
+    pub fixed_public_key: Option<[u8; 32]>,
+    /// Whether DSS is predicted to reject the certificate, being unable to
+    /// load it, in place of `expected_dss`.
+    pub dss_rejects: bool,
 }
 
 /// A result of DSS that differs from the expected one, with the entry of
@@ -253,6 +261,8 @@ pub(super) const fn signer(
         notes: None,
         revocation: None,
         dss_divergence: None,
+        fixed_public_key: None,
+        dss_rejects: false,
     }
 }
 
@@ -294,7 +304,7 @@ pub(super) const fn ca(
 
 /// Every certificate of the test PKI, each issuer before the certificates
 /// it issues.
-pub const CERTIFICATES: [CertSpec; 33] = [
+pub const CERTIFICATES: [CertSpec; 34] = [
     CertSpec {
         issuer: None,
         role: Role::Root,
@@ -621,6 +631,22 @@ pub const CERTIFICATES: [CertSpec; 33] = [
             Sig::EcdsaSha384,
             0x120C,
             "End-entity signing certificate with a policy identifier whose last arc is 2^28.",
+        )
+    },
+    CertSpec {
+        fixed_public_key: Some(SMALL_ORDER_ED25519),
+        dss_rejects: true,
+        notes: Some(
+            "Its subject public key is the point of order 8 whose encoding is c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a, so no private key matches it and the certificate has no key file. RFC 8032 does not address public keys of small order, and a signature under one can verify for many or all messages. The certificate is otherwise valid. DSS 6.5.1 is predicted to reject it: Bouncy Castle 1.86 refuses an Ed25519 public key of small order when DSS loads the certificate, so no validation runs; the fixture verification with DSS is to confirm it. sigillum decodes the key and refuses any signature value under it as not supported, INDETERMINATE with \"not supported\" (ADR-0019), a class 3 divergence recorded as DIV-8 in docs/design/divergences.md.",
+        ),
+        ..signer(
+            "signer-ed25519-small-order",
+            "sigillum test signer Ed25519 small order",
+            Ed25519,
+            "ca-ed25519",
+            Sig::Ed25519,
+            0x1303,
+            "End-entity signing certificate with an Ed25519 public key of small order.",
         )
     },
     revoked(

@@ -65,6 +65,19 @@
 //!   with a format identifier, a version number, the step and the fields
 //!   of the format crate, and decodes them as untrusted input, only in
 //!   canonical DER.
+//!
+//! It verifies signature values through the provider, the one way in which
+//! every format crate checks them (ADR-0010; threat K9):
+//!
+//! - [`PublicKey`], decoded from a DER `SubjectPublicKeyInfo` with the size
+//!   limit of [`InputKind::SubjectPublicKeyInfo`], the walk and checked
+//!   object identifiers: RSA, ECDSA on P-256, P-384 and P-521 with the point
+//!   validated, and Ed25519, of a [`PublicKeyType`];
+//! - [`SignatureAlgorithm::verify`], which verifies a value over the data
+//!   for any supported algorithm, given the key as a DER
+//!   `SubjectPublicKeyInfo`. Ed25519 is verified strictly, and a key of
+//!   small order is not supported (ADR-0019). An RSA modulus of fewer than
+//!   2048 bits is not supported.
 
 #![forbid(unsafe_code)]
 
@@ -72,6 +85,7 @@ mod algorithm;
 mod context;
 pub mod der_walk;
 mod error;
+mod key;
 mod limits;
 mod oid;
 mod provider;
@@ -84,6 +98,7 @@ pub use algorithm::{
 };
 pub use context::Context;
 pub use error::{Error, ErrorKind, JsonPointer, JsonPointerToken, Location};
+pub use key::{PublicKey, PublicKeyType};
 pub use limits::{EncodingKind, InputKind, Limits};
 pub use oid::ObjectIdentifier;
 pub use signature_value::{SignatureEncoding, SignatureValue};

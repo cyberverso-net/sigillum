@@ -81,7 +81,7 @@ use crate::error::{Error, ErrorKind};
 use crate::limits::{InputKind, Limits};
 use crate::provider::{self, HashState};
 
-mod identifier;
+pub(crate) mod identifier;
 
 const EXCLUDED_DIGEST: &str = "the digest algorithm is recognised and excluded";
 const LOOKUP_ONLY: &str = "SHA-1 is computed for lookup identifiers only";
@@ -505,6 +505,56 @@ impl SignatureAlgorithm {
             Self::Ed25519 => Ok(None),
             _ => Err(Error::new(ErrorKind::NotSupported, EXCLUDED_SIGNATURE)),
         }
+    }
+
+    /// Verifies the signature value `signature` over `data` with the
+    /// public key given as a DER `SubjectPublicKeyInfo`, through the
+    /// provider of ADR-0010.
+    ///
+    /// `data` is the data that was signed, never its digest: the
+    /// algorithm computes the digest where it uses one. `public_key` is
+    /// decoded as [`PublicKey::from_der`](crate::PublicKey::from_der)
+    /// decodes it, with `limits`. The forms of the signature value, and
+    /// the keys accepted for each algorithm, are given in the
+    /// documentation of [`PublicKey`](crate::PublicKey): for ECDSA, the
+    /// DER of `Ecdsa-Sig-Value` (RFC 3279, section 2.2.3).
+    ///
+    /// # Errors
+    ///
+    /// The checks run in this order:
+    ///
+    /// 1. [`ErrorKind::NotSupported`] for an excluded algorithm.
+    /// 2. The errors of [`PublicKey::from_der`](crate::PublicKey::from_der)
+    ///    for the key.
+    /// 3. [`ErrorKind::InvalidInput`] for a key whose type does not match
+    ///    the algorithm, such as an elliptic-curve key with RSASSA-PSS.
+    /// 4. [`ErrorKind::NotSupported`] for an RSA key whose modulus is
+    ///    shorter than
+    ///    [`PublicKey::MINIMUM_RSA_MODULUS_BITS`](crate::PublicKey::MINIMUM_RSA_MODULUS_BITS),
+    ///    an RSA key of 8n + 1 bits with RSASSA-PSS, and an Ed25519 key
+    ///    of small order (ADR-0019).
+    /// 5. [`ErrorKind::Malformed`] for an ECDSA value that is not the DER
+    ///    of an `Ecdsa-Sig-Value`, as ADR-0026, decision 5, sets for a
+    ///    value stated as `Der`, including one longer than any
+    ///    `Ecdsa-Sig-Value` of the curve, and [`ErrorKind::LimitExceeded`] for one
+    ///    nested deeper than the DER depth of `limits`.
+    /// 6. [`ErrorKind::SignatureMismatch`] for a value that does not
+    ///    verify, including a value of the wrong length and integers
+    ///    out of their range.
+    ///
+    /// The error has no location.
+    pub fn verify(
+        self,
+        public_key: &[u8],
+        data: &[u8],
+        signature: &[u8],
+        limits: &Limits,
+    ) -> Result<(), Error> {
+        if !self.is_supported() {
+            return Err(Error::new(ErrorKind::NotSupported, EXCLUDED_SIGNATURE));
+        }
+        let key = crate::key::PublicKey::from_der(public_key, limits)?;
+        crate::key::verify(&key, self, data, signature, limits)
     }
 
     /// Returns the JOSE `alg` name of the signature algorithm, used with a

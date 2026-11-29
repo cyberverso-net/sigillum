@@ -48,6 +48,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "public_key"
+path = "fuzz_targets/public_key.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "state"
 path = "fuzz_targets/state.rs"
 test = false

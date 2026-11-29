@@ -27,7 +27,7 @@ fn testdata() -> PathBuf {
 fn the_committed_responses_are_reproduced_byte_for_byte() -> TestResult {
     let manifest = Manifest::load(&testdata().join("manifest.toml"))?;
     let files = ocsp::generate(manifest.header.validation_time)?;
-    assert_eq!(files.len(), 32);
+    assert_eq!(files.len(), 33);
     for file in &files {
         let committed = std::fs::read(testdata().join(&file.artefact.path))?;
         assert!(
@@ -54,7 +54,7 @@ fn every_file_under_ocsp_is_in_the_manifest() -> TestResult {
         .filter(|a| a.kind == Kind::OcspResponse)
         .map(|a| a.path.clone())
         .collect();
-    assert_eq!(listed.len(), 32);
+    assert_eq!(listed.len(), 33);
     let mut found = HashSet::new();
     for entry in std::fs::read_dir(testdata().join(ocsp::DIRECTORY))? {
         let path = PathBuf::from(format!(
@@ -261,7 +261,7 @@ fn the_manifest_says_that_openssl_does_not_check_freshness() -> TestResult {
         );
         signed += usize::from(has_status);
     }
-    assert_eq!(signed, 30);
+    assert_eq!(signed, 31);
     assert!(ocsp::OPENSSL_FRESHNESS_NOTE.contains("current time"));
     assert!(ocsp::OPENSSL_FRESHNESS_NOTE.contains("not its freshness"));
     Ok(())

@@ -103,7 +103,8 @@ pub fn key_id(name: &str) -> String {
 }
 
 /// Generates every certificate and private key of the test PKI, in the
-/// order of [`CERTIFICATES`], each certificate followed by its key.
+/// order of [`CERTIFICATES`], each certificate followed by its key, if it
+/// has one: a certificate with a fixed public key has none.
 ///
 /// # Errors
 ///
@@ -128,7 +129,10 @@ pub fn generate(validation_time: OffsetDateTime) -> Result<Vec<GeneratedFile>, P
             None => issue::issue(spec, &key, None, validation_time)?,
         };
         files.push(certificate_file(spec, &certificate)?);
-        files.push(key_file(spec, &key)?);
+        // A fixed public key has no private key, and so no key file.
+        if spec.fixed_public_key.is_none() {
+            files.push(key_file(spec, &key)?);
+        }
         issued.insert(spec.name, (key, certificate));
     }
     Ok(files)
@@ -149,9 +153,13 @@ fn certificate_file(spec: &CertSpec, certificate: &[u8]) -> Result<GeneratedFile
         kind: Kind::Certificate,
         purpose: spec.purpose.to_owned(),
         expected_openssl: spec.expected_openssl,
-        expected_dss: DssResult::Indication {
-            indication: expected.indication,
-            sub_indication: expected.sub_indication.map(str::to_owned),
+        expected_dss: if spec.dss_rejects {
+            DssResult::Rejected
+        } else {
+            DssResult::Indication {
+                indication: expected.indication,
+                sub_indication: expected.sub_indication.map(str::to_owned),
+            }
         },
         links: Links {
             issuer: chain.first().cloned(),

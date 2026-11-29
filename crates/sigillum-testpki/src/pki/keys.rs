@@ -26,6 +26,32 @@ use super::rng::TestRng;
 pub const RSA_PKCS1_SHA3_256: ObjectIdentifier =
     ObjectIdentifier::new_unwrap("2.16.840.1.101.3.4.3.14");
 
+/// The encoding of a point of order 8 of edwards25519 (RFC 8032,
+/// section 5.1), the public key of the small-order fixture
+/// `pki/signer-ed25519-small-order`: the y-coordinate
+/// 0x7a03ac9277fdc74ec6cc392cfa53202a0f67100d760b3cba4fd84d3d706a17c7,
+/// little-endian, with the sign bit of x clear. A test of this crate checks
+/// that the point is of small order and none of the points of order 1, 2
+/// and 4, so its order is 8. No private key matches it.
+pub const SMALL_ORDER_ED25519: [u8; 32] = [
+    0xc7, 0x17, 0x6a, 0x70, 0x3d, 0x4d, 0xd8, 0x4f, 0xba, 0x3c, 0x0b, 0x76, 0x0d, 0x10, 0x67, 0x0f,
+    0x2a, 0x20, 0x53, 0xfa, 0x2c, 0x39, 0xcc, 0xc6, 0x4e, 0xc7, 0xfd, 0x77, 0x92, 0xac, 0x03, 0x7a,
+];
+
+/// The DER `SubjectPublicKeyInfo` of an Ed25519 public key given as its 32
+/// octets (RFC 8410, section 4), for a key that no private key matches.
+///
+/// # Errors
+///
+/// Returns [`PkiError::Encoding`] if the octets are not a point or the
+/// key cannot be encoded.
+pub fn ed25519_spki_der(octets: &[u8; 32]) -> Result<Vec<u8>, PkiError> {
+    let key = ed25519_dalek::VerifyingKey::from_bytes(octets).map_err(|_| PkiError::Encoding)?;
+    key.to_public_key_der()
+        .map(|d| d.as_bytes().to_vec())
+        .map_err(|_| PkiError::Encoding)
+}
+
 /// The type and size of a key pair.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyType {

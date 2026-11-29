@@ -101,7 +101,15 @@ pub fn issue(
     issuer: Option<&Issuer<'_>>,
     validation_time: OffsetDateTime,
 ) -> Result<Vec<u8>, PkiError> {
-    let subject_spki = spki_of(key)?;
+    // A fixed public key replaces the derived one; no private key matches
+    // it, so it never signs.
+    let subject_spki = match &spec.fixed_public_key {
+        Some(octets) => {
+            SubjectPublicKeyInfoOwned::from_der(&super::keys::ed25519_spki_der(octets)?)
+                .map_err(|_| PkiError::Encoding)?
+        }
+        None => spki_of(key)?,
+    };
     let (signing_key, signing_spki) = match issuer {
         Some(issuer) => (issuer.key, spki_of(issuer.key)?),
         None => (key, subject_spki.clone()),

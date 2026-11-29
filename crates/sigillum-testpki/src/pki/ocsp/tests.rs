@@ -32,7 +32,7 @@ type Error = Box<dyn std::error::Error>;
 
 /// Every end entity of the test PKI other than the responder, in the
 /// order of `CERTIFICATES`.
-const END_ENTITIES: [&str; 23] = [
+const END_ENTITIES: [&str; 24] = [
     "signer-rsa-2048",
     "signer-rsa-3072",
     "signer-rsa-sha3-256",
@@ -51,6 +51,7 @@ const END_ENTITIES: [&str; 23] = [
     "signer-under-ca-without-basic-constraints",
     "signer-unknown-critical-extension",
     "signer-large-policy-arc",
+    "signer-ed25519-small-order",
     "signer-rsa-revoked",
     "signer-rsa-pss-revoked",
     "signer-p256-revoked",
@@ -599,14 +600,17 @@ fn the_expected_results_follow_the_documented_convention() -> TestResult {
             OpensslResult::Verified
         };
         assert_eq!(spec.expected_openssl, openssl, "{name}");
-        assert_eq!(
-            spec.expected_dss,
+        // A certificate that DSS is predicted to reject passes that
+        // prediction on to its response.
+        let expected = if certificate.dss_rejects {
+            DssResult::Rejected
+        } else {
             indication(
                 certificate.expected_dss.indication,
-                certificate.expected_dss.sub_indication
-            ),
-            "{name}"
-        );
+                certificate.expected_dss.sub_indication,
+            )
+        };
+        assert_eq!(spec.expected_dss, expected, "{name}");
         assert_eq!(spec.covered, certificate.name);
     }
     let chain_failure = indication(
@@ -1131,5 +1135,33 @@ fn the_response_issued_before_expiry_is_fresh_but_shows_no_later_status() -> Tes
         seconds(&basic.tbs_response_data.produced_at)?,
         at(signed.produced_at)?
     );
+    Ok(())
+}
+
+/// The response for the DIV-8 fixture is valid itself. It takes the
+/// prediction of DSS for the certificate it covers, a rejection, and its
+/// notes name DIV-8.
+#[test]
+fn the_response_for_the_small_order_case_names_div_8() -> TestResult {
+    let spec = spec("signer-ed25519-small-order")?;
+    assert_eq!(spec.covered, "signer-ed25519-small-order");
+    assert_eq!(spec.expected_dss, DssResult::Rejected);
+    assert_eq!(spec.dss_divergence, None);
+    let notes = spec.notes.as_deref().ok_or("no notes")?;
+    assert!(notes.contains("DIV-8"), "{notes}");
+    assert!(
+        notes.contains("INDETERMINATE with \"not supported\""),
+        "{notes}"
+    );
+    // No other response names it.
+    for other in responses(VALIDATION_TIME)? {
+        if other.name != spec.name {
+            assert!(
+                !other.notes.as_deref().unwrap_or("").contains("DIV-8"),
+                "{}",
+                other.name
+            );
+        }
+    }
     Ok(())
 }
