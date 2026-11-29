@@ -23,21 +23,12 @@ jobs:
           toolchain: stable
       - name: Build the tests
         run: cargo test --workspace --locked --no-run
-      # The tests of each package as cargo mutants runs them, with every
-      # test binary run under run-capped.sh at each cap, largest first:
-      # the smallest cap at which a package passes bounds its peak.
-      - name: Run the tests under decreasing caps
+      # A control: with a cap far below the needs of a test binary, the
+      # tests must fail, which shows that cargo runs them through the cap.
+      - name: Run the tests of sigillum-pki under a cap of 16 MiB
         run: |
-          for package in sigillum-pki sigillum-cms sigillum-cades sigillum-pades sigillum-jades sigillum-testpki sigillum-oracle; do
-            for cap_mib in 3072 2048 1536 1024 768 512; do
-              code=0
-              CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$GITHUB_WORKSPACE/.github/scripts/run-capped.sh" \
-                MEMORY_CAP_KIB=$((cap_mib * 1024)) \
-                cargo test --locked --package "$package" > "$RUNNER_TEMP/log" 2>&1 || code=$?
-              echo "$package at $cap_mib MiB: exit $code"
-              if [ "$code" -ne 0 ]; then
-                grep -m 3 -E "memory allocation|Cannot allocate|failed|error" "$RUNNER_TEMP/log" | cut -c1-200 || true
-                break
-              fi
-            done
-          done
+          code=0
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$GITHUB_WORKSPACE/.github/scripts/run-capped.sh" \
+            MEMORY_CAP_KIB=16384 cargo test --locked --package sigillum-pki --lib > "$RUNNER_TEMP/log" 2>&1 || code=$?
+          grep -E "Running|memory allocation|Cannot allocate|SIGABRT|signal" "$RUNNER_TEMP/log" | head -5
+          echo "exit $code"
