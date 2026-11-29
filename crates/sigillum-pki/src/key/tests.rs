@@ -812,6 +812,25 @@ fn rsa_keys_below_2048_bits_are_not_supported() -> TestResult {
             Some(ErrorKind::NotSupported)
         );
     }
+    // Below the default minimum of 1024 bits of the key constructors of
+    // `rsa` 0.10.0: the key still decodes, and verification refuses it.
+    for bits in [512, 1023] {
+        let key = rsa_spki(&modulus(bits), &[0x01, 0x00, 0x01]);
+        assert_eq!(
+            PublicKey::from_der(&key, &Limits::new())?.key_type(),
+            PublicKeyType::Rsa {
+                modulus_bits: bits as u32
+            }
+        );
+        let value = vec![0x00; bits.div_ceil(8)];
+        for algorithm in [S::RsaPkcs1v15(D::Sha256), S::RsaPss(D::Sha256)] {
+            assert_eq!(
+                verify(algorithm, &key, b"sigillum", &value),
+                Some(ErrorKind::NotSupported),
+                "{bits}"
+            );
+        }
+    }
     Ok(())
 }
 
@@ -925,10 +944,51 @@ fn rsa_keys_in_other_forms_are_malformed() {
     }
 }
 
+/// `rsaEncryption` takes NULL parameters only (RFC 3279, section 2.3.1,
+/// "MUST have ASN.1 type NULL"). Present parameters of another type, or a
+/// NULL with contents, are malformed, with a key that decodes under NULL.
+#[test]
+fn rsa_encryption_with_parameters_other_than_null_is_malformed() {
+    let mut key = tlv(0x02, &modulus(2048));
+    key.extend(tlv(0x02, &[0x01, 0x00, 0x01]));
+    let key = tlv(0x30, &key);
+    let with = |parameters: &[u8]| {
+        let mut identifier = oid(RSA_OID);
+        identifier.extend_from_slice(parameters);
+        spki(&tlv(0x30, &identifier), &key)
+    };
+    assert!(PublicKey::from_der(&with(&[0x05, 0x00]), &Limits::new()).is_ok());
+    let cases: [(&str, &[u8]); 6] = [
+        ("INTEGER 0", &[0x02, 0x01, 0x00]),
+        ("empty SEQUENCE", &[0x30, 0x00]),
+        ("empty OCTET STRING", &[0x04, 0x00]),
+        ("BOOLEAN FALSE", &[0x01, 0x01, 0x00]),
+        ("NULL with a contents octet", &[0x05, 0x01, 0x00]),
+        (
+            "object identifier of rsaEncryption",
+            &hex("06092a864886f70d010101"),
+        ),
+    ];
+    for (name, parameters) in cases {
+        let error = PublicKey::from_der(&with(parameters), &Limits::new()).err();
+        assert_eq!(
+            error.as_ref().map(Error::kind),
+            Some(ErrorKind::Malformed),
+            "{name}"
+        );
+        assert_eq!(
+            error.as_ref().map(Error::message),
+            Some(RSA_PARAMETERS),
+            "{name}"
+        );
+    }
+}
+
 /// RSASSA-PSS with a modulus of 8n + 1 bits: emLen is one octet shorter
-/// than k (RFC 8017, section 8.1.2, step 2c), and the `rsa` crate does not
-/// check that the extra octet is zero, so such keys are not supported for
-/// RSASSA-PSS. PKCS#1 v1.5 compares the whole encoded message of k octets.
+/// than k (RFC 8017, section 8.1.2, step 2c), and `rsa` 0.10.0-rc.19 did
+/// not check that the extra octet was zero, so such keys are not supported
+/// for RSASSA-PSS, whatever the release. PKCS#1 v1.5 compares the whole
+/// encoded message of k octets.
 #[test]
 fn rsa_pss_keys_of_8n_plus_1_bits_are_not_supported() -> TestResult {
     for bits in [2049, 3073, 4097] {

@@ -4,6 +4,12 @@
 # examples may allow these lints locally, because timing attacks do not
 # apply to test keys.
 disallowed-types = [
+    # `rsa` 0.10.0 renamed `RsaPrivateKey` to `PrivateKey` and keeps the old
+    # name as a deprecated alias. The lint matches the path used, and an
+    # alias resolves separately from its type, so both are listed. The 0.9
+    # release used by sigillum-testpki has `RsaPrivateKey` only, so
+    # `allow-invalid` keeps the new name from warning there.
+    { path = "rsa::PrivateKey", reason = "RSA private-key operations are not constant time (ADR-0010)", allow-invalid = true },
     { path = "rsa::RsaPrivateKey", reason = "RSA private-key operations are not constant time (ADR-0010)" },
     { path = "rsa::pkcs1v15::SigningKey", reason = "RSA private-key operations are not constant time (ADR-0010)" },
     { path = "rsa::pss::SigningKey", reason = "RSA private-key operations are not constant time (ADR-0010)" },

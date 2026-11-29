@@ -8,9 +8,10 @@ updates:
     # ADR-0011: the RustCrypto and dalek crates, and the rust-random crates
     # they depend on, move together within each generation in use: der 0.8
     # in the library crates, der 0.7 in sigillum-testpki (ADR-0025).
-    # ADR-0025, rule 2: cms and rsa are pinned to release candidates and
-    # are not in the group, so that each new release arrives in its own
-    # pull request and is adopted deliberately. Add every new dependency
+    # ADR-0025, rule 2: cms is pinned to a release candidate, and rsa,
+    # now stable, stays outside the group as ADR-0025 says, so that each
+    # new release of either arrives in its own pull request and is
+    # adopted deliberately. Add every new dependency
     # from these projects to the group and to the ignore rules below; CI
     # checks that the ignore rules name the group, cms and rsa.
     groups:

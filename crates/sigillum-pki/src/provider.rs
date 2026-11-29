@@ -92,7 +92,7 @@ pub(crate) fn sha1_for_lookup(data: &[u8]) -> Vec<u8> {
 #[derive(Clone)]
 pub(crate) enum ProviderKey {
     /// An RSA key, with the length of its modulus in bits.
-    Rsa(Box<rsa::RsaPublicKey>, u32),
+    Rsa(Box<rsa::PublicKey>, u32),
     /// An ECDSA key on P-256.
     P256(p256::ecdsa::VerifyingKey),
     /// An ECDSA key on P-384.
@@ -145,17 +145,18 @@ pub(crate) fn rsa_key(modulus: &[u8], exponent: &[u8]) -> Result<ProviderKey, Er
     let e = rsa::BoxedUint::from_be_slice_vartime(exponent);
     let maximum = PublicKey::MAXIMUM_RSA_MODULUS_BITS;
     // The size of the modulus and of the exponent are checked before any
-    // arithmetic, so that the work stays bounded.
+    // arithmetic, so that the work stays bounded. The range sets no
+    // minimum: a shorter key decodes, and verification refuses it.
     let key =
-        rsa::RsaPublicKey::new_with_max_size(n, e, maximum as usize).map_err(
-            |error| match error {
+        rsa::PublicKey::new_with_size_limits(n, e, 0..=maximum as usize).map_err(|error| {
+            match error {
                 rsa::Error::ModulusTooLarge | rsa::Error::PublicExponentTooLarge => {
                     Error::new(ErrorKind::NotSupported, RSA_SIZE)
                 }
                 _ => Error::new(ErrorKind::Malformed, RSA_FORM),
-            },
-        )?;
-    let bits = key.n().bits();
+            }
+        })?;
+    let bits = key.n().bit_width();
     Ok(ProviderKey::Rsa(Box::new(key), bits))
 }
 
@@ -238,7 +239,7 @@ enum Rsa {
 /// (RFC 8017, section 8.2.2) or RSASSA-PSS with MGF1 over the digest and a
 /// salt as long as its output (RFC 8017, section 8.1.2).
 fn rsa_verify(
-    key: &rsa::RsaPublicKey,
+    key: &rsa::PublicKey,
     digest: DigestAlgorithm,
     data: &[u8],
     signature: &[u8],
@@ -251,9 +252,10 @@ fn rsa_verify(
     }
     // RFC 8017, sections 8.1.2 and 8.2.2, step 2b: RSAVP1 refuses a
     // signature representative of n or more (section 5.2.2, step 1).
-    // `rsa` 0.10.0-rc.19 reduces it modulo n for RSASSA-PSS instead, so
-    // the check is made here for both schemes. Both are k octets, big-
-    // endian, so comparing the octets compares the integers.
+    // `rsa` 0.10.0-rc.19 reduced it modulo n for RSASSA-PSS instead, so
+    // the check is made here for both schemes, whatever the release of
+    // `rsa`. Both are k octets, big-endian, so comparing the octets
+    // compares the integers.
     let modulus = key.n().to_be_bytes();
     let modulus = &modulus[modulus.len().saturating_sub(signature.len())..];
     if signature >= modulus {
