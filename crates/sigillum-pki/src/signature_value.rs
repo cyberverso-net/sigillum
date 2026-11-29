@@ -63,6 +63,8 @@ const NOT_ECDSA: &str = "the signature value is not stated in an ECDSA encoding"
 const ENCODING_MISMATCH: &str =
     "the encoding of the signature value does not match the signature algorithm";
 const EXCLUDED_SIGNATURE: &str = "the signature algorithm is recognised and excluded";
+const WALK_UNSUPPORTED: &str =
+    "the ECDSA value holds a tag number or an object identifier that no Ecdsa-Sig-Value holds";
 const ED25519_LENGTH: &str = "an Ed25519 signature value is not 64 octets";
 
 /// The length of an Ed25519 signature: R and S, 32 octets each (RFC 8032,
@@ -266,7 +268,7 @@ fn decode<'a>(der: &'a [u8], len: usize, limits: &Limits) -> Result<(&'a [u8], &
     // Ecdsa-Sig-Value holds.
     der_walk::check(der, limits).map_err(|error| match error.kind() {
         ErrorKind::NotSupported => {
-            let malformed = Error::new(ErrorKind::Malformed, error.message());
+            let malformed = Error::new(ErrorKind::Malformed, WALK_UNSUPPORTED);
             match error.location() {
                 Some(location) => malformed.at(location.clone()),
                 None => malformed,

@@ -2,7 +2,7 @@ use proptest::prelude::*;
 
 use super::{
     ED25519_LENGTH, ENCODING_MISMATCH, EXCLUDED_SIGNATURE, INTEGER_TOO_LONG, NOT_CANONICAL,
-    NOT_ECDSA, NOT_SIG_VALUE, RAW_LENGTH, SignatureEncoding, SignatureValue,
+    NOT_ECDSA, NOT_SIG_VALUE, RAW_LENGTH, SignatureEncoding, SignatureValue, WALK_UNSUPPORTED,
 };
 use crate::{
     DigestAlgorithm, EllipticCurve, EncodingKind, Error, ErrorKind, ExcludedSignature, InputKind,
@@ -384,13 +384,12 @@ fn the_length_walk_runs_first() -> TestResult {
     // does not support, is not an Ecdsa-Sig-Value either (ADR-0026,
     // decision 5).
     let high = [0x1f, 0x81, 0x81, 0x81, 0x81, 0x01, 0x00];
+    let refused = der(&high).to_ecdsa_raw(EllipticCurve::P256, &limits).err();
     assert_eq!(
-        der(&high)
-            .to_ecdsa_raw(EllipticCurve::P256, &limits)
-            .err()
-            .map(|e| e.kind()),
-        Some(ErrorKind::Malformed)
+        refused.as_ref().map(|e| (e.kind(), e.message())),
+        Some((ErrorKind::Malformed, WALK_UNSUPPORTED))
     );
+    assert!(refused.is_some_and(|error| error.location().is_some()));
     // The DER depth limit applies.
     let flat = limits.with_depth(EncodingKind::Der, 0)?;
     assert_eq!(

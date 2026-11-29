@@ -37,6 +37,12 @@
 //! [`StateLayout::MAXIMUM_NESTING`] levels deep, so its states nest at
 //! most nine levels deep, within the default DER depth limit of 32.
 //!
+//! sigillum writes the state itself, with its lengths and integers in the
+//! fewest octets. The `der` crate writes only the identifier and length
+//! octets. The decoder reads the state with its own reader, because it
+//! checks each length octet and each identifier octet against DER and the
+//! structure above.
+//!
 //! # Decoding
 //!
 //! A state comes back from the caller, who may have altered it, so it is
@@ -46,45 +52,63 @@
 //!
 //! | Step | Refusal |
 //! | --- | --- |
-//! | The size limit of [`InputKind::State`], before anything else | [`LimitExceeded`](ErrorKind::LimitExceeded) |
+//! | The layout itself, which comes from the format crate, not from the state | [`InvalidInput`](ErrorKind::InvalidInput) |
+//! | The size limit of [`InputKind::State`], before any byte of the state is read | [`LimitExceeded`](ErrorKind::LimitExceeded) |
 //! | The length walk of [`der_walk`](crate::der_walk), at the DER depth of the limits | [`Malformed`](ErrorKind::Malformed), or [`LimitExceeded`](ErrorKind::LimitExceeded) for the depth |
-//! | Decoding of the structure above, with any value of the choice as a field | [`Malformed`](ErrorKind::Malformed) |
-//! | Encoding again of what was decoded, which must give the same bytes | [`Malformed`](ErrorKind::Malformed) |
+//! | A first pass over every value, at every level, without allocating: the structure above, canonical DER, a format identifier in UTF-8, and the number of fields | [`Malformed`](ErrorKind::Malformed) |
 //! | The format, the version, then the step, against the layout | [`StateMismatch`](ErrorKind::StateMismatch) |
-//! | The number and the kind of each field, against the layout | [`StateMismatch`](ErrorKind::StateMismatch) |
+//! | The number of fields, against the layout | [`StateMismatch`](ErrorKind::StateMismatch) |
+//! | A second pass that follows the layout: the kind of each value, and the length of each list against [`Limits::requests`] | [`StateMismatch`](ErrorKind::StateMismatch), or [`LimitExceeded`](ErrorKind::LimitExceeded) for a list |
 //!
-//! The encoding again refuses whatever DER does not allow and the decoder
-//! of the `der` crate may accept: a length or an integer in more octets
-//! than needed, a negative integer, an integer without contents octets,
-//! and the constructed form of an OCTET STRING. Each state therefore has
-//! one encoding. What the walk does not support, an object identifier
-//! with an arc of 2^28 or more or a tag number of more than four octets,
-//! is malformed here, because a state holds neither. A state that decodes
-//! but belongs to another format, version, step or layout is a state
-//! mismatch, so the line between the two kinds is the vocabulary of the
-//! structure above.
+//! The first pass refuses whatever DER does not allow (ITU-T X.690
+//! (02/2021), clauses 8.3 and 10): an identifier octet outside the
+//! structure, including the constructed form of an OCTET STRING, a length
+//! in more octets than needed, and an integer that is negative, without
+//! contents octets or with a leading zero octet that is not needed. Each
+//! state therefore has one encoding. What the walk does not support, an
+//! object identifier with an arc of 2^28 or more or a tag number of more
+//! than four octets, is malformed here, because a state holds neither. A
+//! state that is well formed but belongs to another format, version, step
+//! or layout is a state mismatch, so the line between the two kinds is the
+//! vocabulary of the structure above.
 //!
-//! The format identifier is compared with that of the layout octet by
-//! octet, and never decoded as text. A version or a step that the layout
+//! The format identifier must be valid UTF-8, and is then compared with
+//! that of the layout octet by octet. A version or a step that the layout
 //! cannot hold, such as a version of 2^32 or more, is another version or
 //! another step.
 //!
-//! Decoding copies the contents of each byte string once, and writes the
-//! state once again into one buffer to compare it, with the length of each
-//! SEQUENCE computed before its contents. It therefore allocates about
-//! twice the size of the state, with a fixed overhead for each value,
-//! whatever the nesting. It recurses once for each level of nesting, which
-//! the walk has bounded by the depth limit.
+//! # Allocation
+//!
+//! The first pass borrows the state and allocates nothing. The second pass
+//! copies only the values that match the layout, and stops at the first
+//! that does not. A list of the state, a [`StateField::SequenceOf`], holds
+//! at most [`Limits::requests`] elements, because every list that
+//! ADR-0026, decision 6, point 4, allows holds at most one element for
+//! each evidence request of the operation: the pending requests, the
+//! evidence obtained and the sources that failed. A layout has at most
+//! [`StateLayout::MAXIMUM_FIELDS`] fields and no list inside a list. A
+//! decoded state therefore holds at most `F * (1 + R)` values, with `F`
+//! the number of fields of the layout and `R` the request limit, at most
+//! 1024 * 257, whatever the size of the state. Each value takes a fixed
+//! size, and the byte strings copied take at most the size of the state.
+//! The passes recurse once for each level of nesting, which the walk and
+//! the layout bound.
+//!
+//! # Versions
 //!
 //! States are not guaranteed to be readable by a different version of
 //! sigillum (ADR-0026, decision 6). A format crate that changes a layout
-//! changes its version.
+//! changes its version. The kinds of field are a closed list, and a state
+//! is checked to be well formed before it is compared with the layout, so
+//! a state written by a later version with a new kind of field is
+//! malformed here, not a state mismatch. This is acceptable because a
+//! state is not meant to cross versions.
 
-use der::{Decode as _, Encode as _, Header, Length, Reader as _, SliceReader, Tag};
+use der::{Encode as _, Header, Length, Tag};
 
 use crate::der_walk;
 use crate::error::{Error, ErrorKind};
-use crate::limits::{InputKind, Limits};
+use crate::limits::{EncodingKind, InputKind, Limits};
 
 const NOT_DER: &str = "the state does not decode as DER";
 const NOT_STATE: &str =
@@ -103,6 +127,13 @@ const VALUES_MISMATCH: &str = "the values do not match the state layout";
 const BAD_FORMAT: &str =
     "the format identifier of a state layout is not 1 to 32 lowercase letters, digits or hyphens";
 const TOO_NESTED: &str = "a state layout nests sequences more than eight levels deep";
+const BAD_UTF8: &str = "the format identifier of the state is not valid UTF-8";
+const WALK_UNSUPPORTED: &str =
+    "the state holds a tag number or an object identifier that no state holds";
+const LIST_TOO_LONG: &str = "a list of the state holds more elements than the request limit";
+const TOO_DEEP: &str = "the state is nested deeper than the DER depth limit";
+const TOO_MANY_FIELDS: &str = "a state layout has more than 1024 fields";
+const LIST_IN_LIST: &str = "a state layout has a list inside a list";
 
 /// Names the step of the signing operation that a state comes from
 /// (ADR-0026, decision 6, point 4).
@@ -147,9 +178,20 @@ pub enum StateField {
     /// request with its identifier and nonce, encoded as a SEQUENCE. Its
     /// value is a [`StateValue::Sequence`] with one value for each field.
     Sequence(&'static [StateField]),
-    /// Any number of fields of one kind, such as the pending requests,
+    /// A list of fields of one kind, such as the pending requests,
     /// encoded as a SEQUENCE. Its value is a [`StateValue::Sequence`]
     /// whose values are all of that kind.
+    ///
+    /// A list holds at most [`Limits::requests`] elements, at encoding and
+    /// at decoding, and a list may not hold another list, even inside a
+    /// fixed sequence. The module documentation gives the reason. Within
+    /// that bound the length of a list comes from the state, which is not
+    /// trusted. The format crate checks the counts that it takes from a
+    /// state, such as the round counter, the running total of requests or
+    /// the number of pending requests, against its own limits, such as
+    /// [`Limits::rounds`] and [`Limits::requests`], because a value taken
+    /// from the state never raises a limit of the current call (ADR-0026,
+    /// decision 6, point 5).
     SequenceOf(&'static StateField),
 }
 
@@ -180,10 +222,13 @@ pub enum StateValue {
 /// [`encode`](Self::encode) and [`decode`](Self::decode) refuse a layout
 /// whose format identifier is not 1 to
 /// [`MAXIMUM_FORMAT_LEN`](Self::MAXIMUM_FORMAT_LEN) octets of lowercase
-/// ASCII letters, digits and hyphens, or whose fields nest sequences more
-/// than [`MAXIMUM_NESTING`](Self::MAXIMUM_NESTING) levels deep, with
-/// [`ErrorKind::InvalidInput`]. A layout that refers to itself nests
-/// without end, and is refused in the same way.
+/// ASCII letters, digits and hyphens, whose fields nest sequences more
+/// than [`MAXIMUM_NESTING`](Self::MAXIMUM_NESTING) levels deep, that has
+/// more than [`MAXIMUM_FIELDS`](Self::MAXIMUM_FIELDS) fields counted at
+/// every level, or that has a list inside a list, with
+/// [`ErrorKind::InvalidInput`]. The check visits at most
+/// `MAXIMUM_FIELDS` fields, so a layout that refers to itself, or whose
+/// fields share their slices, is refused at once.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct StateLayout {
     format: &'static str,
@@ -197,6 +242,8 @@ impl StateLayout {
     pub const MAXIMUM_FORMAT_LEN: usize = 32;
     /// The deepest nesting of sequences in the fields of a layout: 8.
     pub const MAXIMUM_NESTING: u32 = 8;
+    /// The most fields of a layout, counted at every level: 1024.
+    pub const MAXIMUM_FIELDS: u32 = 1024;
 
     /// Creates a layout from the format identifier, such as `cades`, the
     /// version number, the step and the kinds of the fields, in their
@@ -242,19 +289,22 @@ impl StateLayout {
 
     /// Encodes a state of this layout with `values`, one for each field.
     ///
-    /// The state is refused if it is larger than the size limit of
-    /// [`InputKind::State`], or nested deeper than the DER depth limit of
-    /// `limits`, so that a state written under the limits of one call is
-    /// read under the same limits at the next call. It is deterministic:
-    /// the same layout and values give the same bytes.
+    /// The state is refused if it would be larger than the size limit of
+    /// [`InputKind::State`], nested deeper than the DER depth limit of
+    /// `limits`, or hold a list longer than [`Limits::requests`], so that a
+    /// state written under the limits of one call is read under the same
+    /// limits at the next call. The length of the state is computed, and
+    /// checked, before any of it is written. Encoding is deterministic: the
+    /// same layout and values give the same bytes.
     ///
     /// # Errors
     ///
     /// - [`ErrorKind::InvalidInput`] for a layout that is not valid, as
     ///   the type documentation states, or for values that do not match
     ///   the fields of the layout in number and kind.
-    /// - [`ErrorKind::LimitExceeded`] for a state larger than the size
-    ///   limit or nested deeper than the depth limit.
+    /// - [`ErrorKind::LimitExceeded`] for a list longer than the request
+    ///   limit, or a state larger than the size limit or nested deeper
+    ///   than the depth limit.
     ///
     /// The errors have no location.
     pub fn encode(&self, values: &[StateValue], limits: &Limits) -> Result<Vec<u8>, Error> {
@@ -262,17 +312,33 @@ impl StateLayout {
         if !fields_match(self.fields, values) {
             return Err(Error::new(ErrorKind::InvalidInput, VALUES_MISMATCH));
         }
-        let state = encode_state(
-            self.format.as_bytes(),
-            u64::from(self.version),
-            self.step.number(),
-            values,
-        )?;
-        check_size(state.len(), limits)?;
-        // The location would point into bytes that the caller has not
-        // received.
-        der_walk::check(&state, limits)
-            .map_err(|error| Error::new(error.kind(), error.message()))?;
+        if !lists_fit(self.fields, values, list_limit(limits)) {
+            return Err(Error::new(ErrorKind::LimitExceeded, LIST_TOO_LONG));
+        }
+        let format = self.format.as_bytes();
+        let version = integer_contents(u64::from(self.version));
+        let step = integer_contents(self.step.number());
+        let contents = [
+            value_len(Tag::Utf8String, format.len())?,
+            value_len(Tag::Integer, version.len())?,
+            value_len(Tag::Integer, step.len())?,
+            values_len(values)?,
+        ]
+        .into_iter()
+        .try_fold(0, usize::checked_add)
+        .ok_or_else(too_large)?;
+        let total = value_len(Tag::Sequence, contents)?;
+        check_size(total, limits)?;
+        // The outer SEQUENCE, and one level for each nested sequence.
+        if depth(values).saturating_add(1) > limits.depth(EncodingKind::Der) {
+            return Err(Error::new(ErrorKind::LimitExceeded, TOO_DEEP));
+        }
+        let mut state = Vec::with_capacity(total);
+        write_header(&mut state, Tag::Sequence, contents)?;
+        write(&mut state, Tag::Utf8String, format)?;
+        write(&mut state, Tag::Integer, &version)?;
+        write(&mut state, Tag::Integer, &step)?;
+        encode_values(&mut state, values)?;
         Ok(state)
     }
 
@@ -280,15 +346,15 @@ impl StateLayout {
     /// fields, one for each field of the layout, each of its kind.
     ///
     /// `state` is untrusted. The module documentation lists the checks in
-    /// their order.
+    /// their order, and the bound on what decoding allocates.
     ///
     /// # Errors
     ///
     /// - [`ErrorKind::InvalidInput`] for a layout that is not valid, as
     ///   the type documentation states, checked first.
     /// - [`ErrorKind::LimitExceeded`] for a state larger than the size
-    ///   limit of [`InputKind::State`], or nested deeper than the DER
-    ///   depth limit.
+    ///   limit of [`InputKind::State`], nested deeper than the DER depth
+    ///   limit, or with a list longer than [`Limits::requests`].
     /// - [`ErrorKind::Malformed`] for a state that the walk refuses, that
     ///   is not the structure of the module documentation, or that is not
     ///   in canonical DER.
@@ -302,47 +368,43 @@ impl StateLayout {
         self.check()?;
         check_size(state.len(), limits)?;
         der_walk::check(state, limits).map_err(walk_refusal)?;
-        let decoded = parse(state)?;
-        let again = encode_state(
-            decoded.format,
-            decoded.version,
-            decoded.step,
-            &decoded.values,
-        )?;
-        if again != state {
-            return Err(Error::new(ErrorKind::Malformed, NOT_CANONICAL));
-        }
+        // The first pass checks every value, without allocating.
+        let identification = identify(state)?;
         let mismatch = |message| Err(Error::new(ErrorKind::StateMismatch, message));
-        if decoded.format != self.format.as_bytes() {
+        if identification.format != self.format.as_bytes() {
             return mismatch(OTHER_FORMAT);
         }
-        if decoded.version != u64::from(self.version) {
+        if identification.version != u64::from(self.version) {
             return mismatch(OTHER_VERSION);
         }
-        if decoded.step != self.step.number() {
+        if identification.step != self.step.number() {
             return mismatch(OTHER_STEP);
         }
-        if decoded.values.len() > self.fields.len() {
+        if identification.count > self.fields.len() {
             return mismatch(EXTRA_FIELDS);
         }
-        if decoded.values.len() < self.fields.len() {
+        if identification.count < self.fields.len() {
             return mismatch(MISSING_FIELDS);
         }
-        if !fields_match(self.fields, &decoded.values) {
-            return mismatch(FIELD_MISMATCH);
-        }
-        Ok(decoded.values)
+        // The second pass follows the layout and copies only what matches.
+        let max = list_limit(limits);
+        let mut reader = Reader::new(identification.fields);
+        self.fields
+            .iter()
+            .map(|field| take(&mut reader, field, max))
+            .collect()
     }
 
-    /// Checks the format identifier and the nesting of the fields.
+    /// Checks the format identifier and the fields: at most
+    /// [`MAXIMUM_FIELDS`](Self::MAXIMUM_FIELDS) of them, nested at most
+    /// [`MAXIMUM_NESTING`](Self::MAXIMUM_NESTING) levels deep, with no
+    /// list inside a list.
     fn check(&self) -> Result<(), Error> {
         if !is_format(self.format.as_bytes()) {
-            return Err(Error::new(ErrorKind::InvalidInput, BAD_FORMAT));
+            return Err(invalid(BAD_FORMAT));
         }
-        if !nests_within(self.fields, Self::MAXIMUM_NESTING) {
-            return Err(Error::new(ErrorKind::InvalidInput, TOO_NESTED));
-        }
-        Ok(())
+        let mut budget = Self::MAXIMUM_FIELDS;
+        check_fields(self.fields, Self::MAXIMUM_NESTING, false, &mut budget)
     }
 }
 
@@ -355,21 +417,40 @@ fn is_format(format: &[u8]) -> bool {
             .all(|&octet| octet.is_ascii_lowercase() || octet.is_ascii_digit() || octet == b'-')
 }
 
-/// Whether the fields nest sequences at most `levels` deep. The recursion
-/// stops at the limit, so a layout that refers to itself is refused.
-fn nests_within(fields: &[StateField], levels: u32) -> bool {
-    fields.iter().all(|field| field_nests_within(field, levels))
+/// Checks fields that may nest `levels` more levels, inside a list or
+/// not. Each field visited takes one from `budget`, so the check visits at
+/// most [`StateLayout::MAXIMUM_FIELDS`] fields, even for a layout whose
+/// fields share their slices or refer to themselves.
+fn check_fields(
+    fields: &[StateField],
+    levels: u32,
+    in_list: bool,
+    budget: &mut u32,
+) -> Result<(), Error> {
+    fields
+        .iter()
+        .try_for_each(|field| check_field(field, levels, in_list, budget))
 }
 
-fn field_nests_within(field: &StateField, levels: u32) -> bool {
+fn check_field(
+    field: &StateField,
+    levels: u32,
+    in_list: bool,
+    budget: &mut u32,
+) -> Result<(), Error> {
+    *budget = budget
+        .checked_sub(1)
+        .ok_or_else(|| invalid(TOO_MANY_FIELDS))?;
+    let inner = || levels.checked_sub(1).ok_or_else(|| invalid(TOO_NESTED));
     match field {
-        StateField::Integer | StateField::Bytes => true,
-        StateField::Sequence(fields) => levels
-            .checked_sub(1)
-            .is_some_and(|inner| nests_within(fields, inner)),
-        StateField::SequenceOf(field) => levels
-            .checked_sub(1)
-            .is_some_and(|inner| field_nests_within(field, inner)),
+        StateField::Integer | StateField::Bytes => Ok(()),
+        StateField::Sequence(fields) => check_fields(fields, inner()?, in_list, budget),
+        StateField::SequenceOf(field) => {
+            if in_list {
+                return Err(invalid(LIST_IN_LIST));
+            }
+            check_field(field, inner()?, true, budget)
+        }
     }
 }
 
@@ -397,10 +478,51 @@ fn field_matches(field: &StateField, value: &StateValue) -> bool {
     }
 }
 
+/// Whether every list of values that match the fields holds at most `max`
+/// elements.
+fn lists_fit(fields: &[StateField], values: &[StateValue], max: usize) -> bool {
+    fields
+        .iter()
+        .zip(values)
+        .all(|(field, value)| list_fits(field, value, max))
+}
+
+fn list_fits(field: &StateField, value: &StateValue, max: usize) -> bool {
+    match (field, value) {
+        (StateField::Sequence(fields), StateValue::Sequence(values)) => {
+            lists_fit(fields, values, max)
+        }
+        (StateField::SequenceOf(field), StateValue::Sequence(values)) => {
+            values.len() <= max && values.iter().all(|value| list_fits(field, value, max))
+        }
+        _ => true,
+    }
+}
+
+/// The most elements of one list of a state: the request limit of the
+/// operation. Every list that ADR-0026, decision 6, point 4, allows holds
+/// at most one element for each evidence request: the pending requests,
+/// the evidence obtained and the sources that failed.
+fn list_limit(limits: &Limits) -> usize {
+    usize::try_from(limits.requests()).unwrap_or(usize::MAX)
+}
+
+/// The levels of sequences nested in `values`.
+fn depth(values: &[StateValue]) -> u32 {
+    values
+        .iter()
+        .map(|value| match value {
+            StateValue::Sequence(values) => depth(values).saturating_add(1),
+            StateValue::Integer(_) | StateValue::Bytes(_) => 0,
+        })
+        .max()
+        .unwrap_or(0)
+}
+
 fn check_size(len: usize, limits: &Limits) -> Result<(), Error> {
     limits
         .check_input_size(InputKind::State, len)
-        .map_err(|_| Error::new(ErrorKind::LimitExceeded, TOO_LARGE))
+        .map_err(|_| too_large())
 }
 
 /// A refusal of the walk: what the walk does not support is not a state.
@@ -408,124 +530,202 @@ fn walk_refusal(error: Error) -> Error {
     if error.kind() != ErrorKind::NotSupported {
         return error;
     }
-    let malformed = Error::new(ErrorKind::Malformed, error.message());
+    let malformed = malformed(WALK_UNSUPPORTED);
     match error.location() {
         Some(location) => malformed.at(location.clone()),
         None => malformed,
     }
 }
 
-/// A state as decoded, before it is compared with a layout.
-struct Decoded<'a> {
+/// The identifier octets of the vocabulary of a state, each in one octet
+/// (ITU-T X.690 (02/2021), clause 8.1.2): the universal tags 2, 4 and 12
+/// in the primitive form, and 16 in the constructed form.
+const INTEGER: u8 = 0x02;
+const OCTET_STRING: u8 = 0x04;
+const UTF8_STRING: u8 = 0x0c;
+const SEQUENCE: u8 = 0x30;
+
+/// Reads the values of a state, borrowing their bytes.
+///
+/// It reads only the identifier octets of the vocabulary, and lengths in
+/// the fewest octets (X.690 (02/2021), clause 10.1). The walk has already
+/// checked that every length is definite, has at most four subsequent
+/// octets, and fits in its parent.
+struct Reader<'a> {
+    rest: &'a [u8],
+}
+
+impl<'a> Reader<'a> {
+    const fn new(bytes: &'a [u8]) -> Self {
+        Self { rest: bytes }
+    }
+
+    const fn is_finished(&self) -> bool {
+        self.rest.is_empty()
+    }
+
+    /// Reads one value and returns its identifier octet and its contents.
+    /// An identifier octet outside the vocabulary is refused with
+    /// `unknown`.
+    fn next(&mut self, unknown: &'static str) -> Result<(u8, &'a [u8]), Error> {
+        let (&tag, rest) = self.rest.split_first().ok_or_else(not_der)?;
+        if !matches!(tag, INTEGER | OCTET_STRING | UTF8_STRING | SEQUENCE) {
+            return Err(malformed(unknown));
+        }
+        let (&initial, rest) = rest.split_first().ok_or_else(not_der)?;
+        let (len, rest) = match initial {
+            0x00..=0x7f => (usize::from(initial), rest),
+            0x81..=0x84 => {
+                let (octets, rest) = rest
+                    .split_at_checked(usize::from(initial & 0x7f))
+                    .ok_or_else(not_der)?;
+                // The fewest octets: no leading zero octet, and the long
+                // form only for a length of 128 or more.
+                if matches!(octets, [0, ..] | [0x00..=0x7f]) {
+                    return Err(malformed(NOT_CANONICAL));
+                }
+                // At most four octets, so below 2^32, which a 32-bit target
+                // holds; the low octet of the shifted length is zero.
+                let len = octets
+                    .iter()
+                    .fold(0, |len: usize, &octet| (len << 8) + usize::from(octet));
+                (len, rest)
+            }
+            _ => return Err(not_der()),
+        };
+        let (contents, rest) = rest.split_at_checked(len).ok_or_else(not_der)?;
+        self.rest = rest;
+        Ok((tag, contents))
+    }
+}
+
+/// The identification of a state, and its fields, after the first pass.
+struct Identification<'a> {
     format: &'a [u8],
     version: u64,
     step: u64,
-    values: Vec<StateValue>,
+    /// The encodings of the fields, which the first pass checked.
+    fields: &'a [u8],
+    /// The number of fields.
+    count: usize,
 }
 
-/// Decodes the structure of the module documentation.
-fn parse(state: &[u8]) -> Result<Decoded<'_>, Error> {
-    let mut outer = SliceReader::new(state).map_err(|_| malformed(NOT_DER))?;
-    let (tag, contents) = read(&mut outer)?;
-    outer.finish().map_err(|_| malformed(NOT_DER))?;
-    if tag != Tag::Sequence {
+/// The first pass: checks that the state is the structure of the module
+/// documentation in canonical DER, value by value and without allocating,
+/// and counts its fields.
+fn identify(state: &[u8]) -> Result<Identification<'_>, Error> {
+    // The walk refused any bytes after the outer value.
+    let (tag, contents) = Reader::new(state).next(NOT_STATE)?;
+    if tag != SEQUENCE {
         return Err(malformed(NOT_STATE));
     }
-    let mut reader = SliceReader::new(contents).map_err(|_| malformed(NOT_DER))?;
-    let format = read_identification(&mut reader, Tag::Utf8String)?;
-    let version = integer(read_identification(&mut reader, Tag::Integer)?)?;
-    let step = integer(read_identification(&mut reader, Tag::Integer)?)?;
-    let values = parse_values(&mut reader)?;
-    Ok(Decoded {
+    let mut reader = Reader::new(contents);
+    let format = expect(&mut reader, UTF8_STRING)?;
+    if std::str::from_utf8(format).is_err() {
+        return Err(malformed(BAD_UTF8));
+    }
+    let version = integer(expect(&mut reader, INTEGER)?)?;
+    let step = integer(expect(&mut reader, INTEGER)?)?;
+    let fields = reader.rest;
+    let count = check_values(fields)?;
+    Ok(Identification {
         format,
         version,
         step,
-        values,
+        fields,
+        count,
     })
 }
 
-/// Reads the format, the version or the step, which must be of `expected`.
-fn read_identification<'a>(reader: &mut SliceReader<'a>, expected: Tag) -> Result<&'a [u8], Error> {
+/// Reads the format, the version or the step, which must be of `tag`.
+fn expect<'a>(reader: &mut Reader<'a>, tag: u8) -> Result<&'a [u8], Error> {
     if reader.is_finished() {
         return Err(malformed(NOT_STATE));
     }
-    match read(reader)? {
-        (tag, contents) if tag == expected => Ok(contents),
+    match reader.next(NOT_STATE)? {
+        (found, contents) if found == tag => Ok(contents),
         _ => Err(malformed(NOT_STATE)),
     }
 }
 
-/// Decodes the values that remain in `reader`.
-fn parse_values(reader: &mut SliceReader<'_>) -> Result<Vec<StateValue>, Error> {
-    let mut values = Vec::new();
+/// Checks every value of `bytes`, at every level, and returns the number
+/// of values at the first level. It recurses once for each level of
+/// nesting, which the walk has bounded by the depth limit.
+fn check_values(bytes: &[u8]) -> Result<usize, Error> {
+    let mut reader = Reader::new(bytes);
+    let mut count: usize = 0;
     while !reader.is_finished() {
-        let (tag, contents) = read(reader)?;
-        let value = match tag {
-            Tag::Integer => StateValue::Integer(integer(contents)?),
-            Tag::OctetString => StateValue::Bytes(contents.to_vec()),
-            Tag::Sequence => {
-                let mut inner = SliceReader::new(contents).map_err(|_| malformed(NOT_DER))?;
-                StateValue::Sequence(parse_values(&mut inner)?)
+        match reader.next(NOT_VALUE)? {
+            (INTEGER, contents) => {
+                integer(contents)?;
+            }
+            (OCTET_STRING, _) => {}
+            (SEQUENCE, contents) => {
+                check_values(contents)?;
             }
             _ => return Err(malformed(NOT_VALUE)),
-        };
-        values.push(value);
+        }
+        count += 1;
     }
-    Ok(values)
+    Ok(count)
 }
 
-/// Reads one value and returns its tag and contents.
-fn read<'a>(reader: &mut SliceReader<'a>) -> Result<(Tag, &'a [u8]), Error> {
-    let header = Header::decode(reader).map_err(|_| malformed(NOT_DER))?;
-    let contents = reader
-        .read_slice(header.length())
-        .map_err(|_| malformed(NOT_DER))?;
-    Ok((header.tag(), contents))
+/// The second pass: reads the value of one field, which must be of its
+/// kind, and copies it. A list longer than `max` is refused at its first
+/// element beyond `max`, and a sequence with more values than its fields at
+/// its first extra value.
+fn take(reader: &mut Reader<'_>, field: &StateField, max: usize) -> Result<StateValue, Error> {
+    let mismatch = || Error::new(ErrorKind::StateMismatch, FIELD_MISMATCH);
+    if reader.is_finished() {
+        return Err(mismatch());
+    }
+    match (field, reader.next(NOT_VALUE)?) {
+        (StateField::Integer, (INTEGER, contents)) => Ok(StateValue::Integer(integer(contents)?)),
+        (StateField::Bytes, (OCTET_STRING, contents)) => Ok(StateValue::Bytes(contents.to_vec())),
+        (StateField::Sequence(fields), (SEQUENCE, contents)) => {
+            let mut inner = Reader::new(contents);
+            let values = fields
+                .iter()
+                .map(|field| take(&mut inner, field, max))
+                .collect::<Result<Vec<_>, _>>()?;
+            if inner.is_finished() {
+                Ok(StateValue::Sequence(values))
+            } else {
+                Err(mismatch())
+            }
+        }
+        (StateField::SequenceOf(field), (SEQUENCE, contents)) => {
+            let mut inner = Reader::new(contents);
+            let mut values = Vec::new();
+            while !inner.is_finished() {
+                if values.len() >= max {
+                    return Err(Error::new(ErrorKind::LimitExceeded, LIST_TOO_LONG));
+                }
+                values.push(take(&mut inner, field, max)?);
+            }
+            Ok(StateValue::Sequence(values))
+        }
+        _ => Err(mismatch()),
+    }
 }
 
-/// Reads the contents of an INTEGER as a number of 64 bits.
-///
-/// Leading zero octets are skipped and the sign is not read: the encoding
-/// again refuses every form that is not the fewest octets of a
-/// non-negative integer.
+/// Reads the contents of an INTEGER as a non-negative number of 64 bits,
+/// in the fewest octets (ITU-T X.690 (02/2021), clauses 8.3.1 to 8.3.3).
 fn integer(contents: &[u8]) -> Result<u64, Error> {
-    let zeros = contents.iter().take_while(|&&octet| octet == 0).count();
-    let significant = contents.get(zeros..).unwrap_or_default();
+    match contents {
+        // No contents octets (clause 8.3.1), a leading zero octet that is
+        // not needed (clause 8.3.2), or a negative number.
+        [] | [0, 0x00..=0x7f, ..] | [0x80..=0xff, ..] => return Err(malformed(NOT_CANONICAL)),
+        _ => {}
+    }
+    let significant = contents.strip_prefix(&[0]).unwrap_or(contents);
     if significant.len() > 8 {
         return Err(malformed(INTEGER_TOO_LARGE));
     }
+    // At most eight octets; the low octet of the shifted number is zero.
     Ok(significant
         .iter()
-        .fold(0, |number, &octet| (number << 8) | u64::from(octet)))
-}
-
-/// Encodes the structure of the module documentation into one buffer.
-/// The length of each SEQUENCE is computed before its contents are
-/// written, so each value is written once and nothing is copied again.
-fn encode_state(
-    format: &[u8],
-    version: u64,
-    step: u64,
-    values: &[StateValue],
-) -> Result<Vec<u8>, Error> {
-    let version = integer_contents(version);
-    let step = integer_contents(step);
-    let len = [
-        value_len(Tag::Utf8String, format.len())?,
-        value_len(Tag::Integer, version.len())?,
-        value_len(Tag::Integer, step.len())?,
-        values_len(values)?,
-    ]
-    .into_iter()
-    .try_fold(0, usize::checked_add)
-    .ok_or_else(too_large)?;
-    let mut state = Vec::new();
-    write_header(&mut state, Tag::Sequence, len)?;
-    write(&mut state, Tag::Utf8String, format)?;
-    write(&mut state, Tag::Integer, &version)?;
-    write(&mut state, Tag::Integer, &step)?;
-    encode_values(&mut state, values)?;
-    Ok(state)
+        .fold(0, |number, &octet| (number << 8) + u64::from(octet)))
 }
 
 fn encode_values(out: &mut Vec<u8>, values: &[StateValue]) -> Result<(), Error> {
@@ -607,13 +807,21 @@ fn write_header(out: &mut Vec<u8>, tag: Tag, len: usize) -> Result<(), Error> {
 
 /// A state whose length does not fit in the four length octets of DER
 /// that `der` writes, 2^32 - 1, which is beyond the largest size limit of
-/// a state, 1 GiB.
+/// a state, 1 GiB, or that is larger than the size limit.
 const fn too_large() -> Error {
     Error::new(ErrorKind::LimitExceeded, TOO_LARGE)
 }
 
-fn malformed(message: &'static str) -> Error {
+const fn not_der() -> Error {
+    malformed(NOT_DER)
+}
+
+const fn malformed(message: &'static str) -> Error {
     Error::new(ErrorKind::Malformed, message)
+}
+
+const fn invalid(message: &'static str) -> Error {
+    Error::new(ErrorKind::InvalidInput, message)
 }
 
 #[cfg(test)]

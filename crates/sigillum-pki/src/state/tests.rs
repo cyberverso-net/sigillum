@@ -1,9 +1,10 @@
 use proptest::prelude::*;
 
 use super::{
-    BAD_FORMAT, EXTRA_FIELDS, FIELD_MISMATCH, INTEGER_TOO_LARGE, MISSING_FIELDS, NOT_CANONICAL,
-    NOT_DER, NOT_STATE, NOT_VALUE, OTHER_FORMAT, OTHER_STEP, OTHER_VERSION, StateField,
-    StateLayout, StateStep, StateValue, TOO_LARGE, TOO_NESTED, VALUES_MISMATCH,
+    BAD_FORMAT, BAD_UTF8, EXTRA_FIELDS, FIELD_MISMATCH, INTEGER_TOO_LARGE, LIST_IN_LIST,
+    LIST_TOO_LONG, MISSING_FIELDS, NOT_CANONICAL, NOT_STATE, NOT_VALUE, OTHER_FORMAT, OTHER_STEP,
+    OTHER_VERSION, StateField, StateLayout, StateStep, StateValue, TOO_LARGE, TOO_MANY_FIELDS,
+    TOO_NESTED, VALUES_MISMATCH, WALK_UNSUPPORTED,
 };
 use crate::{EncodingKind, Error, ErrorKind, InputKind, Limits};
 
@@ -276,10 +277,6 @@ fn versions_and_steps_outside_their_range_are_a_state_mismatch() {
             written(b"TEST", &[1], &[0], std::slice::from_ref(&digest)),
             OTHER_FORMAT,
         ),
-        (
-            written(&[0xff, 0xfe], &[1], &[0], std::slice::from_ref(&digest)),
-            OTHER_FORMAT,
-        ),
         (written(b"", &[1], &[0], &[digest]), OTHER_FORMAT),
     ];
     for (state, message) in cases {
@@ -394,8 +391,9 @@ fn non_canonical_encodings_are_malformed() -> TestResult {
         );
         assert_eq!(refused.and_then(|error| error.location().cloned()), None);
     }
-    // An integer that does not fit in 64 bits, positive or negative.
-    for contents in [&[1, 0, 0, 0, 0, 0, 0, 0, 0][..], &[0xff; 9][..]] {
+    // An integer that does not fit in 64 bits, in the fewest octets.
+    let largest = [&[0x7f][..], &[0xff; 8][..]].concat();
+    for contents in [&[1, 0, 0, 0, 0, 0, 0, 0, 0][..], &largest[..]] {
         let state = written(b"test", &[1], &[0], &[tlv(0x02, contents)]);
         assert_eq!(
             refusal(PREPARED.decode(&state, &limits)),
@@ -407,21 +405,134 @@ fn non_canonical_encodings_are_malformed() -> TestResult {
     let valid = PREPARED.encode(&[V::Bytes(vec![1])], &limits)?;
     let long_outer = [&[0x30, 0x81][..], &valid[1..]].concat();
     let long_inner = written(b"test", &[1], &[0], &[vec![0x04, 0x81, 0x01, 0x01]]);
-    for state in [long_outer, long_inner] {
+    let zero_inner = written(b"test", &[1], &[0], &[vec![0x04, 0x82, 0x00, 0x01, 0x01]]);
+    let mut wide = vec![0x04, 0x82, 0x00, 0x80];
+    wide.extend([0x5a; 0x80]);
+    let zero_wide = written(b"test", &[1], &[0], &[wide]);
+    for state in [long_outer, long_inner, zero_inner, zero_wide] {
         assert_eq!(
             refusal(PREPARED.decode(&state, &limits)),
-            Some((ErrorKind::Malformed, NOT_DER)),
+            Some((ErrorKind::Malformed, NOT_CANONICAL)),
             "{state:02x?}"
         );
     }
     // An OCTET STRING in the constructed form (clause 10.2).
     let constructed = written(b"test", &[1], &[0], &[tlv(0x24, &tlv(0x04, &[1]))]);
     assert_eq!(
-        PREPARED
-            .decode(&constructed, &limits)
-            .err()
-            .map(|e| e.kind()),
-        Some(ErrorKind::Malformed)
+        refusal(PREPARED.decode(&constructed, &limits)),
+        Some((ErrorKind::Malformed, NOT_VALUE))
+    );
+    Ok(())
+}
+
+#[test]
+fn a_format_identifier_that_is_not_utf8_is_malformed() {
+    let limits = Limits::new();
+    let digest = tlv(0x04, &[1]);
+    for format in [&[0xff][..], &[0xff, 0xfe][..], &[b't', 0xc3][..]] {
+        let state = written(format, &[1], &[0], std::slice::from_ref(&digest));
+        assert_eq!(
+            refusal(PREPARED.decode(&state, &limits)),
+            Some((ErrorKind::Malformed, BAD_UTF8)),
+            "{state:02x?}"
+        );
+    }
+    // Valid UTF-8 of another format is another format.
+    let state = written("tèst".as_bytes(), &[1], &[0], &[digest]);
+    assert_eq!(
+        refusal(PREPARED.decode(&state, &limits)),
+        Some((ErrorKind::StateMismatch, OTHER_FORMAT))
+    );
+}
+
+#[test]
+fn many_small_fields_are_refused_before_they_are_copied() -> TestResult {
+    // A state of 2^20 empty byte strings, 2 MiB, under a layout of one
+    // field: refused as soon as the fields are counted, before any is
+    // decoded.
+    let limits = Limits::new();
+    let mut fields = vec![tlv(0x04, &[1])];
+    fields.extend(std::iter::repeat_n(vec![0x04, 0x00], 1 << 20));
+    let state = written(b"test", &[1], &[0], &fields);
+    assert_eq!(
+        refusal(PREPARED.decode(&state, &limits)),
+        Some((ErrorKind::StateMismatch, EXTRA_FIELDS))
+    );
+    // The same elements in one list: refused at the first element beyond
+    // the request limit of the context.
+    const LIST: StateLayout =
+        StateLayout::new("test", 1, StateStep::Prepared, &[F::SequenceOf(&F::Bytes)]);
+    let elements = [0x04, 0x00].repeat(1 << 20);
+    let state = written(b"test", &[1], &[0], &[tlv(0x30, &elements)]);
+    assert_eq!(
+        refusal(LIST.decode(&state, &limits)),
+        Some((ErrorKind::LimitExceeded, LIST_TOO_LONG))
+    );
+    // A list at the request limit is decoded, one more is refused, and the
+    // encoder refuses it too.
+    let requests = limits.requests() as usize;
+    for (count, accepted) in [(requests, true), (requests + 1, false)] {
+        let values = [V::Sequence(vec![V::Bytes(vec![]); count])];
+        let state = written(
+            b"test",
+            &[1],
+            &[0],
+            &[tlv(0x30, &[0x04, 0x00].repeat(count))],
+        );
+        let decoded = LIST.decode(&state, &limits);
+        let encoded = LIST.encode(&values, &limits);
+        if accepted {
+            assert_eq!(decoded?, values);
+            assert_eq!(encoded?, state);
+        } else {
+            assert_eq!(
+                refusal(decoded),
+                Some((ErrorKind::LimitExceeded, LIST_TOO_LONG))
+            );
+            assert_eq!(
+                refusal(encoded),
+                Some((ErrorKind::LimitExceeded, LIST_TOO_LONG))
+            );
+        }
+    }
+    // A request limit of zero allows empty lists only.
+    let none = Limits::new().with_requests(0)?;
+    let empty = [V::Sequence(vec![])];
+    assert_eq!(LIST.decode(&LIST.encode(&empty, &none)?, &none)?, empty);
+    Ok(())
+}
+
+#[test]
+fn nested_singleton_sequences_are_decoded() -> TestResult {
+    // A list of fixed sequences, each nested seven levels deep around one
+    // integer.
+    let mut inner = F::Integer;
+    for _ in 0..7 {
+        inner = F::Sequence(Box::leak(Box::new([inner])));
+    }
+    let fields: &'static [StateField] =
+        Box::leak(Box::new([F::SequenceOf(Box::leak(Box::new(inner)))]));
+    let layout = StateLayout::new("test", 1, StateStep::Prepared, fields);
+    let element = |number| {
+        let mut value = V::Integer(number);
+        for _ in 0..7 {
+            value = V::Sequence(vec![value]);
+        }
+        value
+    };
+    let values = [V::Sequence(vec![element(1), element(2), element(3)])];
+    let limits = Limits::new();
+    let state = layout.encode(&values, &limits)?;
+    assert_eq!(layout.decode(&state, &limits)?, values);
+    // One level missing in one element.
+    let mut short = element(4);
+    if let V::Sequence(inner) = &mut short {
+        *inner = vec![V::Integer(4)];
+    }
+    let altered = encode_unchecked(&layout, &[V::Sequence(vec![element(1), short])])?;
+    assert_eq!(
+        refusal(layout.decode(&altered, &limits)),
+        Some((ErrorKind::StateMismatch, FIELD_MISMATCH))
     );
     Ok(())
 }
@@ -543,8 +654,8 @@ fn the_length_walk_runs_before_decoding() -> TestResult {
     for state in cases {
         let refused = PREPARED.decode(&state, &limits).err();
         assert_eq!(
-            refused.as_ref().map(Error::kind),
-            Some(ErrorKind::Malformed)
+            refused.as_ref().map(|e| (e.kind(), e.message())),
+            Some((ErrorKind::Malformed, WALK_UNSUPPORTED))
         );
         assert!(refused.is_some_and(|error| error.location().is_some()));
     }
@@ -585,8 +696,22 @@ fn the_size_limit_bounds_decoding_and_encoding() -> TestResult {
         refusal(PREPARED.encode(&values, &below)),
         Some((ErrorKind::LimitExceeded, TOO_LARGE))
     );
-    // The size limit comes before anything else, even for bytes that are
-    // not a state.
+    // The encoder refuses a state above the limit before it writes it:
+    // here a byte string of 2 MiB under a limit of 1 KiB, and a state whose
+    // contents fit the limit but whose outer header does not.
+    let kib = Limits::new().with_input_size(InputKind::State, 1024)?;
+    assert_eq!(
+        refusal(PREPARED.encode(&[V::Bytes(vec![0; 2 << 20])], &kib)),
+        Some((ErrorKind::LimitExceeded, TOO_LARGE))
+    );
+    let contents = len - 2;
+    let header_only = Limits::new().with_input_size(InputKind::State, contents)?;
+    assert_eq!(
+        refusal(PREPARED.encode(&values, &header_only)),
+        Some((ErrorKind::LimitExceeded, TOO_LARGE))
+    );
+    // The size limit comes after the check of the layout and before
+    // anything else, even for bytes that are not a state.
     let zero = Limits::new().with_input_size(InputKind::State, 0)?;
     assert_eq!(
         refusal(PREPARED.decode(&[0xff], &zero)),
@@ -709,29 +834,22 @@ static CYCLE: StateField = F::SequenceOf(&CYCLE);
 #[test]
 fn a_layout_nests_at_most_eight_levels() -> TestResult {
     let limits = Limits::new();
-    for list in [false, true] {
-        let layout = StateLayout::new("test", 1, StateStep::Prepared, nested(8, list));
-        let values = nested_value(8);
-        let state = layout.encode(&values, &limits)?;
-        assert_eq!(layout.decode(&state, &limits)?, values);
-        let deeper = StateLayout::new("test", 1, StateStep::Prepared, nested(9, list));
-        assert_eq!(
-            refusal(deeper.encode(&nested_value(9), &limits)),
-            Some((ErrorKind::InvalidInput, TOO_NESTED))
-        );
-        assert_eq!(
-            refusal(deeper.decode(&state, &limits)),
-            Some((ErrorKind::InvalidInput, TOO_NESTED))
-        );
-    }
-    let cycle = StateLayout::new("test", 1, StateStep::Prepared, std::slice::from_ref(&CYCLE));
+    let layout = StateLayout::new("test", 1, StateStep::Prepared, nested(8, false));
+    let values = nested_value(8);
+    let state = layout.encode(&values, &limits)?;
+    assert_eq!(layout.decode(&state, &limits)?, values);
+    let deeper = StateLayout::new("test", 1, StateStep::Prepared, nested(9, false));
     assert_eq!(
-        refusal(cycle.encode(&[V::Sequence(vec![])], &limits)),
+        refusal(deeper.encode(&nested_value(9), &limits)),
+        Some((ErrorKind::InvalidInput, TOO_NESTED))
+    );
+    assert_eq!(
+        refusal(deeper.decode(&state, &limits)),
         Some((ErrorKind::InvalidInput, TOO_NESTED))
     );
     // A layout with eight levels in one field and one in another.
-    let mut fields = nested(8, true).to_vec();
-    fields.push(F::Sequence(&[F::Bytes]));
+    let mut fields = nested(8, false).to_vec();
+    fields.push(F::SequenceOf(&F::Sequence(&[F::Bytes])));
     let wide = StateLayout::new(
         "test",
         1,
@@ -739,9 +857,83 @@ fn a_layout_nests_at_most_eight_levels() -> TestResult {
         Box::leak(fields.into_boxed_slice()),
     );
     let mut values = nested_value(8);
-    values.push(V::Sequence(vec![V::Bytes(vec![1])]));
+    values.push(V::Sequence(vec![V::Sequence(vec![V::Bytes(vec![1])])]));
     let state = wide.encode(&values, &limits)?;
     assert_eq!(wide.decode(&state, &limits)?, values);
+    Ok(())
+}
+
+#[test]
+fn a_layout_has_no_list_inside_a_list() -> TestResult {
+    let limits = Limits::new();
+    let one = StateLayout::new("test", 1, StateStep::Prepared, nested(1, true));
+    let values = nested_value(1);
+    assert_eq!(one.decode(&one.encode(&values, &limits)?, &limits)?, values);
+    let two = StateLayout::new("test", 1, StateStep::Prepared, nested(2, true));
+    assert_eq!(
+        refusal(two.encode(&nested_value(2), &limits)),
+        Some((ErrorKind::InvalidInput, LIST_IN_LIST))
+    );
+    assert_eq!(
+        refusal(two.decode(&[], &limits)),
+        Some((ErrorKind::InvalidInput, LIST_IN_LIST))
+    );
+    // A list inside a fixed sequence inside a list.
+    const INNER: StateField = F::SequenceOf(&F::Integer);
+    const OUTER: StateField = F::SequenceOf(&F::Sequence(&[F::Integer, INNER]));
+    let layout = StateLayout::new("test", 1, StateStep::Prepared, &[OUTER]);
+    assert_eq!(
+        refusal(layout.decode(&[], &limits)),
+        Some((ErrorKind::InvalidInput, LIST_IN_LIST))
+    );
+    // A layout that refers to itself is refused at once.
+    let cycle = StateLayout::new("test", 1, StateStep::Prepared, std::slice::from_ref(&CYCLE));
+    assert_eq!(
+        refusal(cycle.encode(&[V::Sequence(vec![])], &limits)),
+        Some((ErrorKind::InvalidInput, LIST_IN_LIST))
+    );
+    Ok(())
+}
+
+/// Sixteen integers, sixteen sequences of them, and so on: layouts whose
+/// fields share their slices, so that each level has sixteen times the
+/// fields of the one below.
+static LEVEL_1: [StateField; 16] = [F::Integer; 16];
+static LEVEL_2: [StateField; 16] = [F::Sequence(&LEVEL_1); 16];
+static LEVEL_3: [StateField; 16] = [F::Sequence(&LEVEL_2); 16];
+static LEVEL_4: [StateField; 16] = [F::Sequence(&LEVEL_3); 16];
+
+static LEVEL_5: [StateField; 16] = [F::Sequence(&LEVEL_4); 16];
+static LEVEL_6: [StateField; 16] = [F::Sequence(&LEVEL_5); 16];
+static LEVEL_7: [StateField; 16] = [F::Sequence(&LEVEL_6); 16];
+/// Eight levels, within the nesting limit: 16^8 fields in tree form,
+/// which a check without a bound on the fields visited would take hours to
+/// visit.
+static LEVEL_8: [StateField; 16] = [F::Sequence(&LEVEL_7); 16];
+
+#[test]
+fn a_layout_has_at_most_1024_fields() -> TestResult {
+    let limits = Limits::new();
+    assert_eq!(StateLayout::MAXIMUM_FIELDS, 1024);
+    // 16 + 16^2 = 272 fields are accepted, 16 + 16^2 + 16^3 are not.
+    let small = StateLayout::new("test", 1, StateStep::Prepared, &LEVEL_2);
+    let values: Vec<StateValue> = vec![V::Sequence(vec![V::Integer(0); 16]); 16];
+    assert_eq!(
+        small.decode(&small.encode(&values, &limits)?, &limits)?,
+        values
+    );
+    for fields in [&LEVEL_3[..], &LEVEL_4[..], &LEVEL_8[..]] {
+        let large = StateLayout::new("test", 1, StateStep::Prepared, fields);
+        assert_eq!(
+            refusal(large.decode(&[], &limits)),
+            Some((ErrorKind::InvalidInput, TOO_MANY_FIELDS))
+        );
+    }
+    let wide = StateLayout::new("test", 1, StateStep::Prepared, &LEVEL_8);
+    assert_eq!(
+        refusal(wide.decode(&[], &limits)),
+        Some((ErrorKind::InvalidInput, TOO_MANY_FIELDS))
+    );
     Ok(())
 }
 
