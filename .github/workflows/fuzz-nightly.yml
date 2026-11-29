@@ -39,12 +39,6 @@ env:
   # The time limit of one input, in seconds, instead of the 1200 s of
   # libFuzzer, so that an input that runs for a minute is a finding.
   FUZZ_TIMEOUT: 60
-  # The fuzz projects of sigillum-testpki and sigillum-oracle build
-  # curve25519-dalek 4.1.3 with nightly, which selects the AVX-512 backend
-  # at run time on a CPU with avx512ifma and avx512vl (RUSTSEC-2026-0620).
-  # The serial backend is the advisory's workaround; cargo fuzz adds its own
-  # flags to these (ADR-0020, note of 2026-11-29).
-  RUSTFLAGS: --cfg curve25519_dalek_backend="serial"
   # Gives git the token of the job, from the environment, when GitHub asks
   # for credentials, so that the token never appears in a command line.
   CREDENTIAL_HELPER: >-
@@ -103,6 +97,14 @@ jobs:
     env:
       CRATE: ${{ matrix.crate }}
       TARGET: ${{ matrix.target }}
+      # The fuzz projects of sigillum-testpki and sigillum-oracle build
+      # curve25519-dalek 4.1.3 with nightly, which selects the AVX-512
+      # backend at run time on a CPU with avx512ifma and avx512vl
+      # (RUSTSEC-2026-0620). They are built on the serial backend, the
+      # advisory's workaround; cargo fuzz adds its own flags to these. The
+      # other fuzz projects use 5.1.0 and keep its default backend
+      # (ADR-0020, note of 2026-11-29).
+      RUSTFLAGS: ${{ (matrix.crate == 'sigillum-testpki' || matrix.crate == 'sigillum-oracle') && '--cfg curve25519_dalek_backend="serial"' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
