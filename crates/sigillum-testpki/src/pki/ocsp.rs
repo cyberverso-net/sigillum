@@ -27,6 +27,11 @@
 //! certificate in `certs` (section 4.2.1); a CA includes none. The files
 //! are DER-encoded `OCSPResponse` structures, named after the certificate
 //! they cover or after their case: `ocsp/<name>.der`.
+//!
+//! SHA-1 computes the `CertID` and `byKey` lookup identifiers of the
+//! responses (RFC 6960, sections 4.1.1 and 4.2.2.3), which scope.md
+//! allows, so the SHA-1 types of `clippy.toml` are allowed here.
+#![allow(clippy::disallowed_types)]
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

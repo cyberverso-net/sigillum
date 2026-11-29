@@ -40,6 +40,13 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "algorithm_identifier"
+path = "fuzz_targets/algorithm_identifier.rs"
+test = false
+doc = false
+bench = false
+
 # The fuzz targets form their own workspace, built with the nightly toolchain.
 [workspace]
 members = ["."]

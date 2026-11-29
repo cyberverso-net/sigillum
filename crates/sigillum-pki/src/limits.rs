@@ -63,6 +63,15 @@ pub enum InputKind {
     /// who raises the [`Crl`](Self::Crl) limit should raise this limit
     /// too.
     State,
+    /// One `AlgorithmIdentifier` in DER (RFC 5280, section 4.1.1.2), given
+    /// to [`DigestAlgorithm::from_der`](crate::DigestAlgorithm::from_der)
+    /// or [`SignatureAlgorithm::from_der`](crate::SignatureAlgorithm::from_der).
+    /// Default 4 KiB, maximum 64 KiB. The identifiers that sigillum
+    /// supports take at most 67 octets, but the parameters of excluded
+    /// algorithms, such as DSA domain parameters, take several hundred
+    /// octets, and an excluded algorithm is decoded so that a result can
+    /// name it.
+    AlgorithmIdentifier,
 }
 
 impl InputKind {
@@ -76,6 +85,7 @@ impl InputKind {
             }
             Self::Crl => 16 * MIB,
             Self::State => 32 * MIB,
+            Self::AlgorithmIdentifier => 4 * KIB,
         }
     }
 
@@ -87,6 +97,7 @@ impl InputKind {
             Self::Document | Self::State => GIB,
             Self::Certificate | Self::OcspResponse | Self::TimestampToken | Self::JoseHeader => MIB,
             Self::Crl => 256 * MIB,
+            Self::AlgorithmIdentifier => 64 * KIB,
         }
     }
 }
@@ -163,6 +174,7 @@ pub struct Limits {
     timestamp_token: u64,
     jose_header: u64,
     state: u64,
+    algorithm_identifier: u64,
 }
 
 impl Limits {
@@ -204,6 +216,7 @@ impl Limits {
             timestamp_token: InputKind::TimestampToken.default_size(),
             jose_header: InputKind::JoseHeader.default_size(),
             state: InputKind::State.default_size(),
+            algorithm_identifier: InputKind::AlgorithmIdentifier.default_size(),
         }
     }
 
@@ -320,6 +333,7 @@ impl Limits {
             InputKind::TimestampToken => self.timestamp_token,
             InputKind::JoseHeader => self.jose_header,
             InputKind::State => self.state,
+            InputKind::AlgorithmIdentifier => self.algorithm_identifier,
         }
     }
 
@@ -342,6 +356,7 @@ impl Limits {
             InputKind::TimestampToken => &mut self.timestamp_token,
             InputKind::JoseHeader => &mut self.jose_header,
             InputKind::State => &mut self.state,
+            InputKind::AlgorithmIdentifier => &mut self.algorithm_identifier,
         };
         *field = bytes;
         Ok(self)

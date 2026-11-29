@@ -1,6 +1,10 @@
 //! The committed OCSP responses under `testdata/ocsp/` are what
 //! `generate ocsp` produces, each is listed in the manifest, agrees with
 //! its entry, and the certificates of the test PKI link their response.
+//!
+//! The tests compute the SHA-1 lookup identifiers of the responses, which
+//! scope.md allows, so the SHA-1 types of `clippy.toml` are allowed here.
+#![allow(clippy::disallowed_types)]
 
 use std::collections::HashSet;
 use std::path::PathBuf;
