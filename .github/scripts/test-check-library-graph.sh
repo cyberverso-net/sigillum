@@ -28,6 +28,11 @@ stand_in der 0.7.10
 stand_in der 0.8.3
 stand_in elliptic-curve 0.13.8 "crypto-bigint = { path = \"../crypto-bigint-0.5.5\" }"
 stand_in elliptic-curve 0.14.3 "crypto-bigint = { path = \"../crypto-bigint-0.7.10\" }"
+stand_in curve25519-dalek 4.1.3
+stand_in curve25519-dalek 5.0.0
+stand_in curve25519-dalek 5.1.0
+stand_in curve25519-dalek 5.1.0-rc.0
+stand_in ed25519-dalek 2.2.0 "curve25519-dalek = { path = \"../curve25519-dalek-4.1.3\" }"
 
 dep() { printf '%s = { path = "%s/deps/%s-%s" }' "$1" "$scratch" "$1" "$2"; }
 
@@ -74,7 +79,7 @@ $(dep der 0.8.3)" "[dependencies]
 $(dep elliptic-curve 0.13.8)
 $(dep der 0.7.10)"
 expect 0 "the der 0.8 generation in the library, der 0.7 in a tooling crate" \
-  "No library crate depends on crypto-bigint 0.5 or der 0.7 (1 crate checked: lib)."
+  "No library crate depends on crypto-bigint 0.5, der 0.7 or curve25519-dalek below 5.1 (1 crate checked: lib)."
 
 workspace "[dependencies]
 $(dep crypto-bigint 0.5.5)" ""
@@ -128,6 +133,26 @@ expect 1 "a second library crate" "tool depends on crypto-bigint v0.5.5" \
 workspace "" ""
 printf '[dependencies]\n%s\n' "$(dep elliptic-curve 0.13.8)" >> "$scratch/ws/lib/Cargo.toml"
 expect 101 "a lock file that does not match the manifests" "--locked"
+
+# RUSTSEC-2026-0620 is accepted for sigillum-testpki only, which keeps
+# curve25519-dalek 4 through ed25519-dalek 2 (ADR-0020, note of 2026-11-29).
+workspace "[dependencies]
+$(dep curve25519-dalek 5.1.0)" "[dependencies]
+$(dep ed25519-dalek 2.2.0)"
+expect 0 "curve25519-dalek 5.1 in the library, 4 in a tooling crate" \
+  "No library crate depends on crypto-bigint 0.5, der 0.7 or curve25519-dalek below 5.1"
+
+workspace "[dependencies]
+$(dep curve25519-dalek 5.0.0)" ""
+expect 1 "curve25519-dalek 5.0 in the library" "lib depends on curve25519-dalek v5.0.0"
+
+workspace "[dependencies]
+$(dep ed25519-dalek 2.2.0)" ""
+expect 1 "curve25519-dalek 4 through ed25519-dalek 2 in the library" "lib depends on curve25519-dalek v4.1.3"
+
+workspace "[dependencies]
+$(dep curve25519-dalek 5.1.0-rc.0)" ""
+expect 1 "a release candidate of curve25519-dalek 5.1.0 in the library" "lib depends on curve25519-dalek v5.1.0-rc.0"
 
 if [ "$failures" -ne 0 ]; then
   echo "$failures case(s) failed." >&2
