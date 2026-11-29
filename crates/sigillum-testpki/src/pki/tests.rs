@@ -269,6 +269,50 @@ fn the_hierarchy_is_consistent() -> TestResult {
     Ok(())
 }
 
+/// A chain holds at most as many certificates as the list it is built
+/// from: issuers that form a cycle are refused instead of followed for
+/// ever (threat P2, #207).
+#[test]
+fn issuers_that_form_a_cycle_are_refused() -> TestResult {
+    let base = *spec("signer-p256")?;
+    let a = CertSpec {
+        name: "a",
+        issuer: Some("b"),
+        ..base
+    };
+    let b = CertSpec {
+        name: "b",
+        issuer: Some("a"),
+        ..base
+    };
+    let own = CertSpec {
+        name: "own",
+        issuer: Some("own"),
+        ..base
+    };
+    let cycle: &'static [CertSpec] = Box::leak(Box::new([a, b, own]));
+    assert_eq!(
+        hierarchy::chain_in(&cycle[0], cycle),
+        Err(PkiError::IssuerCycle("a".to_owned()))
+    );
+    assert_eq!(
+        hierarchy::chain_in(&cycle[2], cycle),
+        Err(PkiError::IssuerCycle("own".to_owned()))
+    );
+    // A chain as long as the list is still built: c is issued by d, the
+    // root, and the chain of c holds d alone.
+    let root = *spec("root-ca")?;
+    let c = CertSpec {
+        name: "c",
+        issuer: Some("d"),
+        ..base
+    };
+    let d = CertSpec { name: "d", ..root };
+    let line: &'static [CertSpec] = Box::leak(Box::new([d, c]));
+    assert_eq!(hierarchy::chain_in(&line[1], line).map(|c| c.len()), Ok(1));
+    Ok(())
+}
+
 /// Acceptance criterion 1: one root CA, one issuing CA per signature
 /// family, and the end-entity certificates of every algorithm in scope.
 #[test]
