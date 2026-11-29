@@ -85,16 +85,6 @@ jobs:
           if [ -f "$RUNNER_TEMP/changes.diff" ]; then
             args+=(--in-diff "$RUNNER_TEMP/changes.diff")
           fi
-          (
-            while sleep 30; do
-              echo "== resources $(date -u +%T)"
-              free -m | sed -n 2p
-              ps -eo pid,etimes,rss,args --sort=-rss | head -4 | cut -c1-160
-              echo "in progress:"
-              # shellcheck disable=SC2012
-              ls -t mutants.out/log 2> /dev/null | head -4
-            done
-          ) &
           start=$(date +%s)
           budget=$(( (JOB_MINUTES - 15) * 60 - (start - JOB_START) ))
           status=0
