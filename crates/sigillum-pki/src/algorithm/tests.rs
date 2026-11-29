@@ -4,7 +4,7 @@ use super::identifier::{DIGESTS, SIGNATURES};
 use super::{
     DigestAlgorithm, EllipticCurve, ExcludedDigest, ExcludedSignature, SignatureAlgorithm,
 };
-use crate::{Error, ErrorKind, InputKind, Limits, ObjectIdentifier};
+use crate::{EncodingKind, Error, ErrorKind, InputKind, Limits, ObjectIdentifier};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -543,10 +543,11 @@ fn errors_carry_no_location() -> TestResult {
 }
 
 #[test]
-fn deep_parameters_of_an_unknown_algorithm_are_walked_to_the_maximum_depth() -> TestResult {
-    // An unknown algorithm whose parameters nest SEQUENCEs. The walk runs
-    // at the maximum DER depth, 64 constructed values: it accepts the
-    // identifier with 63 inside it, and refuses it with 64.
+fn the_walk_runs_at_the_der_depth_of_the_limits() -> TestResult {
+    // An unknown algorithm whose parameters nest SEQUENCEs: the identifier
+    // with `inner` of them holds inner + 1 constructed values. The walk
+    // admits as many as the DER depth of the limits, 32 by default, and
+    // refuses one more.
     fn nested(depth: usize) -> Vec<u8> {
         let mut value = NULL.to_vec();
         for _ in 0..depth {
@@ -555,22 +556,44 @@ fn deep_parameters_of_an_unknown_algorithm_are_walked_to_the_maximum_depth() -> 
         value
     }
     let unknown = oid("1.3.6.1.4.1.32473.1")?;
-    let within = tlv(0x30, &[unknown.clone(), nested(63)].concat());
+    let identifier = |inner: usize| tlv(0x30, &[unknown.clone(), nested(inner)].concat());
+    let maximum = Limits::new().with_depth(EncodingKind::Der, EncodingKind::Der.maximum_depth())?;
+    for (limits, depth) in [(Limits::new(), 32), (maximum, 64)] {
+        let within = identifier(depth - 1);
+        let beyond = identifier(depth);
+        assert_eq!(
+            kind(&S::from_der(&within, &limits)),
+            Some(ErrorKind::NotSupported)
+        );
+        assert_eq!(
+            kind(&D::from_der(&within, &limits)),
+            Some(ErrorKind::NotSupported)
+        );
+        assert_eq!(
+            kind(&S::from_der(&beyond, &limits)),
+            Some(ErrorKind::LimitExceeded)
+        );
+        assert_eq!(
+            kind(&D::from_der(&beyond, &limits)),
+            Some(ErrorKind::LimitExceeded)
+        );
+    }
+    // A lowered depth applies to supported identifiers too: SHA-256 is one
+    // constructed value, and RSASSA-PSS with SHA-256 is five.
+    let sha256 = D::Sha256.to_der()?;
+    let one = Limits::new().with_depth(EncodingKind::Der, 1)?;
+    let none = Limits::new().with_depth(EncodingKind::Der, 0)?;
+    assert_eq!(D::from_der(&sha256, &one)?, D::Sha256);
     assert_eq!(
-        kind(&S::from_der(&within, &Limits::new())),
-        Some(ErrorKind::NotSupported)
-    );
-    assert_eq!(
-        kind(&D::from_der(&within, &Limits::new())),
-        Some(ErrorKind::NotSupported)
-    );
-    let beyond = tlv(0x30, &[unknown, nested(64)].concat());
-    assert_eq!(
-        kind(&S::from_der(&beyond, &Limits::new())),
+        kind(&D::from_der(&sha256, &none)),
         Some(ErrorKind::LimitExceeded)
     );
+    let pss = S::RsaPss(D::Sha256).to_der()?;
+    let five = Limits::new().with_depth(EncodingKind::Der, 5)?;
+    let four = Limits::new().with_depth(EncodingKind::Der, 4)?;
+    assert_eq!(S::from_der(&pss, &five)?, S::RsaPss(D::Sha256));
     assert_eq!(
-        kind(&D::from_der(&beyond, &Limits::new())),
+        kind(&S::from_der(&pss, &four)),
         Some(ErrorKind::LimitExceeded)
     );
     Ok(())

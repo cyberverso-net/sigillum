@@ -18,7 +18,7 @@ use der::{Reader as _, SliceReader, Tag, TagNumber, Tagged as _};
 use super::{DigestAlgorithm, ExcludedDigest, ExcludedSignature, SignatureAlgorithm};
 use crate::der_walk;
 use crate::error::{Error, ErrorKind};
-use crate::limits::{EncodingKind, Limits};
+use crate::limits::Limits;
 use crate::oid::ObjectIdentifier;
 
 use DigestAlgorithm as D;
@@ -477,8 +477,8 @@ struct Identifier<'a> {
 }
 
 /// Decodes the `AlgorithmIdentifier` of a digest algorithm.
-pub(super) fn decode_digest(der: &[u8]) -> Result<DigestAlgorithm, Error> {
-    walk(der)?;
+pub(super) fn decode_digest(der: &[u8], limits: &Limits) -> Result<DigestAlgorithm, Error> {
+    walk(der, limits)?;
     let identifier = read_identifier(der)?;
     let (algorithm, form) = find_digest(&identifier.algorithm)?;
     check_parameters(identifier.parameters, form)?;
@@ -486,8 +486,8 @@ pub(super) fn decode_digest(der: &[u8]) -> Result<DigestAlgorithm, Error> {
 }
 
 /// Decodes the `AlgorithmIdentifier` of a signature algorithm.
-pub(super) fn decode_signature(der: &[u8]) -> Result<SignatureAlgorithm, Error> {
-    walk(der)?;
+pub(super) fn decode_signature(der: &[u8], limits: &Limits) -> Result<SignatureAlgorithm, Error> {
+    walk(der, limits)?;
     let identifier = read_identifier(der)?;
     let (algorithm, form) = SIGNATURES
         .iter()
@@ -526,13 +526,12 @@ pub(super) fn encode_signature(algorithm: SignatureAlgorithm) -> Result<Vec<u8>,
     encode_identifier(text, null.then_some(&NULL[..]))
 }
 
-/// Runs the length walk over the whole input, at the maximum DER depth.
-fn walk(der: &[u8]) -> Result<(), Error> {
-    let encoding = EncodingKind::Der;
-    let limits = Limits::new().with_depth(encoding, encoding.maximum_depth())?;
+/// Runs the length walk over the whole input, at the DER depth of the
+/// limits of the caller.
+fn walk(der: &[u8], limits: &Limits) -> Result<(), Error> {
     // The walk locates its errors in `der`, but the caller locates the
     // value in its own input (Error::at), so the location is dropped.
-    der_walk::check(der, &limits).map_err(|error| Error::new(error.kind(), error.message()))
+    der_walk::check(der, limits).map_err(|error| Error::new(error.kind(), error.message()))
 }
 
 /// Reads an `AlgorithmIdentifier` that the walk accepted: a SEQUENCE of
@@ -716,7 +715,7 @@ fn explicit_inner(field: AnyRef<'_>) -> Result<AnyRef<'_>, Error> {
 ///
 /// No IETF text defines SHA-3 here: RFC 4055, section 2.1, and RFC 8017,
 /// Appendix A.2.1, list SHA-1 and SHA-2 only. SHA-3 takes their rule,
-/// absent or NULL, as DSS writes it, rather than the "absent, not NULL"
+/// absent or NULL, as Bouncy Castle, which DSS uses, writes it, rather than the "absent, not NULL"
 /// of a SHA-3 identifier on its own (RFC 9688, section 2).
 fn read_digest(value: AnyRef<'_>) -> Result<DigestAlgorithm, Error> {
     let identifier = read_identifier_value(value)?;
@@ -767,7 +766,8 @@ fn read_small_integer(value: AnyRef<'_>) -> Result<Option<u32>, Error> {
 fn encode_pss(digest: DigestAlgorithm) -> Result<Vec<u8>, Error> {
     // RFC 4055, section 2.1, and RFC 8017, Appendix A.2.1, write the SHA-2
     // identifiers with NULL parameters here, and SHA-3 is written in the
-    // same form, as DSS writes it (see read_digest).
+    // same form, as Bouncy Castle, which DSS uses, writes it (see
+    // read_digest).
     let hash = encode_identifier(digest_text(digest)?, Some(&NULL))?;
     let mgf = encode_identifier(MGF1, Some(&hash))?;
     // The INTEGER of the salt length, 32, 48 or 64, in one contents octet

@@ -48,7 +48,7 @@
 //! section 2.1, and RFC 8017, Appendix A.2.1, list SHA-1 and SHA-2 only.
 //! There, in the hash field and in the parameter of MGF1, the SHA-3
 //! identifiers take the rule of the SHA-2 identifiers, absent or NULL, and
-//! are written with NULL, as DSS writes them. On their own they stay
+//! are written with NULL, as Bouncy Castle, which DSS uses, writes them. On their own they stay
 //! absent only.
 //!
 //! [`SignatureAlgorithm::RsaPss`] stands for RSASSA-PSS with MGF1 over the
@@ -131,8 +131,8 @@ pub enum DigestAlgorithm {
 /// those that `docs/project/scope.md` excludes or defers.
 ///
 /// The list is not exhaustive; any other identifier is not supported as
-/// unrecognised. The value lets a result name the algorithm. Every operation refuses
-/// it with [`ErrorKind::NotSupported`].
+/// unrecognised. The value lets a result name the algorithm. Every
+/// operation refuses it with [`ErrorKind::NotSupported`].
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ExcludedDigest {
@@ -191,13 +191,13 @@ impl DigestAlgorithm {
     /// - [`ErrorKind::LimitExceeded`] for more octets than the size limit
     ///   of [`InputKind::AlgorithmIdentifier`] in `limits`, 4 KiB by
     ///   default, refused before any decoding, and for values nested
-    ///   deeper than the maximum DER depth of [`Limits`].
+    ///   deeper than the DER depth of the limits.
     ///
     /// The error has no location. The caller adds the offset of the value
     /// with [`Error::at`].
     pub fn from_der(der: &[u8], limits: &Limits) -> Result<Self, Error> {
         limits.check_input_size(InputKind::AlgorithmIdentifier, der.len())?;
-        identifier::decode_digest(der)
+        identifier::decode_digest(der, limits)
     }
 
     /// Encodes the DER `AlgorithmIdentifier` of the digest algorithm, with
@@ -395,8 +395,8 @@ pub enum SignatureAlgorithm {
 /// those that `docs/project/scope.md` excludes or defers.
 ///
 /// The list is not exhaustive; any other identifier is not supported as
-/// unrecognised. The value lets a result name the algorithm. Every operation refuses
-/// it with [`ErrorKind::NotSupported`].
+/// unrecognised. The value lets a result name the algorithm. Every
+/// operation refuses it with [`ErrorKind::NotSupported`].
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ExcludedSignature {
@@ -459,7 +459,7 @@ impl SignatureAlgorithm {
     /// with [`Error::at`].
     pub fn from_der(der: &[u8], limits: &Limits) -> Result<Self, Error> {
         limits.check_input_size(InputKind::AlgorithmIdentifier, der.len())?;
-        identifier::decode_signature(der)
+        identifier::decode_signature(der, limits)
     }
 
     /// Encodes the DER `AlgorithmIdentifier` of the signature algorithm,
