@@ -369,9 +369,9 @@ dependencies = [
 
 [[package]]
 name = "cms"
-version = "0.3.0-rc.0"
+version = "0.3.0-rc.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2a7e16fb99a745fd8c7327eeb7deb9f667c03320f4f61d23c1927a55813b4466"
+checksum = "d089eddc8a5c984d82fcf1427367a6fa0d019d5af04b6e3197e86c8989533b8d"
 dependencies = [
  "const-oid 0.10.2",
  "der 0.8.3",
@@ -1728,7 +1728,7 @@ version = "0.0.0"
 name = "sigillum-cms"
 version = "0.0.0"
 dependencies = [
- "cms 0.3.0-rc.0",
+ "cms 0.3.0-rc.2",
  "const-oid 0.10.2",
  "der 0.8.3",
  "spki 0.8.1",

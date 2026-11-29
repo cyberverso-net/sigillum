@@ -148,8 +148,8 @@ user-login = "tarcieri"
 user-name = "Tony Arcieri"
 
 [[publisher.cms]]
-version = "0.3.0-rc.0"
-when = "2026-10-13"
+version = "0.3.0-rc.2"
+when = "2026-11-09"
 trusted-publisher = "github:RustCrypto/formats"
 
 [[publisher.colorchoice]]
