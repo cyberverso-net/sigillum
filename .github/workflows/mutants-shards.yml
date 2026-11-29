@@ -80,6 +80,17 @@ jobs:
           SHARDS: ${{ inputs.count }}
           # The limit of the job, timeout-minutes above.
           JOB_MINUTES: ${{ github.event_name == 'pull_request' && 45 || 240 }}
+          # Every test binary runs under a cap on its virtual memory, which
+          # the processes it starts inherit (run-capped.sh), so that a
+          # mutant that allocates without bound fails its test process
+          # instead of taking the memory of the runner; mutants-summary.sh
+          # lists it as stopped by the memory cap. On 2026-11-29 the tests
+          # of every package passed with a cap of 512 MiB, and failed with
+          # 16 MiB, on a runner of 16 GB; 2 GiB leaves four times that
+          # margin, and three test processes at once stay well within the
+          # memory of the runner.
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: ${{ github.workspace }}/.github/scripts/run-capped.sh
+          MEMORY_CAP_KIB: 2097152
         run: |
           args=(--no-shuffle --jobs 3 --shard "$SHARD/$SHARDS" --sharding round-robin --timeout-multiplier 5 --cargo-arg=--locked)
           if [ -f "$RUNNER_TEMP/changes.diff" ]; then
