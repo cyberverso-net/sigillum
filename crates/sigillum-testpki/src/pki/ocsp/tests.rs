@@ -1,6 +1,10 @@
 //! Tests of the OCSP responses: each response is decoded with `x509-ocsp`
 //! and checked against its specification, the certificates it covers, the
 //! CRL of the same issuer and its manifest entry.
+//!
+//! The tests compute the SHA-1 lookup identifiers of the responses, as
+//! `src/pki/ocsp.rs` does.
+#![allow(clippy::disallowed_types)]
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::OnceLock;
