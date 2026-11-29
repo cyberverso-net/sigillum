@@ -25,7 +25,8 @@ jobs:
           toolchain: stable
       - name: Test the check
         run: .github/scripts/test-check-library-graph.sh
-      # ADR-0025: deny.toml accepts RUSTSEC-2026-0387 for sigillum-testpki
-      # only, so crypto-bigint 0.5 must not reach a library crate.
-      - name: Check that no library crate depends on crypto-bigint 0.5 or der 0.7
+      # ADR-0025 and ADR-0020: deny.toml accepts RUSTSEC-2026-0387 and
+      # RUSTSEC-2026-0620 for sigillum-testpki only, so crypto-bigint 0.5
+      # and curve25519-dalek below 5.1 must not reach a library crate.
+      - name: Check that no library crate depends on crypto-bigint 0.5, der 0.7 or curve25519-dalek below 5.1
         run: .github/scripts/check-library-graph.sh
