@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Checks that no library crate depends on crypto-bigint 0.5 or der 0.7.
+# Checks that no library crate depends on crypto-bigint 0.5, der 0.7 or
+# curve25519-dalek below 5.1.
 #
 # ADR-0025 builds the library crates on the der 0.8 generation, where
 # crypto-bigint 0.7 replaces crypto-bigint 0.5. deny.toml still accepts
-# RUSTSEC-2026-0387, on crypto-bigint 0.5, for sigillum-testpki, which stays
-# on the der 0.7 generation. Ignores in deny.toml apply to the whole
-# workspace, so this check keeps the advisory out of the library instead.
+# RUSTSEC-2026-0387, on crypto-bigint 0.5, and RUSTSEC-2026-0620, on
+# curve25519-dalek below 5.1, for sigillum-testpki, which stays on the der
+# 0.7 generation (ADR-0020). Ignores in deny.toml apply to the whole
+# workspace, so this check keeps the advisories out of the library instead.
 #
 # The library crates are the workspace members that can be published, that
 # is without `publish = false`. Names given as arguments are checked instead.
@@ -23,7 +25,7 @@ if ! command -v jq >/dev/null; then
 fi
 
 # Name and version prefix of each package that the library must not use.
-forbidden='^(crypto-bigint v0\.5\.|der v0\.7\.)'
+forbidden='^(crypto-bigint v0\.5\.|der v0\.7\.|curve25519-dalek v([0-4]\.|5\.0\.))'
 
 if [ "$#" -gt 0 ]; then
   crates=$(printf '%s\n' "$@")
@@ -58,7 +60,7 @@ count=$(printf '%s\n' "$crates" | wc -l | tr -d ' ')
 noun=crates
 [ "$count" -eq 1 ] && noun=crate
 if [ "$status" -eq 0 ]; then
-  echo "No library crate depends on crypto-bigint 0.5 or der 0.7 ($count $noun checked: $(printf '%s\n' "$crates" | paste -sd ',' - | sed 's/,/, /g'))."
+  echo "No library crate depends on crypto-bigint 0.5, der 0.7 or curve25519-dalek below 5.1 ($count $noun checked: $(printf '%s\n' "$crates" | paste -sd ',' - | sed 's/,/, /g'))."
 else
   echo "The library crates must stay on the der 0.8 generation (ADR-0025). $count $noun checked."
 fi
