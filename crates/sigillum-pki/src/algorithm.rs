@@ -531,10 +531,13 @@ impl SignatureAlgorithm {
     /// 4. [`ErrorKind::NotSupported`] for an RSA key whose modulus is
     ///    shorter than
     ///    [`PublicKey::MINIMUM_RSA_MODULUS_BITS`](crate::PublicKey::MINIMUM_RSA_MODULUS_BITS),
-    ///    and an Ed25519 key of small order (ADR-0019).
+    ///    an RSA key of 8n + 1 bits with RSASSA-PSS, and an Ed25519 key
+    ///    of small order (ADR-0019).
     /// 5. [`ErrorKind::Malformed`] for an ECDSA value that is not the DER
     ///    of an `Ecdsa-Sig-Value`, as ADR-0026, decision 5, sets for a
-    ///    value stated as `Der`.
+    ///    value stated as `Der`, including one longer than any
+    ///    `Ecdsa-Sig-Value` of the curve, and [`ErrorKind::LimitExceeded`] for one
+    ///    nested deeper than the DER depth of `limits`.
     /// 6. [`ErrorKind::SignatureMismatch`] for a value that does not
     ///    verify, including a value of the wrong length and integers
     ///    out of their range.
@@ -551,7 +554,7 @@ impl SignatureAlgorithm {
             return Err(Error::new(ErrorKind::NotSupported, EXCLUDED_SIGNATURE));
         }
         let key = crate::key::PublicKey::from_der(public_key, limits)?;
-        crate::key::verify(&key, self, data, signature)
+        crate::key::verify(&key, self, data, signature, limits)
     }
 
     /// Returns the JOSE `alg` name of the signature algorithm, used with a

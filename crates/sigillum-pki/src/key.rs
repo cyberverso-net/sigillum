@@ -51,6 +51,16 @@
 //! before verification: RFC 8032 allows such keys, but a signature under
 //! one can verify for many or all messages (ADR-0019; threat K9).
 //!
+//! RSASSA-PSS is not supported with a modulus of 8n + 1 bits, such as
+//! 2049: its encoded message is one octet shorter than the modulus (RFC
+//! 8017, section 8.1.2, step 2c), and the RSA implementation of the
+//! provider does not check that the octet left over is zero. PKCS#1 v1.5
+//! is not affected. Keys in use have a multiple of 8 bits.
+//!
+//! An ECDSA value longer than any `Ecdsa-Sig-Value` of its curve, 72, 104
+//! and 139 octets on P-256, P-384 and P-521, is [`ErrorKind::Malformed`]
+//! before it is read.
+//!
 //! An RSA key with a modulus of fewer than
 //! [`PublicKey::MINIMUM_RSA_MODULUS_BITS`] bits is
 //! [`ErrorKind::NotSupported`]. Every caller of this function in phase 1
@@ -96,6 +106,8 @@ const CURVE_FORM: &str = "only named curves are supported";
 const ED25519_PARAMETERS: &str = "the parameters of id-Ed25519 must be absent";
 const WRONG_KEY_TYPE: &str = "the public key does not match the signature algorithm";
 const SHORT_RSA_KEY: &str = "the RSA modulus is shorter than 2048 bits";
+const PSS_MODULUS: &str = "RSASSA-PSS is not supported with a modulus of 8n + 1 bits";
+const LONG_ECDSA_VALUE: &str = "an ECDSA value is longer than any Ecdsa-Sig-Value of its curve";
 const SMALL_ORDER: &str = "the Ed25519 public key is of small order";
 const NOT_ECDSA_VALUE: &str = "an ECDSA value is not the DER of an Ecdsa-Sig-Value";
 const MISMATCH: &str = "the signature value does not verify";
@@ -141,9 +153,10 @@ pub enum PublicKeyType {
 
 impl PublicKey {
     /// The shortest RSA modulus with which a signature value is verified,
-    /// in bits: 2048. `docs/project/scope.md` accepts RSA keys of 2048
-    /// bits and more for creation, and ETSI TS 119 312 V2.1.1, Table 6,
-    /// gives no shorter key.
+    /// in bits: 2048, the shortest key that `docs/project/scope.md`
+    /// accepts for creation. ETSI TS 119 312 V2.1.1, Table 6, lists keys
+    /// of at least 1 900 and fewer than 3 000 bits as legacy until
+    /// 2026-12-31; sigillum does not accept those below 2048 bits.
     pub const MINIMUM_RSA_MODULUS_BITS: u32 = 2048;
 
     /// The longest RSA modulus that sigillum decodes, in bits: 8192, the
@@ -243,6 +256,7 @@ pub(crate) fn verify(
     algorithm: SignatureAlgorithm,
     data: &[u8],
     signature: &[u8],
+    limits: &Limits,
 ) -> Result<(), Error> {
     let key = &key.key;
     let matches = matches!(
@@ -262,13 +276,29 @@ pub(crate) fn verify(
         ProviderKey::Rsa(_, bits) if *bits < PublicKey::MINIMUM_RSA_MODULUS_BITS => {
             return Err(not_supported(SHORT_RSA_KEY));
         }
+        // RFC 8017, section 8.1.2, step 2c: with a modulus of 8n + 1 bits,
+        // emLen is one octet shorter than k, and the octet left over must
+        // be zero. `rsa` 0.10.0-rc.19 drops it unchecked, so these keys
+        // fail closed for RSASSA-PSS (see the module documentation).
+        ProviderKey::Rsa(_, bits)
+            if bits % 8 == 1 && matches!(algorithm, SignatureAlgorithm::RsaPss(_)) =>
+        {
+            return Err(not_supported(PSS_MODULUS));
+        }
         // ADR-0019: detected before verification.
         ProviderKey::Ed25519(_) if key.is_small_order() => return Err(not_supported(SMALL_ORDER)),
         _ => {}
     }
     let verified = match algorithm {
         SignatureAlgorithm::Ecdsa(digest) => {
-            let (r, s) = read_ecdsa_value(signature, &Limits::new())?;
+            // No valid value is longer, so a longer one is refused before
+            // the walk reads it (ADR-0024, rule 1).
+            if let PublicKeyType::Ec(curve) = key.key_type()
+                && signature.len() > longest_ecdsa_value(curve)
+            {
+                return Err(malformed(LONG_ECDSA_VALUE));
+            }
+            let (r, s) = read_ecdsa_value(signature, limits)?;
             provider::verify_ecdsa(key, digest, data, r, s)?
         }
         _ => provider::verify(key, algorithm, data, signature)?,
@@ -277,6 +307,27 @@ pub(crate) fn verify(
         Ok(())
     } else {
         Err(Error::new(ErrorKind::SignatureMismatch, MISMATCH))
+    }
+}
+
+/// The length of the longest `Ecdsa-Sig-Value` (RFC 3279, section 2.2.3)
+/// on `curve`: two INTEGERs of floor(b / 8) + 1 contents octets, b the
+/// bit length of the order, which is the most that a positive integer
+/// below the order takes with the sign of ITU-T X.690 (02/2021), clause
+/// 8.3, each with a header of two octets, in a SEQUENCE whose header has
+/// two octets, or three from 128 contents octets (clause 8.1.3): 72, 104
+/// and 139 octets on P-256, P-384 and P-521.
+const fn longest_ecdsa_value(curve: EllipticCurve) -> usize {
+    let order_bits = match curve {
+        EllipticCurve::P256 => 256,
+        EllipticCurve::P384 => 384,
+        EllipticCurve::P521 => 521,
+    };
+    let contents = 2 * (2 + order_bits / 8 + 1);
+    if contents < 0x80 {
+        contents + 2
+    } else {
+        contents + 3
     }
 }
 
@@ -358,11 +409,17 @@ fn read_curve(parameters: Option<AnyRef<'_>>) -> Result<EllipticCurve, Error> {
 }
 
 /// Reads the DER of `Ecdsa-Sig-Value` (RFC 3279, section 2.2.3), after the
-/// walk, and returns r and s as their octets without the leading zero of
+/// walk at the DER depth of the caller's limits (ADR-0024, rule 2), and returns r and s as their octets without the leading zero of
 /// their sign. An integer below one is returned empty, which the provider
 /// refuses as out of range (FIPS 186-5, section 6.4.2, step 1).
 fn read_ecdsa_value<'a>(der: &'a [u8], limits: &Limits) -> Result<(&'a [u8], &'a [u8]), Error> {
-    walk(der, limits).map_err(|_| malformed(NOT_ECDSA_VALUE))?;
+    // A value nested too deep is refused as the limits refuse it. Any
+    // other refusal of the walk, such as an object identifier that it does
+    // not support, means that the value is not an Ecdsa-Sig-Value.
+    walk(der, limits).map_err(|error| match error.kind() {
+        ErrorKind::LimitExceeded => error,
+        _ => malformed(NOT_ECDSA_VALUE),
+    })?;
     let value = AnyRef::try_from(der).map_err(|_| malformed(NOT_ECDSA_VALUE))?;
     if value.tag() != Tag::Sequence {
         return Err(malformed(NOT_ECDSA_VALUE));

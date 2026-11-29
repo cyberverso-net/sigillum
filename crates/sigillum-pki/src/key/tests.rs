@@ -196,27 +196,114 @@ fn ed25519_refuses_s_out_of_range_and_other_lengths() {
     }
 }
 
-#[test]
-fn ed25519_refuses_a_non_canonical_or_small_order_r() {
-    let (key, message, signature) = RFC_8032[0];
-    let key = ed25519_spki(&hex(key));
-    let s_half = hex(signature)[32..].to_vec();
-    // The identity written with y = p + 1, which is not canonical, and
-    // canonical points of small order, which strict verification refuses.
-    let r_values = [
-        "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
-        SMALL_ORDER[0],
-        SMALL_ORDER[4],
-    ];
-    for r in r_values {
-        let mut value = hex(r);
-        value.extend(&s_half);
-        assert_eq!(
-            verify(S::Ed25519, &key, &hex(message), &value),
-            Some(ErrorKind::SignatureMismatch),
-            "{r}"
-        );
+/// `a * b mod m` for little-endian integers, by schoolbook multiplication
+/// and bitwise long division. Slow, and only for the tests.
+fn mul_mod(a: &[u8], b: &[u8], m: &[u8]) -> Vec<u8> {
+    let mut product = vec![0u32; a.len() + b.len() + 1];
+    for (i, &x) in a.iter().enumerate() {
+        let mut carry = 0u32;
+        for (j, &y) in b.iter().enumerate() {
+            let t = product[i + j] + u32::from(x) * u32::from(y) + carry;
+            product[i + j] = t & 0xff;
+            carry = t >> 8;
+        }
+        product[i + b.len()] += carry;
     }
+    let m: Vec<u16> = m.iter().map(|&x| u16::from(x)).collect();
+    let mut r = vec![0u16; m.len() + 1];
+    for bit in (0..8 * product.len()).rev() {
+        // r = 2r + bit
+        let mut carry = ((product[bit / 8] >> (bit % 8)) & 1) as u16;
+        for octet in &mut r {
+            let t = (*octet << 1) | carry;
+            *octet = t & 0xff;
+            carry = t >> 8;
+        }
+        // r >= m: subtract.
+        let at_least = (0..r.len())
+            .rev()
+            .map(|i| (r[i], m.get(i).copied().unwrap_or(0)))
+            .find(|(x, y)| x != y)
+            .is_none_or(|(x, y)| x > y);
+        if at_least {
+            let mut borrow = 0i32;
+            for (i, octet) in r.iter_mut().enumerate() {
+                let t = i32::from(*octet) - i32::from(m.get(i).copied().unwrap_or(0)) - borrow;
+                borrow = i32::from(t < 0);
+                *octet = (t + 256 * borrow) as u16;
+            }
+        }
+    }
+    r[..m.len()].iter().map(|&x| x as u8).collect()
+}
+
+/// A signature (R, S) with R given and S = k a mod L, where k is the
+/// challenge of RFC 8032, section 5.1.7, step 2, over R, A and the
+/// message. When R decodes to a point of small order, [S]B = R + [k]A
+/// holds up to that point, so the cofactored equation holds; when R is
+/// the identity, the cofactorless one holds too.
+fn forged(signer: &ed25519_dalek::SigningKey, r: &[u8], message: &[u8]) -> Vec<u8> {
+    use sha2::Digest as _;
+    let a = signer.to_scalar().to_bytes();
+    let mut hash = sha2::Sha512::new();
+    hash.update(r);
+    hash.update(signer.verifying_key().as_bytes());
+    hash.update(message);
+    let k = hash.finalize();
+    let mut value = r.to_vec();
+    value.extend(mul_mod(&k, &a, &hex(ED25519_L)));
+    value
+}
+
+#[test]
+fn mul_mod_gives_known_products() {
+    // 1 x = x for x below L, L 5 = 0 mod L, and 7 6 = 42.
+    let l = hex(ED25519_L);
+    let mut x = l.clone();
+    x[0] -= 1;
+    assert_eq!(mul_mod(&[1], &x, &l), x);
+    assert_eq!(mul_mod(&l, &[5], &l), vec![0; 32]);
+    assert_eq!(mul_mod(&[7], &[6], &l)[..2], [42, 0]);
+}
+
+#[test]
+fn ed25519_refuses_a_small_order_or_non_canonical_r() {
+    let signer = ed25519_dalek::SigningKey::from_bytes(&[9; 32]);
+    let key = ed25519_spki(signer.verifying_key().as_bytes());
+    let message = b"message";
+    // The control: a value of the signer verifies.
+    let genuine = ed25519_dalek::Signer::sign(&signer, message).to_bytes();
+    assert_eq!(verify(S::Ed25519, &key, message, &genuine), None);
+    // R the identity: S = k a satisfies [S]B = R + [k]A, so a verifier
+    // that checks the equation, without the cofactor or with it, accepts
+    // it, as ed25519-dalek's verify does. Only the refusal of an R of
+    // small order refuses it.
+    let identity = forged(&signer, &hex(SMALL_ORDER[0]), message);
+    let signature = ed25519_dalek::Signature::from_slice(&identity).ok();
+    let lenient =
+        signature.map(|s| ed25519_dalek::Verifier::verify(&signer.verifying_key(), message, &s));
+    assert!(matches!(lenient, Some(Ok(()))));
+    assert_eq!(
+        verify(S::Ed25519, &key, message, &identity),
+        Some(ErrorKind::SignatureMismatch)
+    );
+    // R the identity written with y = p + 1: the same point, but not
+    // canonical, so it is refused although the equation holds.
+    let non_canonical = forged(
+        &signer,
+        &hex("eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"),
+        message,
+    );
+    assert_eq!(
+        verify(S::Ed25519, &key, message, &non_canonical),
+        Some(ErrorKind::SignatureMismatch)
+    );
+    // R of order 8: the cofactored equation holds, and it is refused.
+    let order_8 = forged(&signer, &hex(SMALL_ORDER[4]), message);
+    assert_eq!(
+        verify(S::Ed25519, &key, message, &order_8),
+        Some(ErrorKind::SignatureMismatch)
+    );
 }
 
 /// p = 2^255 - 19, little-endian.
@@ -458,6 +545,66 @@ fn ecdsa_values_out_of_range_do_not_verify() -> TestResult {
     Ok(())
 }
 
+/// The longest `Ecdsa-Sig-Value` of a curve whose order has `bits` bits:
+/// two INTEGERs of floor(bits / 8) + 1 contents octets, the most that a
+/// positive integer below the order takes with its sign, each with a
+/// header of two octets, in a SEQUENCE with a header of two or three.
+fn longest_value(bits: usize) -> (usize, usize) {
+    let integer = bits / 8 + 1;
+    let contents = 2 * (2 + integer);
+    let header = if contents < 0x80 { 2 } else { 3 };
+    (integer, contents + header)
+}
+
+#[test]
+fn ecdsa_values_longer_than_the_curve_allows_are_malformed() -> TestResult {
+    let cases = [
+        (EllipticCurve::P256, 256, 72),
+        (EllipticCurve::P384, 384, 104),
+        (EllipticCurve::P521, 521, 139),
+    ];
+    for (curve, bits, expected) in cases {
+        let (integer, longest) = longest_value(bits);
+        assert_eq!(longest, expected, "{curve:?}");
+        let (key, _) = ecdsa_key(curve, false);
+        // At the bound: two INTEGERs of the longest form, which are in the
+        // fewest octets and do not verify.
+        let mut longest_integer = vec![0x00, 0x80];
+        longest_integer.resize(integer, 0x01);
+        if bits % 8 != 0 {
+            // The order of P-521 is below 2^521: its longest integer has no
+            // sign octet, and starts with 0x01.
+            longest_integer = vec![0x01; integer];
+        }
+        let at_bound = ecdsa_value(&longest_integer, &longest_integer);
+        assert_eq!(at_bound.len(), longest, "{curve:?}");
+        assert_eq!(
+            verify(S::Ecdsa(D::Sha256), &key, b"data", &at_bound),
+            Some(ErrorKind::SignatureMismatch),
+            "{curve:?}"
+        );
+        // One octet over: r one octet longer, still in the fewest octets.
+        let mut longer = vec![0x01];
+        longer.extend(&longest_integer[1..]);
+        longer.insert(0, 0x01);
+        let over = ecdsa_value(&longer, &longest_integer);
+        assert_eq!(over.len(), longest + 1, "{curve:?}");
+        assert_eq!(
+            verify(S::Ecdsa(D::Sha256), &key, b"data", &over),
+            Some(ErrorKind::Malformed),
+            "{curve:?}"
+        );
+    }
+    // A large, shallow SEQUENCE is refused by its length alone.
+    let (key, _) = ecdsa_key(EllipticCurve::P256, false);
+    let large = tlv(0x30, &vec![0x05; 60_000]);
+    assert_eq!(
+        verify(S::Ecdsa(D::Sha256), &key, b"data", &large),
+        Some(ErrorKind::Malformed)
+    );
+    Ok(())
+}
+
 #[test]
 fn ecdsa_values_that_are_not_der_are_malformed() -> TestResult {
     let (key, sign) = ecdsa_key(EllipticCurve::P256, false);
@@ -513,6 +660,38 @@ fn ecdsa_values_that_are_not_der_are_malformed() -> TestResult {
     // An empty INTEGER.
     assert_eq!(
         verify(S::Ecdsa(D::Sha256), &key, data, &ecdsa_value(&[], &s)),
+        Some(ErrorKind::Malformed)
+    );
+    Ok(())
+}
+
+#[test]
+fn the_ecdsa_value_is_walked_at_the_der_depth_of_the_limits() -> TestResult {
+    let (key, sign) = ecdsa_key(EllipticCurve::P256, false);
+    let data = b"data";
+    let good = sign(&D::Sha256.digest(data)?);
+    // The key needs two levels, the value one.
+    let limits = Limits::new().with_depth(crate::EncodingKind::Der, 2)?;
+    assert_eq!(
+        kind(S::Ecdsa(D::Sha256).verify(&key, data, &good, &limits)),
+        None
+    );
+    // Three levels: too deep for the limits of the caller, and malformed
+    // with the default limits.
+    let deep = tlv(0x30, &tlv(0x30, &tlv(0x30, &[])));
+    assert_eq!(
+        kind(S::Ecdsa(D::Sha256).verify(&key, data, &deep, &limits)),
+        Some(ErrorKind::LimitExceeded)
+    );
+    assert_eq!(
+        verify(S::Ecdsa(D::Sha256), &key, data, &deep),
+        Some(ErrorKind::Malformed)
+    );
+    // An object identifier that the walk does not support, with an arc of
+    // 2^28, makes the value malformed, not unsupported.
+    let with_oid = tlv(0x30, &tlv(0x06, &[0x2a, 0x81, 0x80, 0x80, 0x80, 0x00]));
+    assert_eq!(
+        verify(S::Ecdsa(D::Sha256), &key, data, &with_oid),
         Some(ErrorKind::Malformed)
     );
     Ok(())
@@ -748,6 +927,40 @@ fn rsa_keys_in_other_forms_are_malformed() {
             Some(ErrorKind::Malformed)
         );
     }
+}
+
+/// RSASSA-PSS with a modulus of 8n + 1 bits: emLen is one octet shorter
+/// than k (RFC 8017, section 8.1.2, step 2c), and the `rsa` crate does not
+/// check that the extra octet is zero, so such keys are not supported for
+/// RSASSA-PSS. PKCS#1 v1.5 compares the whole encoded message of k octets.
+#[test]
+fn rsa_pss_keys_of_8n_plus_1_bits_are_not_supported() -> TestResult {
+    for bits in [2049, 3073, 4097] {
+        let key = rsa_spki(&modulus(bits), &[0x01, 0x00, 0x01]);
+        let len = bits.div_ceil(8);
+        // A value below n: the top octet of n is 0x01, followed by 0xc5.
+        let value = vec![0x01; len];
+        assert_eq!(
+            verify(S::RsaPss(D::Sha256), &key, b"data", &value),
+            Some(ErrorKind::NotSupported),
+            "{bits}"
+        );
+        assert_eq!(
+            verify(S::RsaPkcs1v15(D::Sha256), &key, b"data", &value),
+            Some(ErrorKind::SignatureMismatch),
+            "{bits}"
+        );
+    }
+    for bits in [2048, 2050, 2056, 3072] {
+        let key = rsa_spki(&modulus(bits), &[0x01, 0x00, 0x01]);
+        let value = vec![0x00; bits.div_ceil(8)];
+        assert_eq!(
+            verify(S::RsaPss(D::Sha256), &key, b"data", &value),
+            Some(ErrorKind::SignatureMismatch),
+            "{bits}"
+        );
+    }
+    Ok(())
 }
 
 #[test]

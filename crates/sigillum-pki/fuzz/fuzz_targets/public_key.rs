@@ -30,6 +30,15 @@ const DIGESTS: [DigestAlgorithm; 7] = [
     DigestAlgorithm::Sha1,
 ];
 
+/// The public key of TEST 1 of RFC 8032, section 7.1, as a
+/// `SubjectPublicKeyInfo` (RFC 8410, section 4): an ordinary key, never
+/// refused as not supported.
+const RFC_8032_KEY: [u8; 44] = [
+    0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00, 0xd7, 0x5a, 0x98, 0x01,
+    0x82, 0xb1, 0x0a, 0xb7, 0xd5, 0x4b, 0xfe, 0xd3, 0xc9, 0x64, 0x07, 0x3a, 0x0e, 0xe1, 0x72, 0xf3,
+    0xda, 0xa6, 0x23, 0x25, 0xaf, 0x02, 0x1a, 0x68, 0xf7, 0x07, 0x51, 0x1a,
+];
+
 fn algorithm(selector: u8) -> SignatureAlgorithm {
     let digest = DIGESTS[usize::from(selector >> 2) % DIGESTS.len()];
     match selector & 3 {
@@ -123,14 +132,26 @@ fuzz_target!(|input: &[u8]| {
                 assert_eq!(kind, Some(ErrorKind::NotSupported));
                 return;
             }
+            // RSASSA-PSS with a modulus of 8n + 1 bits is not supported.
+            let pss_8n_plus_1 = matches!(algorithm, SignatureAlgorithm::RsaPss(_))
+                && matches!(key_type, PublicKeyType::Rsa { modulus_bits } if modulus_bits % 8 == 1);
+            if pss_8n_plus_1 {
+                assert_eq!(kind, Some(ErrorKind::NotSupported));
+                return;
+            }
             // Ed25519 keys of small order are not supported; any other
-            // result is a verification or a mismatch, or a malformed ECDSA
-            // value.
+            // result is a verification or a mismatch, or for ECDSA a value
+            // that is malformed or too deep.
             let allowed = match algorithm {
                 SignatureAlgorithm::Ecdsa(_) => {
+                    // The value is walked at the depth of the limits.
                     matches!(
                         kind,
-                        None | Some(ErrorKind::SignatureMismatch | ErrorKind::Malformed)
+                        None | Some(
+                            ErrorKind::SignatureMismatch
+                                | ErrorKind::Malformed
+                                | ErrorKind::LimitExceeded
+                        )
                     )
                 }
                 SignatureAlgorithm::Ed25519 => matches!(
@@ -140,6 +161,11 @@ fuzz_target!(|input: &[u8]| {
                 _ => matches!(kind, None | Some(ErrorKind::SignatureMismatch)),
             };
             assert!(allowed, "{kind:?}");
+            // An ordinary Ed25519 key is never refused as not supported.
+            if key == RFC_8032_KEY {
+                assert_eq!(key_type, PublicKeyType::Ed25519);
+                assert_ne!(kind, Some(ErrorKind::NotSupported));
+            }
         }
     }
 });

@@ -249,6 +249,16 @@ fn rsa_verify(
     if signature.len() != key.size() {
         return Ok(false);
     }
+    // RFC 8017, sections 8.1.2 and 8.2.2, step 2b: RSAVP1 refuses a
+    // signature representative of n or more (section 5.2.2, step 1).
+    // `rsa` 0.10.0-rc.19 reduces it modulo n for RSASSA-PSS instead, so
+    // the check is made here for both schemes. Both are k octets, big-
+    // endian, so comparing the octets compares the integers.
+    let modulus = key.n().to_be_bytes();
+    let modulus = &modulus[modulus.len().saturating_sub(signature.len())..];
+    if signature >= modulus {
+        return Ok(false);
+    }
     let hashed = digest.digest(data)?;
     let result = match (scheme, digest) {
         (Rsa::Pkcs1v15, DigestAlgorithm::Sha256) => {
