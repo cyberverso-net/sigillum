@@ -245,6 +245,7 @@ fn build_library_errors() -> Vec<Error> {
         InputKind::TimestampToken,
         InputKind::JoseHeader,
         InputKind::State,
+        InputKind::AlgorithmIdentifier,
     ];
     let limits = Limits::default();
     let mut errors = vec![
@@ -268,7 +269,7 @@ fn build_library_errors() -> Vec<Error> {
 
 #[test]
 fn every_refusal_of_the_library_is_collected() {
-    assert_eq!(library_errors().len(), 7 + 2 * 7);
+    assert_eq!(library_errors().len(), 7 + 2 * 8);
 }
 
 /// Checks that no formatted form of `error` reproduces more than four

@@ -2,7 +2,7 @@
 //!
 //! This crate will provide, in phase 1 of the roadmap:
 //!
-//! - algorithm identifiers and policies for digests and signatures;
+//! - the cryptographic policy for digests and signatures;
 //! - X.509 certificate parsing and path building to a caller-supplied trust anchor
 //!   (RFC 5280);
 //! - OCSP (RFC 6960) and CRL (RFC 5280) processing for embedding revocation data;
@@ -38,16 +38,35 @@
 //!   `const-oid` of DER only, and the round trip. It is kept as its
 //!   contents octets, at most 39 of them held inline, and compared by
 //!   them. Known identifiers are constants checked at compile time.
+//!
+//! It provides the closed lists of algorithms that every format crate
+//! names and checks the same way (ADR-0026, decision 5), and the digests
+//! of the internal cryptographic provider (ADR-0010):
+//!
+//! - [`DigestAlgorithm`] and [`SignatureAlgorithm`], each mapped to and
+//!   from its DER `AlgorithmIdentifier`, decoded through [`der_walk`] and
+//!   [`ObjectIdentifier`], and a signature algorithm to its JOSE `alg`
+//!   name, with [`EllipticCurve`] for ECDSA. A recognised but excluded
+//!   algorithm, [`ExcludedDigest`] or [`ExcludedSignature`], decodes to
+//!   a value that every operation refuses as not supported;
+//! - digests in one call, or incrementally with a [`Hasher`]. SHA-1 is
+//!   computed only for lookup identifiers, by
+//!   [`DigestAlgorithm::lookup_digest`].
 
 #![forbid(unsafe_code)]
 
+mod algorithm;
 mod context;
 pub mod der_walk;
 mod error;
 mod limits;
 mod oid;
+mod provider;
 mod time;
 
+pub use algorithm::{
+    DigestAlgorithm, EllipticCurve, ExcludedDigest, ExcludedSignature, Hasher, SignatureAlgorithm,
+};
 pub use context::Context;
 pub use error::{Error, ErrorKind, JsonPointer, JsonPointerToken, Location};
 pub use limits::{EncodingKind, InputKind, Limits};

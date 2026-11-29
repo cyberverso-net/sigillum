@@ -5,7 +5,7 @@ use sigillum_pki::{EncodingKind, Error, ErrorKind, InputKind, Limits};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-const KINDS: [InputKind; 7] = [
+const KINDS: [InputKind; 8] = [
     InputKind::Document,
     InputKind::Certificate,
     InputKind::Crl,
@@ -13,6 +13,7 @@ const KINDS: [InputKind; 7] = [
     InputKind::TimestampToken,
     InputKind::JoseHeader,
     InputKind::State,
+    InputKind::AlgorithmIdentifier,
 ];
 
 const ENCODINGS: [EncodingKind; 2] = [EncodingKind::Der, EncodingKind::Json];
@@ -70,6 +71,7 @@ fn documented_values_are_fixed() {
         (InputKind::TimestampToken, 64 * KIB, MIB),
         (InputKind::JoseHeader, 64 * KIB, MIB),
         (InputKind::State, 32 * MIB, GIB),
+        (InputKind::AlgorithmIdentifier, 4 * KIB, 64 * KIB),
     ];
     for (kind, default, maximum) in sizes {
         assert_eq!(kind.default_size(), default, "{kind:?}");

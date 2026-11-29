@@ -10,6 +10,12 @@ disallowed-types = [
     { path = "rsa::pss::BlindedSigningKey", reason = "RSA private-key operations are not constant time (ADR-0010)" },
     { path = "rsa::pkcs1v15::DecryptingKey", reason = "RSA private-key operations are not constant time (ADR-0010)" },
     { path = "rsa::oaep::DecryptingKey", reason = "RSA private-key operations are not constant time (ADR-0010)" },
+    # docs/project/scope.md: SHA-1 is computed for lookup identifiers only.
+    # In sigillum-pki, only the provider's function for lookup identifiers
+    # allows these types. Test code and sigillum-testpki may allow them
+    # locally.
+    { path = "sha1::Sha1", reason = "SHA-1 is computed for lookup identifiers only, in the provider of sigillum-pki (scope.md)" },
+    { path = "sha1::block_api::Sha1Core", reason = "SHA-1 is computed for lookup identifiers only, in the provider of sigillum-pki (scope.md)", allow-invalid = true },
 ]
 # The `rsa::hazmat` module exists only with the crate's `hazmat` feature,
 # which no crate enables; `allow-invalid` keeps the entries in force for
@@ -17,4 +23,5 @@ disallowed-types = [
 disallowed-methods = [
     { path = "rsa::hazmat::rsa_decrypt", reason = "RSA private-key operations are not constant time (ADR-0010)", allow-invalid = true },
     { path = "rsa::hazmat::rsa_decrypt_and_check", reason = "RSA private-key operations are not constant time (ADR-0010)", allow-invalid = true },
+    { path = "sha1::block_api::compress", reason = "SHA-1 is computed for lookup identifiers only, in the provider of sigillum-pki (scope.md)", allow-invalid = true },
 ]
