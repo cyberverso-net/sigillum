@@ -1,0 +1,13 @@
+# Headers of Ecdsa-Sig-Value.
+sequence_short="\x30\x44"
+sequence_long="\x30\x81\x87"
+integer_32="\x02\x20"
+integer_33="\x02\x21\x00"
+integer_48="\x02\x30"
+integer_49="\x02\x31\x00"
+integer_66="\x02\x42"
+integer_67="\x02\x43\x00"
+integer_long_length="\x02\x81\x01"
+leading_zero="\x02\x02\x00\x01"
+negative="\x02\x01\x80"
+empty_integer="\x02\x00"

@@ -58,10 +58,10 @@ pub enum InputKind {
     /// decision 6, point 7). Default 32 MiB, maximum 1 GiB. An assembly
     /// state keeps the evidence of earlier rounds, which can include CRLs,
     /// so a state with a few large CRLs can need more than the default.
-    /// The state encoder (#131) must therefore refuse to write a state above
-    /// this limit, so that `resume` never meets one. A caller
-    /// who raises the [`Crl`](Self::Crl) limit should raise this limit
-    /// too.
+    /// The state encoder, [`StateLayout::encode`](crate::StateLayout::encode),
+    /// therefore refuses to write a state above this limit, so that
+    /// `resume` never meets one. A caller who raises the
+    /// [`Crl`](Self::Crl) limit should raise this limit too.
     State,
     /// One `AlgorithmIdentifier` in DER (RFC 5280, section 4.1.1.2), given
     /// to [`DigestAlgorithm::from_der`](crate::DigestAlgorithm::from_der)
@@ -72,6 +72,13 @@ pub enum InputKind {
     /// octets, and an excluded algorithm is decoded so that a result can
     /// name it.
     AlgorithmIdentifier,
+    /// One signature value returned by the key holder, given to the
+    /// methods of [`SignatureValue`](crate::SignatureValue) that check or
+    /// convert it. Default 4 KiB, maximum 64 KiB. An RSA value is as long
+    /// as the modulus, 2 KiB for a key of 16384 bits (RFC 8017,
+    /// section 8.1.1), an ECDSA value in DER takes at most 141 octets on
+    /// P-521, and an Ed25519 value 64 octets (RFC 8032, section 5.1.6).
+    SignatureValue,
 }
 
 impl InputKind {
@@ -85,7 +92,7 @@ impl InputKind {
             }
             Self::Crl => 16 * MIB,
             Self::State => 32 * MIB,
-            Self::AlgorithmIdentifier => 4 * KIB,
+            Self::AlgorithmIdentifier | Self::SignatureValue => 4 * KIB,
         }
     }
 
@@ -97,7 +104,7 @@ impl InputKind {
             Self::Document | Self::State => GIB,
             Self::Certificate | Self::OcspResponse | Self::TimestampToken | Self::JoseHeader => MIB,
             Self::Crl => 256 * MIB,
-            Self::AlgorithmIdentifier => 64 * KIB,
+            Self::AlgorithmIdentifier | Self::SignatureValue => 64 * KIB,
         }
     }
 }
@@ -175,6 +182,7 @@ pub struct Limits {
     jose_header: u64,
     state: u64,
     algorithm_identifier: u64,
+    signature_value: u64,
 }
 
 impl Limits {
@@ -217,6 +225,7 @@ impl Limits {
             jose_header: InputKind::JoseHeader.default_size(),
             state: InputKind::State.default_size(),
             algorithm_identifier: InputKind::AlgorithmIdentifier.default_size(),
+            signature_value: InputKind::SignatureValue.default_size(),
         }
     }
 
@@ -334,6 +343,7 @@ impl Limits {
             InputKind::JoseHeader => self.jose_header,
             InputKind::State => self.state,
             InputKind::AlgorithmIdentifier => self.algorithm_identifier,
+            InputKind::SignatureValue => self.signature_value,
         }
     }
 
@@ -357,6 +367,7 @@ impl Limits {
             InputKind::JoseHeader => &mut self.jose_header,
             InputKind::State => &mut self.state,
             InputKind::AlgorithmIdentifier => &mut self.algorithm_identifier,
+            InputKind::SignatureValue => &mut self.signature_value,
         };
         *field = bytes;
         Ok(self)

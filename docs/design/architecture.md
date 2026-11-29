@@ -6,7 +6,7 @@ This document gives an overview of the workspace, its dependencies and its main 
 
 | Component | Role | Published |
 | --- | --- | --- |
-| `sigillum-pki` | Cryptographic provider interface, algorithm identifiers and digests, certificates, path building and validation, OCSP, CRL, RFC 3161 timestamps, sigillum's own OCSP and timestamp structures, the types shared by the format crates (context, limits, errors, evidence requests and responses), signer and fetcher interfaces | Yes |
+| `sigillum-pki` | Cryptographic provider interface, algorithm identifiers and digests, certificates, path building and validation, OCSP, CRL, RFC 3161 timestamps, sigillum's own OCSP and timestamp structures, the types shared by the format crates (context, limits, errors, signature values, the encoding of the prepared and assembly states, evidence requests and responses), signer and fetcher interfaces | Yes |
 | `sigillum-cms` | CMS SignedData, EnvelopedData and AuthEnvelopedData construction and parsing, CAdES signed and unsigned attributes | Yes |
 | `sigillum-pdf` | Minimal PDF reader, append-only incremental-update writer, revision analysis (planned, [ADR-0015](adr/0015-pdf-reader-and-incremental-writer.md)) | Yes |
 | `sigillum-cades` | CAdES profiles: BES, baseline B-B, B-T, B-LT | Yes |
