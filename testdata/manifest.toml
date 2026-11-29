@@ -529,6 +529,26 @@ expected-openssl = "parsed"
 expected-dss = "not-applicable"
 
 [[artefact]]
+id = "pki/signer-large-policy-arc"
+path = "pki/signer-large-policy-arc.pem"
+sha256 = "bf72880f94b3fb502b3f217e9aadfa6d35a6ad69247104923b798a22ba24ab9e"
+kind = "certificate"
+purpose = "End-entity signing certificate with a policy identifier whose last arc is 2^28."
+expected-openssl = "verified"
+expected-dss = { indication = "PASSED" }
+links = { issuer = "pki/ca-ecdsa", chain = ["pki/ca-ecdsa", "pki/root-ca"], revocation = ["crl/ca-ecdsa", "ocsp/signer-large-policy-arc"] }
+notes = 'Its non-critical certificatePolicies extension holds one policy, 1.3.6.1.4.1.32473.1.3.268435456, whose last arc is 2^28, a subidentifier of five octets (ITU-T X.690 (02/2021), clause 8.19). The certificate is otherwise valid, so DSS 6.5.1 is predicted to accept the identifier and give PASSED, which the fixture verification with DSS is to confirm. sigillum does not support an object identifier with an arc of 2^28 or more and reports INDETERMINATE with "not supported" (ADR-0024, rule 4), a class 3 divergence recorded as DIV-2 in docs/design/divergences.md.'
+
+[[artefact]]
+id = "pki/keys/signer-large-policy-arc"
+path = "pki/keys/signer-large-policy-arc.test-key.pem"
+sha256 = "0a50ba8099e9123cba051aa349488b17544fca0c78fae4ee9cb63814f569b5b4"
+kind = "private-key"
+purpose = "PKCS#8 private key of pki/signer-large-policy-arc, a test key with no value."
+expected-openssl = "parsed"
+expected-dss = "not-applicable"
+
+[[artefact]]
 id = "pki/signer-rsa-revoked"
 path = "pki/signer-rsa-revoked.pem"
 sha256 = "897a33135cbb75f44bdf12fd7232cdd37218b487884bef73f745dfe5375d3039"
@@ -1007,6 +1027,17 @@ expected-openssl = "verified"
 expected-dss = { indication = "INDETERMINATE", sub-indication = "CERTIFICATE_CHAIN_GENERAL_FAILURE" }
 links = { issuer = "pki/ocsp-responder", chain = ["pki/ocsp-responder", "pki/ca-ecdsa", "pki/root-ca"] }
 notes = "Covered certificate: pki/signer-unknown-critical-extension. openssl ocsp compares thisUpdate and nextUpdate with the current time only, so the expected OpenSSL result covers the parsing of the response, its signature and the path of its signer at the validation time, and not its freshness."
+
+[[artefact]]
+id = "ocsp/signer-large-policy-arc"
+path = "ocsp/signer-large-policy-arc.der"
+sha256 = "40b48e8f2b45a622c849c063b701ccf4e27d2e11fbaa9e24401e9bad5529877c"
+kind = "ocsp-response"
+purpose = "OCSP response of pki/ocsp-responder for pki/signer-large-policy-arc, whose status is good."
+expected-openssl = "verified"
+expected-dss = { indication = "PASSED" }
+links = { issuer = "pki/ocsp-responder", chain = ["pki/ocsp-responder", "pki/ca-ecdsa", "pki/root-ca"] }
+notes = 'Covered certificate: pki/signer-large-policy-arc. The response holds no large arc of its own. Its result is that of the certificate it covers, whose policy identifier 1.3.6.1.4.1.32473.1.3.268435456 has the arc 2^28: DSS 6.5.1 is predicted to give PASSED, which the fixture verification with DSS is to confirm, and sigillum reports INDETERMINATE with "not supported" (ADR-0024, rule 4), a class 3 divergence recorded as DIV-2 in docs/design/divergences.md. openssl ocsp compares thisUpdate and nextUpdate with the current time only, so the expected OpenSSL result covers the parsing of the response, its signature and the path of its signer at the validation time, and not its freshness.'
 
 [[artefact]]
 id = "ocsp/signer-rsa-revoked"

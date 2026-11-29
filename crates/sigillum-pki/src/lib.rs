@@ -32,9 +32,12 @@
 //!
 //! - [`der_walk`], the allocation-free length walk, with its checks of
 //!   object identifier contents;
-//! - [`ObjectIdentifier`], an object identifier kept as its checked
+//! - [`ObjectIdentifier`], an object identifier from DER contents octets
+//!   or dotted text, checked as ADR-0024, rule 4.1, requires: the
+//!   canonical syntax of dotted text, sigillum's own encoder, parsing by
+//!   `const-oid` of DER only, and the round trip. It is kept as its
 //!   contents octets, at most 39 of them held inline, and compared by
-//!   them.
+//!   them. Known identifiers are constants checked at compile time.
 
 #![forbid(unsafe_code)]
 

@@ -46,8 +46,10 @@ fuzz_target!(|data: &[u8]| {
         }
     }
 
-    // The type refuses more than 39 contents octets before any check, and
-    // otherwise agrees with the helper.
+    // The type refuses more than 39 contents octets before any check. It
+    // otherwise refuses what the helper refuses, with the same error, and
+    // may refuse what the helper accepts only as not supported, when
+    // const-oid does not parse it or the round trip fails.
     let helper = check_object_identifier(data);
     let made = ObjectIdentifier::from_contents(data);
     if data.len() > ObjectIdentifier::MAXIMUM_CONTENTS {
@@ -55,8 +57,10 @@ fuzz_target!(|data: &[u8]| {
             made.as_ref().err().map(Error::kind),
             Some(ErrorKind::NotSupported)
         );
-    } else {
-        assert_eq!(made.as_ref().err(), helper.as_ref().err());
+    } else if let Err(error) = &helper {
+        assert_eq!(made.as_ref().err(), Some(error));
+    } else if let Err(error) = &made {
+        assert_eq!(error.kind(), ErrorKind::NotSupported);
     }
     if let Ok(oid) = made {
         assert_eq!(oid.as_contents(), data);

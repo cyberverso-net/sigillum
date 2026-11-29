@@ -10,7 +10,7 @@ use der::asn1::{Any, BitString, Null, OctetString};
 use der::{Decode, Encode, Reader, SliceReader, Tag, TagNumber, Tagged};
 use proptest::prelude::*;
 use sigillum_pki::der_walk::{check, leading_value_len};
-use sigillum_pki::{EncodingKind, Limits};
+use sigillum_pki::{EncodingKind, ErrorKind, Limits, Location};
 use x509_cert::Certificate;
 use x509_cert::certificate::Rfc5280;
 use x509_cert::crl::CertificateList;
@@ -132,9 +132,17 @@ fn the_corpus_is_accepted_as_it_is_and_once_encoded_again() -> TestResult {
     Ok(())
 }
 
+/// The DIV-2 fixture of `docs/design/divergences.md`, whose
+/// certificatePolicies extension the walk refuses as not supported.
+const LARGE_POLICY_ARC: &str = "pki/signer-large-policy-arc.pem";
+
+/// id-ce-certificatePolicies (RFC 5280, section 4.2.1.4).
+const CERTIFICATE_POLICIES: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.32");
+
 #[test]
 fn certificates_and_crls_encoded_by_x509_cert_are_accepted() -> TestResult {
     let mut certificates = 0;
+    let mut large_arcs = 0;
     let mut crls = 0;
     for (path, bytes) in corpus()? {
         if let Ok(certificate) = Certificate::from_der(&bytes) {
@@ -156,7 +164,21 @@ fn certificates_and_crls_encoded_by_x509_cert_are_accepted() -> TestResult {
                 .unwrap_or_default()
             {
                 let value = extension.extn_value.as_bytes();
-                assert_eq!(check(value, &Limits::new()), Ok(()), "{}", path.display());
+                let result = check(value, &Limits::new());
+                if path.ends_with(LARGE_POLICY_ARC) && extension.extn_id == CERTIFICATE_POLICIES {
+                    // The DIV-2 fixture: its policy identifier, at offset 4
+                    // of the extnValue, has the arc 2^28, a subidentifier
+                    // of five octets (ADR-0024, rule 4.4).
+                    large_arcs += 1;
+                    assert_eq!(
+                        result.map_err(|e| (e.kind(), e.location().cloned())),
+                        Err((ErrorKind::NotSupported, Some(Location::Offset(4)))),
+                        "{}",
+                        path.display()
+                    );
+                } else {
+                    assert_eq!(result, Ok(()), "{}", path.display());
+                }
             }
         }
         if let Ok(crl) = CertificateList::<Rfc5280>::from_der(&bytes) {
@@ -172,6 +194,8 @@ fn certificates_and_crls_encoded_by_x509_cert_are_accepted() -> TestResult {
     }
     assert!(certificates >= 30, "only {certificates} certificates");
     assert!(crls >= 13, "only {crls} CRLs");
+    // The DIV-2 fixture is in the corpus, once.
+    assert_eq!(large_arcs, 1);
     Ok(())
 }
 

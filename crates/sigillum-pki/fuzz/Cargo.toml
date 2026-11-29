@@ -26,6 +26,20 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "oid_dotted"
+path = "fuzz_targets/oid_dotted.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "oid_contents"
+path = "fuzz_targets/oid_contents.rs"
+test = false
+doc = false
+bench = false
+
 # The fuzz targets form their own workspace, built with the nightly toolchain.
 [workspace]
 members = ["."]

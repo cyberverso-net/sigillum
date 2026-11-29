@@ -37,6 +37,10 @@ pub enum Role {
     /// An end-entity signing certificate with a critical extension that no
     /// implementation knows, [`super::issue::UNKNOWN_CRITICAL_EXTENSION`].
     SignerWithUnknownCriticalExtension,
+    /// An end-entity signing certificate with a policy identifier whose
+    /// last arc is 2^28, [`super::issue::LARGE_ARC_POLICIES`]: the DIV-2
+    /// fixture.
+    SignerWithLargePolicyArc,
     /// A timestamping authority.
     TimeStamping,
     /// A delegated OCSP responder.
@@ -290,7 +294,7 @@ pub(super) const fn ca(
 
 /// Every certificate of the test PKI, each issuer before the certificates
 /// it issues.
-pub const CERTIFICATES: [CertSpec; 32] = [
+pub const CERTIFICATES: [CertSpec; 33] = [
     CertSpec {
         issuer: None,
         role: Role::Root,
@@ -602,6 +606,21 @@ pub const CERTIFICATES: [CertSpec; 32] = [
             Sig::EcdsaSha384,
             0x1209,
             "End-entity signing certificate with a critical extension that no implementation recognises.",
+        )
+    },
+    CertSpec {
+        role: Role::SignerWithLargePolicyArc,
+        notes: Some(
+            "Its non-critical certificatePolicies extension holds one policy, 1.3.6.1.4.1.32473.1.3.268435456, whose last arc is 2^28, a subidentifier of five octets (ITU-T X.690 (02/2021), clause 8.19). The certificate is otherwise valid, so DSS 6.5.1 is predicted to accept the identifier and give PASSED, which the fixture verification with DSS is to confirm. sigillum does not support an object identifier with an arc of 2^28 or more and reports INDETERMINATE with \"not supported\" (ADR-0024, rule 4), a class 3 divergence recorded as DIV-2 in docs/design/divergences.md.",
+        ),
+        ..signer(
+            "signer-large-policy-arc",
+            "sigillum test signer with large policy arc",
+            P256,
+            "ca-ecdsa",
+            Sig::EcdsaSha384,
+            0x120C,
+            "End-entity signing certificate with a policy identifier whose last arc is 2^28.",
         )
     },
     revoked(
