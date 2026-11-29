@@ -3,7 +3,9 @@
 
 use proptest::prelude::*;
 
-use super::reader::{is_early_utc_time, named_bits, scan};
+use super::reader::{
+    classify, count, gaps, generalized_time, is_early_utc_time, named_bits, utc_time,
+};
 use super::*;
 use crate::{DigestAlgorithm, EncodingKind};
 
@@ -477,7 +479,7 @@ fn the_number_of_values_is_bounded() -> TestResult {
     // IDENTIFIER and the value. A value that is a SEQUENCE of NULLs adds
     // one value for each NULL.
     let base = Parts::v1();
-    let values = scan(&base.der(), false)?.values;
+    let values = count(&base.der())?;
     let room = Certificate::MAXIMUM_VALUES - values;
     let filled = |extra: usize| {
         let mut parts = Parts::v1();
@@ -491,10 +493,7 @@ fn the_number_of_values_is_bounded() -> TestResult {
         parts
     };
     let at_limit = filled(room - 4);
-    assert_eq!(
-        scan(&at_limit.der(), false)?.values,
-        Certificate::MAXIMUM_VALUES
-    );
+    assert_eq!(count(&at_limit.der())?, Certificate::MAXIMUM_VALUES);
     assert!(at_limit.decode().is_ok());
     assert_refused(&filled(room - 3), ErrorKind::NotSupported, TOO_MANY_VALUES);
     Ok(())
@@ -503,7 +502,7 @@ fn the_number_of_values_is_bounded() -> TestResult {
 #[test]
 fn the_values_of_decoded_extensions_count_and_others_do_not() -> TestResult {
     let base = Parts::valid();
-    let outer = scan(&base.der(), false)?.values;
+    let outer = count(&base.der())?;
     let mut extension_values = 0;
     for encoded in base.extensions.iter().flatten() {
         let mut reader = Values::new(encoded);
@@ -513,7 +512,7 @@ fn the_values_of_decoded_extensions_count_and_others_do_not() -> TestResult {
         while value.tag != 0x04 {
             value = fields.expect()?;
         }
-        extension_values += scan(value.contents, false)?.values;
+        extension_values += count(value.contents)?;
     }
     let room = Certificate::MAXIMUM_VALUES - outer - extension_values;
     // An extended key usage of n purposes holds 1 + n values in its
@@ -624,13 +623,30 @@ fn version_1_written_out_is_malformed() {
 }
 
 #[test]
-fn a_generalized_time_before_2050_is_malformed() {
-    // RFC 5280, section 4.1.2.5: dates through 2049 MUST be UTCTime.
+fn a_generalized_time_before_2050_is_not_supported() {
+    // RFC 5280, section 4.1.2.5: CAs encode dates through 2049 as UTCTime,
+    // and applications "MUST be able to process" both encodings.
+    // x509-cert encodes such a time again as a UTCTime, or refuses it
+    // before 1970 (DIV-14).
+    let message = "a GeneralizedTime of a validity before 2050 is not supported";
+    for time in [
+        "20290115100000Z",
+        "19600101000000Z",
+        "18000101000000Z",
+        "20491231235959Z",
+    ] {
+        let mut parts = Parts::valid();
+        parts.validity = seq(&[&generalized(time), &utc("320115100000Z")]);
+        assert_refused(&parts, ErrorKind::NotSupported, message);
+    }
     let mut parts = Parts::valid();
-    parts.validity = seq(&[&generalized("20290115100000Z"), &utc("320115100000Z")]);
-    assert_refused(&parts, ErrorKind::Malformed, ROUND_TRIP);
     parts.validity = seq(&[&utc("290115100000Z"), &generalized("20500101000000Z")]);
     assert!(parts.decode().is_ok());
+    // With anything else malformed, it is malformed.
+    let mut parts = Parts::valid();
+    parts.validity = seq(&[&generalized("20290115100000Z"), &utc("320115100000Z")]);
+    parts.serial = tlv(0x02, &[0x00, 0x12]);
+    assert_eq!(kind_of(parts.decode()), Some(ErrorKind::Malformed));
 }
 
 #[test]
@@ -705,8 +721,11 @@ fn what_the_walk_refuses_is_refused_first() {
 #[test]
 fn unused_bits_of_kept_bit_strings_must_be_zero() {
     let mut parts = Parts::valid();
+    // The signature and the subject public key are BIT STRINGs, checked
+    // with the contents of every value.
+    let padding = "an unused bit of a BIT STRING is not zero";
     parts.signature = tlv(0x03, &[0x01, 0x30, 0x01]);
-    assert_refused(&parts, ErrorKind::Malformed, BIT_PADDING);
+    assert_refused(&parts, ErrorKind::Malformed, padding);
     parts.signature = tlv(0x03, &[0x01, 0x30, 0x02]);
     assert_refused(&parts, ErrorKind::Malformed, SIGNATURE_BITS);
     let mut parts = Parts::valid();
@@ -719,7 +738,8 @@ fn unused_bits_of_kept_bit_strings_must_be_zero() {
         *unused = 0x01;
     }
     parts.spki = key;
-    assert_refused(&parts, ErrorKind::Malformed, BIT_PADDING);
+    assert_refused(&parts, ErrorKind::Malformed, padding);
+    // The unique identifiers are under implicit tags, checked on their own.
     let mut parts = Parts::valid();
     parts.unique_ids = tlv(0x81, &[0x01, 0x81]);
     assert_refused(&parts, ErrorKind::Malformed, BIT_PADDING);
@@ -809,12 +829,12 @@ fn the_serial_number_must_be_positive() -> TestResult {
     let mut parts = Parts::valid();
     for serial in [vec![0x00], vec![0xff], vec![0x80, 0x00]] {
         parts.serial = tlv(0x02, &serial);
-        assert_refused(&parts, ErrorKind::Malformed, SERIAL_NOT_POSITIVE);
+        assert_refused(&parts, ErrorKind::NotSupported, SERIAL_NOT_POSITIVE);
     }
     parts.serial = tlv(0x02, &[0x01]);
     assert_eq!(parts.decode()?.serial_number(), [0x01]);
     // Twenty octets, and twenty-one with the leading zero octet that
-    // x509-cert allows, decode; twenty-two do not.
+    // x509-cert allows, decode; twenty-two are not supported (DIV-15).
     let mut twenty = vec![0x7f];
     twenty.extend([0xff; 19]);
     parts.serial = tlv(0x02, &twenty);
@@ -826,7 +846,7 @@ fn the_serial_number_must_be_positive() -> TestResult {
     let mut twenty_two = vec![0x01];
     twenty_two.extend([0xff; 21]);
     parts.serial = tlv(0x02, &twenty_two);
-    assert_refused(&parts, ErrorKind::Malformed, NOT_DECODED);
+    assert_refused(&parts, ErrorKind::NotSupported, SERIAL_TOO_LONG);
     Ok(())
 }
 
@@ -886,7 +906,7 @@ fn attribute_types_go_through_object_identifier() -> TestResult {
     assert_eq!(error.kind(), ErrorKind::NotSupported);
     assert_eq!(
         error.message(),
-        "const-oid does not parse an object identifier"
+        "an object identifier that const-oid does not parse is not supported"
     );
     Ok(())
 }
@@ -1046,12 +1066,15 @@ fn basic_constraints_follow_rfc_5280() -> TestResult {
             .map(|c| (c.is_ca(), c.path_len_constraint())),
         Some((true, None))
     );
-    // pathLenConstraint without cA.
-    assert_refused(
-        &with(seq(&[&[0x02, 0x01, 0x00]])),
-        ErrorKind::Malformed,
-        "a pathLenConstraint is present without cA",
-    );
+    // pathLenConstraint without cA, a rule for CAs (DIV-16), also above
+    // 255, where the rule on cA applies first.
+    for len in [vec![0x00], vec![0x01, 0x00]] {
+        assert_refused(
+            &with(seq(&[&tlv(0x02, &len)])),
+            ErrorKind::NotSupported,
+            "a pathLenConstraint without cA is not supported",
+        );
+    }
     // Negative.
     assert_refused(
         &with(seq(&[&[0x01, 0x01, 0xff], &[0x02, 0x01, 0xff]])),
@@ -1261,7 +1284,17 @@ fn crl_distribution_points_follow_rfc_5280() -> TestResult {
     assert_refused(
         &with(&[seq(&[&tlv(0x81, &[0x06, 0x41]), &crl_issuer])]),
         ErrorKind::Malformed,
-        "an unused bit of a BIT STRING is not zero",
+        "a certificate extension does not encode again to the same octets",
+    );
+    // A reason that is not named, with something else malformed, is
+    // malformed.
+    assert_refused(
+        &with(&[seq(&[
+            &tlv(0x81, &[0x06, 0x00, 0x40]),
+            &tlv(0xa2, &[0x05, 0x00]),
+        ])]),
+        ErrorKind::Malformed,
+        "x509-cert does not decode a certificate extension",
     );
     Ok(())
 }
@@ -1516,26 +1549,121 @@ fn named_bits_follow_x690() -> TestResult {
 }
 
 #[test]
-fn the_scan_counts_every_value_once() -> TestResult {
+fn the_count_visits_every_value_once() -> TestResult {
     let value = seq(&[&seq(&[&[0x05, 0x00]]), &octets(&seq(&[&[0x05, 0x00]]))]);
     // SEQUENCE, SEQUENCE, NULL, OCTET STRING; not the contents of the
     // OCTET STRING.
-    let found = scan(&value, false)?;
-    assert_eq!(found.values, 4);
-    assert!(found.undecoded.is_none());
-    // The context-specific tag [3] is an x400Address only in general
-    // names.
-    let x400 = tlv(0xa3, &[]);
-    assert!(scan(&x400, false)?.undecoded.is_none());
-    assert_eq!(
-        scan(&x400, true)?.undecoded.map(|e| e.kind()),
-        Some(ErrorKind::NotSupported)
-    );
-    // The first undecoded value is reported, with its offset.
-    let two = seq(&[&[0x05, 0x00], &tlv(0x1c, &[]), &utc("600101000000Z")]);
-    let found = scan(&two, false)?;
-    assert_eq!(found.undecoded.as_ref().and_then(offset_of), Some(4));
+    assert_eq!(count(&value)?, 4);
+    assert_eq!(count(&[])?, 0);
     Ok(())
+}
+
+#[test]
+fn gaps_are_candidates_found_in_order() -> TestResult {
+    // The context-specific tag [3] is a candidate only in general names.
+    let x400 = tlv(0xa3, &[]);
+    assert!(gaps(&x400, false)?.is_empty());
+    assert_eq!(gaps(&x400, true)?.len(), 1);
+    // A gap is replaced whole, so a gap inside it is not listed.
+    let nested = tlv(0x28, &tlv(0x1c, &[]));
+    assert_eq!(gaps(&nested, false)?.len(), 1);
+    let two = seq(&[
+        &[0x05, 0x00],
+        &tlv(0x1c, &[]),
+        &tlv(0x06, &[0x88, 0x37, 0x03]),
+    ]);
+    let found = gaps(&two, false)?;
+    let starts: Vec<usize> = found.iter().map(|gap| gap.start).collect();
+    assert_eq!(starts, [4, 6]);
+    assert_eq!(
+        found.first().map(|gap| gap.stand_in.as_slice()),
+        Some([0x0c, 0x01, 0x61].as_slice())
+    );
+    assert_eq!(
+        gaps(&tlv(0x19, &[]), false)?
+            .first()
+            .map(|gap| gap.stand_in.clone()),
+        Some(vec![0x04, 0x00])
+    );
+    // Universal tags 31 to 36 in the fewest octets are candidates; a
+    // number below 31 in the high form, or one beyond 36, is not.
+    for (encoding, candidate) in [
+        (vec![0x1f, 0x1f, 0x00], true),
+        (vec![0x1f, 0x24, 0x00], true),
+        (vec![0x3f, 0x22, 0x00], true),
+        (vec![0x1f, 0x01, 0x00], false),
+        (vec![0x1f, 0x25, 0x00], false),
+    ] {
+        assert_eq!(
+            !gaps(&encoding, false)?.is_empty(),
+            candidate,
+            "{encoding:02x?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_substitution_writes_the_lengths_again() -> TestResult {
+    // A SEQUENCE in the long form of length, whose contents shrink to the
+    // short form once the gap of 200 octets is replaced.
+    let gap = tlv(0x1c, &[0x41; 196]);
+    let input = seq(&[&[0x05, 0x00], &gap]);
+    assert_eq!(input.get(..3), Some([0x30, 0x81, 0xc9].as_slice()));
+    let expected = seq(&[&[0x05, 0x00], &[0x0c, 0x01, 0x61]]);
+    let original = Error::new(ErrorKind::Malformed, "original");
+    let error = classify(
+        &input,
+        gaps(&input, false)?,
+        |bytes| bytes == expected,
+        original.clone(),
+    );
+    assert_eq!(error.kind(), ErrorKind::NotSupported);
+    assert_eq!(offset_of(&error), Some(5));
+    // When the substituted input does not decode, the refusal is the
+    // original one, as it is without any gap.
+    let error = classify(&input, gaps(&input, false)?, |_| false, original.clone());
+    assert_eq!(error, original);
+    assert_eq!(
+        classify(&expected, Vec::new(), |_| true, original.clone()),
+        original
+    );
+    // A stand-in longer than its gap.
+    let short = seq(&[&tlv(0x1c, &[])]);
+    let long_stand_in = seq(&[&[0x0c, 0x01, 0x61]]);
+    let error = classify(
+        &short,
+        gaps(&short, false)?,
+        |bytes| bytes == long_stand_in,
+        original,
+    );
+    assert_eq!(error.kind(), ErrorKind::NotSupported);
+    Ok(())
+}
+
+#[test]
+fn times_follow_their_der_forms() {
+    assert_eq!(utc_time(b"000229000000Z"), Some(2000));
+    assert_eq!(utc_time(b"491231235959Z"), Some(2049));
+    assert_eq!(utc_time(b"500101000000Z"), Some(1950));
+    assert_eq!(utc_time(b"010229000000Z"), None);
+    assert_eq!(generalized_time(b"20000229000000Z"), Some((2000, false)));
+    assert_eq!(generalized_time(b"19000229000000Z"), None);
+    assert_eq!(generalized_time(b"20500101000000.5Z"), Some((2050, true)));
+    assert_eq!(generalized_time(b"20500101000000.25Z"), Some((2050, true)));
+    for invalid in [
+        &b"20500101000000.50Z"[..],
+        b"20500101000000.Z",
+        b"20500101000000.aZ",
+        b"20500101000000",
+        b"205001010000Z",
+        b"20501301000000Z",
+        b"20500101240000Z",
+        b"20500101000060Z",
+        b"Z",
+    ] {
+        assert_eq!(generalized_time(invalid), None, "{invalid:?}");
+    }
 }
 
 #[test]
@@ -1630,23 +1758,53 @@ proptest! {
     }
 
     #[test]
-    fn any_change_of_one_octet_is_decoded_again_or_refused(index in 0usize..1024, octet in any::<u8>()) {
-        let mut der = Parts::valid().der();
+    fn changing_one_octet_never_panics_and_decodes_to_itself_or_is_refused(index in 0usize..1024, octet in any::<u8>()) {
+        let parts = Parts::valid();
+        let original = parts.der();
+        let mut der = original.clone();
         let len = der.len();
-        if let Some(slot) = der.get_mut(index % len) {
+        let index = index % len;
+        if let Some(slot) = der.get_mut(index) {
             *slot = octet;
         }
-        match Certificate::from_der(&der, &Limits::new()) {
+        let result = Certificate::from_der(&der, &Limits::new());
+        match &result {
             Ok(certificate) => {
                 prop_assert_eq!(certificate.as_der(), der.as_slice());
                 let again = Certificate::from_der(certificate.as_der(), &Limits::new())
                     .map_err(|e| TestCaseError::fail(e.to_string()))?;
-                prop_assert_eq!(again, certificate);
+                prop_assert_eq!(&again, certificate);
             }
             Err(error) => prop_assert!(matches!(
                 error.kind(),
                 ErrorKind::Malformed | ErrorKind::NotSupported | ErrorKind::LimitExceeded
             ), "{error}"),
+        }
+        let changed = der != original;
+        // The outer identifier and length octets, `30 82 LL LL`.
+        if changed && index < 4 {
+            prop_assert!(result.is_err());
+            if index > 0 {
+                prop_assert_eq!(result.as_ref().err().map(Error::kind), Some(ErrorKind::Malformed));
+            }
+        }
+        // The first octet of the serial number `12 01`: another positive
+        // value decodes, a negative one is not supported, and zero leaves
+        // it out of the fewest octets, so malformed.
+        let serial = find(&original, &[0x02, 0x02, 0x12, 0x01]).unwrap_or_default() + 2;
+        if index == serial && changed {
+            let expected = match octet {
+                0x00 => Some(ErrorKind::Malformed),
+                0x80..=0xff => Some(ErrorKind::NotSupported),
+                _ => None,
+            };
+            prop_assert_eq!(result.as_ref().err().map(Error::kind), expected);
+        }
+        // The signature value, whose octets decoding does not check: the
+        // last eight octets.
+        if index >= len - 8 {
+            let certificate = result.map_err(|e| TestCaseError::fail(e.to_string()))?;
+            prop_assert_eq!(certificate.signature_value(), der.get(len - 8..).unwrap_or_default());
         }
     }
 

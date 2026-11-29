@@ -108,5 +108,7 @@ jobs:
           else
             offline target/debug/sigillum-testpki verify --openssl --openssl-program "$OPENSSL"
             offline "$OPENSSL_TESTS"
-            offline "$CERTIFICATE_TESTS" the_fields_are_those_that_openssl_reads
+            # Exactly the one test, and it must run, not be filtered out.
+            offline "$CERTIFICATE_TESTS" --exact the_fields_are_those_that_openssl_reads | tee "$RUNNER_TEMP/certificate-tests.log"
+            grep -q " 1 passed" "$RUNNER_TEMP/certificate-tests.log"
           fi

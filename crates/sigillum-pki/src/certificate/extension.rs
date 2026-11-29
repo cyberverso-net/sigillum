@@ -14,7 +14,7 @@ use x509_cert::ext::pkix::{
 };
 
 use super::name::{self, GeneralName, RelativeDistinguishedName};
-use super::reader::{Values, named_bits, scan};
+use super::reader::{Gap, Value, Values, check_contents, classify, count, gaps, named_bits};
 use crate::der_walk;
 use crate::error::{Error, ErrorKind};
 use crate::limits::Limits;
@@ -25,7 +25,7 @@ const NOT_DECODED: &str = "x509-cert does not decode a certificate extension";
 const ROUND_TRIP: &str = "a certificate extension does not encode again to the same octets";
 const TOO_MANY_VALUES: &str = "the certificate holds more DER values than sigillum decodes";
 const PATH_LEN_TOO_LARGE: &str = "a pathLenConstraint above 255 is not supported";
-const PATH_LEN_WITHOUT_CA: &str = "a pathLenConstraint is present without cA";
+const PATH_LEN_WITHOUT_CA: &str = "a pathLenConstraint without cA is not supported";
 const NO_KEY_USAGE: &str = "a key usage extension sets no bit";
 const EMPTY_LIST: &str = "a certificate extension holds an empty SEQUENCE OF";
 const ISSUER_WITHOUT_SERIAL: &str =
@@ -33,6 +33,7 @@ const ISSUER_WITHOUT_SERIAL: &str =
 const EMPTY_DISTRIBUTION_POINT: &str =
     "a distribution point has neither distributionPoint nor cRLIssuer";
 const NO_CHECK_NOT_NULL: &str = "the value of id-pkix-ocsp-nocheck is not NULL";
+const UNNAMED_REASON: &str = "a BIT STRING of named bits sets a bit that is not named";
 
 /// The number of named bits of `KeyUsage`, `digitalSignature` (0) to
 /// `decipherOnly` (8) (RFC 5280, section 4.2.1.3).
@@ -356,12 +357,18 @@ pub(super) fn decode(
         let at_value = |error: Error| error.offset_by(location(extension.value_offset));
         der_walk::check(extension.value, limits).map_err(at_value)?;
         let Some(kind) = kind_of(&id) else {
+            // x509-cert keeps the value as octets, so its contents are
+            // checked here.
+            check_contents(extension.value).map_err(at_value)?;
             if extension.critical {
                 extensions.unrecognised_critical.push(id);
             }
             continue;
         };
         decode_one(kind, extension.value, budget, &mut extensions).map_err(at_value)?;
+        // The values that x509-cert keeps as they are, such as the value of
+        // an otherName, are checked once the extension has decoded.
+        check_contents(extension.value).map_err(at_value)?;
     }
     Ok(extensions)
 }
@@ -388,11 +395,13 @@ fn decode_one(
             | Kind::AuthorityInformationAccess
             | Kind::CrlDistributionPoints
     );
-    let found = scan(value, general_names)?;
     *budget = budget
-        .checked_sub(found.values)
+        .checked_sub(count(value)?)
         .ok_or_else(|| Error::new(ErrorKind::NotSupported, TOO_MANY_VALUES))?;
-    let undecoded = found.undecoded;
+    let undecoded = Decoding {
+        general_names,
+        extra: Vec::new(),
+    };
     match kind {
         Kind::BasicConstraints => {
             extensions.basic_constraints = Some(basic_constraints(value, undecoded)?);
@@ -445,18 +454,42 @@ fn decode_one(
     Ok(())
 }
 
+/// What [`round_trip`] looks for when `x509-cert` refuses a value.
+struct Decoding {
+    /// Whether the value holds general names, where `[3]` and `[8]` are
+    /// `x400Address` and `registeredID`.
+    general_names: bool,
+    /// The gaps that only the decoder of the extension can find.
+    extra: Vec<Gap>,
+}
+
 /// Decodes `value` with `x509-cert` and checks that it encodes again to
-/// the same octets. When `x509-cert` refuses it and `undecoded` holds a
-/// valid encoding that it is known to refuse, the refusal is that one.
-fn round_trip<T>(value: &[u8], undecoded: Option<Error>) -> Result<T, Error>
+/// the same octets.
+///
+/// When it does not, the refusal is not supported only if the valid
+/// encodings that `x509-cert` is known to refuse are the cause: the value
+/// with each of them replaced by a stand-in decodes and encodes again to
+/// the same octets (the note of 2026-11-29 in ADR-0011). Otherwise it is
+/// malformed.
+fn round_trip<T>(value: &[u8], decoding: Decoding) -> Result<T, Error>
 where
     T: for<'a> Decode<'a, Error = der::Error> + Encode,
 {
-    let decoded = T::from_der(value).map_err(|error| undecoded.unwrap_or_else(|| x509(&error)))?;
-    if decoded.to_der().ok().as_deref() != Some(value) {
-        return Err(Error::new(ErrorKind::Malformed, ROUND_TRIP));
-    }
-    Ok(decoded)
+    let original = match T::from_der(value) {
+        Ok(decoded) if decoded.to_der().ok().as_deref() == Some(value) => return Ok(decoded),
+        Ok(_) => Error::new(ErrorKind::Malformed, ROUND_TRIP),
+        Err(error) => x509(&error),
+    };
+    let mut found = gaps(value, decoding.general_names)?;
+    found.extend(decoding.extra);
+    let decodes = |bytes: &[u8]| {
+        T::from_der(bytes)
+            .ok()
+            .and_then(|decoded| decoded.to_der().ok())
+            .as_deref()
+            == Some(bytes)
+    };
+    Err(classify(value, found, decodes, original))
 }
 
 /// A refusal of `x509-cert`, located where `der` reports it.
@@ -490,7 +523,7 @@ struct WideBasicConstraints<'a> {
 }
 
 /// Decodes the basic constraints extension (RFC 5280, section 4.2.1.9).
-fn basic_constraints(value: &[u8], undecoded: Option<Error>) -> Result<BasicConstraints, Error> {
+fn basic_constraints(value: &[u8], undecoded: Decoding) -> Result<BasicConstraints, Error> {
     let decoded: X509BasicConstraints = match round_trip(value, undecoded) {
         Ok(decoded) => decoded,
         Err(error) => {
@@ -502,16 +535,19 @@ fn basic_constraints(value: &[u8], undecoded: Option<Error>) -> Result<BasicCons
                         .path_len_constraint
                         .is_some_and(|len| len.as_bytes().len() > 1)
             });
+            // The rule on cA applies first, as for a smaller value.
             return Err(match wide {
+                Some(wide) if !wide.ca => Error::new(ErrorKind::NotSupported, PATH_LEN_WITHOUT_CA),
                 Some(_) => Error::new(ErrorKind::NotSupported, PATH_LEN_TOO_LARGE),
                 None => error,
             });
         }
     };
     // "CAs MUST NOT include the pathLenConstraint field unless the cA
-    // boolean is asserted" (RFC 5280, section 4.2.1.9).
+    // boolean is asserted" (RFC 5280, section 4.2.1.9). The input is valid
+    // DER, so a rule for CAs gives not supported (DIV-16).
     if decoded.path_len_constraint.is_some() && !decoded.ca {
-        return Err(Error::new(ErrorKind::Malformed, PATH_LEN_WITHOUT_CA));
+        return Err(Error::new(ErrorKind::NotSupported, PATH_LEN_WITHOUT_CA));
     }
     Ok(BasicConstraints {
         ca: decoded.ca,
@@ -520,7 +556,7 @@ fn basic_constraints(value: &[u8], undecoded: Option<Error>) -> Result<BasicCons
 }
 
 /// Decodes the key usage extension (RFC 5280, section 4.2.1.3).
-fn key_usage(value: &[u8], undecoded: Option<Error>) -> Result<KeyUsage, Error> {
+fn key_usage(value: &[u8], undecoded: Decoding) -> Result<KeyUsage, Error> {
     // The bits are read first, so that a bit that is not named, which
     // x509-cert drops, is not supported rather than malformed.
     let mut values = Values::new(value);
@@ -543,11 +579,21 @@ fn key_usage(value: &[u8], undecoded: Option<Error>) -> Result<KeyUsage, Error> 
 /// section 4.2.1.1).
 fn authority_key_identifier(
     value: &[u8],
-    undecoded: Option<Error>,
+    undecoded: Decoding,
 ) -> Result<AuthorityKeyIdentifier, Error> {
+    let mut undecoded = undecoded;
+    undecoded.extra = match Values::new(value).next_value()? {
+        Some(sequence) => long_serials(&sequence, 0x82)?,
+        None => Vec::new(),
+    };
     let decoded: X509AuthorityKeyIdentifier = round_trip(value, undecoded)?;
     if decoded.authority_cert_issuer.is_some() != decoded.authority_cert_serial_number.is_some() {
         return Err(Error::new(ErrorKind::Malformed, ISSUER_WITHOUT_SERIAL));
+    }
+    // The serial number of the issuer's certificate follows the rule of
+    // the serial number of a certificate (RFC 5280, section 4.1.2.2; DIV-15).
+    if let Some(serial) = &decoded.authority_cert_serial_number {
+        super::check_serial(serial.as_bytes())?;
     }
     Ok(AuthorityKeyIdentifier {
         key_identifier: decoded
@@ -570,9 +616,10 @@ fn authority_key_identifier(
 /// section 4.2.1.13).
 fn crl_distribution_points(
     value: &[u8],
-    undecoded: Option<Error>,
+    undecoded: Decoding,
 ) -> Result<Vec<DistributionPoint>, Error> {
-    check_reasons(value)?;
+    let mut undecoded = undecoded;
+    undecoded.extra = reason_gaps(value)?;
     let decoded: CrlDistributionPoints = round_trip(value, undecoded)?;
     let points = decoded
         .0
@@ -609,14 +656,14 @@ fn crl_distribution_points(
     non_empty(points)
 }
 
-/// Reads the `reasons` of each distribution point, `[1]` under an implicit
-/// tag, as named bits, so that a bit that is not named, which `x509-cert`
-/// drops, is not supported rather than malformed. Values of another shape
-/// are left to `x509-cert`.
-fn check_reasons(value: &[u8]) -> Result<(), Error> {
+/// The `reasons` of the distribution points that set a bit that is not
+/// named, which `x509-cert` drops, as gaps with empty reasons as their
+/// stand-in. Values of another shape are left to `x509-cert`.
+fn reason_gaps(value: &[u8]) -> Result<Vec<Gap>, Error> {
+    let mut found = Vec::new();
     let mut top = Values::new(value);
     let Some(list) = top.next_value()?.filter(|list| list.constructed()) else {
-        return Ok(());
+        return Ok(found);
     };
     let mut points = top.within(&list);
     while let Some(point) = points.next_value()? {
@@ -625,12 +672,33 @@ fn check_reasons(value: &[u8]) -> Result<(), Error> {
         }
         let mut fields = points.within(&point);
         while let Some(field) = fields.next_value()? {
-            if field.tag == 0x81 {
-                named_bits(field.contents, REASON_BITS)?;
+            if field.tag == 0x81
+                && named_bits(field.contents, REASON_BITS)
+                    .is_err_and(|error| error.kind() == ErrorKind::NotSupported)
+            {
+                found.push(Gap::at(&field, &[0x81, 0x01, 0x00], UNNAMED_REASON));
             }
         }
     }
-    Ok(())
+    Ok(found)
+}
+
+/// The values with leading identifier octet `tag` at the top level of
+/// `sequence` that have more than 21 contents octets, which `x509-cert`
+/// refuses as serial numbers, as gaps with the serial number 1 as their
+/// stand-in. The gaps are located as `sequence` is.
+pub(super) fn long_serials(sequence: &Value<'_>, tag: u8) -> Result<Vec<Gap>, Error> {
+    let mut found = Vec::new();
+    if !sequence.constructed() {
+        return Ok(found);
+    }
+    let mut fields = Values::of(sequence);
+    while let Some(field) = fields.next_value()? {
+        if field.tag == tag && field.contents.len() > super::MAXIMUM_SERIAL_OCTETS {
+            found.push(Gap::at(&field, &[tag, 0x01, 0x01], super::SERIAL_TOO_LONG));
+        }
+    }
+    Ok(found)
 }
 
 /// The location of an offset.

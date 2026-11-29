@@ -607,7 +607,7 @@ fn corpus_der() -> Vec<Vec<u8>> {
 
 proptest! {
     #[test]
-    fn a_changed_corpus_certificate_decodes_to_itself_or_is_refused(
+    fn changing_one_octet_of_a_corpus_certificate_never_panics(
         which in 0usize..34,
         index in 0usize..2048,
         octet in any::<u8>(),
@@ -616,12 +616,16 @@ proptest! {
         let Some(original) = corpus.get(which % corpus.len().max(1)) else {
             return Err(TestCaseError::fail("no corpus"));
         };
+        let decoded = Certificate::from_der(original, &Limits::new()).ok();
         let mut der = original.clone();
         let len = der.len();
-        if let Some(slot) = der.get_mut(index % len) {
+        let index = index % len;
+        if let Some(slot) = der.get_mut(index) {
             *slot = octet;
         }
-        match Certificate::from_der(&der, &Limits::new()) {
+        let changed = der != *original;
+        let result = Certificate::from_der(&der, &Limits::new());
+        match &result {
             Ok(certificate) => prop_assert_eq!(certificate.as_der(), der.as_slice()),
             // The walk may refuse a changed tag number as not supported.
             Err(error) => prop_assert!(matches!(
@@ -629,15 +633,41 @@ proptest! {
                 ErrorKind::Malformed | ErrorKind::NotSupported | ErrorKind::LimitExceeded
             ), "{error}"),
         }
+        let Some(decoded) = decoded else {
+            return Ok(());
+        };
+        // The outer identifier and length octets: the input is not a
+        // certificate in DER any more.
+        let header = match original.get(1) {
+            Some(&initial) if initial >= 0x80 => 2 + usize::from(initial & 0x7f),
+            _ => 2,
+        };
+        if changed && index < header {
+            prop_assert!(result.is_err());
+            if index > 0 {
+                prop_assert_eq!(result.as_ref().err().map(|e| e.kind()), Some(ErrorKind::Malformed));
+            }
+        }
+        // The octets of the signature value, which decoding does not check.
+        let signature = decoded.signature_value().len();
+        if index >= len - signature {
+            let certificate = result.map_err(|e| TestCaseError::fail(e.to_string()))?;
+            prop_assert_eq!(certificate.signature_value(), der.get(len - signature..).unwrap_or_default());
+        }
     }
 
     #[test]
-    fn arbitrary_bytes_are_refused_with_three_kinds(bytes in proptest::collection::vec(any::<u8>(), 0..256)) {
-        if let Err(error) = Certificate::from_der(&bytes, &Limits::new()) {
+    fn arbitrary_bytes_never_panic_and_are_refused_with_three_kinds(bytes in proptest::collection::vec(any::<u8>(), 0..256)) {
+        let result = Certificate::from_der(&bytes, &Limits::new());
+        if let Err(error) = &result {
             prop_assert!(matches!(
                 error.kind(),
                 ErrorKind::Malformed | ErrorKind::NotSupported | ErrorKind::LimitExceeded
             ));
+        }
+        // A DER value that is not a SEQUENCE is not a certificate.
+        if bytes.first() != Some(&0x30) && sigillum_pki::der_walk::check(&bytes, &Limits::new()).is_ok() {
+            prop_assert_eq!(result.err().map(|e| e.kind()), Some(ErrorKind::Malformed));
         }
     }
 }

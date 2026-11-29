@@ -86,6 +86,14 @@ impl AttributeTypeAndValue {
 
     /// Returns the DER of the value, identifier and length octets
     /// included, such as a UTF8String or a PrintableString.
+    ///
+    /// `x509-cert` keeps the value as it is. Its contents have been checked
+    /// by the rules of DER for its universal type, at every level of
+    /// nesting, as the documentation of [`Certificate`](super::Certificate)
+    /// lists under "Contents": for example valid UTF-8 in a UTF8String and
+    /// the character set of a PrintableString. Its meaning for the
+    /// attribute type, such as the length bounds of a `DirectoryString`, is
+    /// not checked.
     #[must_use]
     pub fn value_der(&self) -> &[u8] {
         &self.value

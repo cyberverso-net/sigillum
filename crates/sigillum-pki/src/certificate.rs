@@ -21,7 +21,7 @@ pub use extension::{
 pub use name::{AttributeTypeAndValue, GeneralName, Name, RelativeDistinguishedName};
 
 use self::extension::{Encoded, Extensions};
-use self::reader::{Value, Values, scan};
+use self::reader::{Gap, Value, Values};
 use crate::algorithm::SignatureAlgorithm;
 use crate::der_walk;
 use crate::error::{Error, ErrorKind, Location};
@@ -36,7 +36,12 @@ const ALGORITHMS_DIFFER: &str =
     "the signature algorithm of tbsCertificate differs from signatureAlgorithm";
 const EXTENSIONS_NOT_V3: &str = "a certificate with extensions is not version 3";
 const UNIQUE_ID_V1: &str = "a certificate with a unique identifier is version 1";
-const SERIAL_NOT_POSITIVE: &str = "the serial number is not a positive integer";
+const SERIAL_NOT_POSITIVE: &str = "a serial number that is not positive is not supported";
+const SERIAL_TOO_LONG: &str = "a serial number of more than 21 octets is not supported";
+
+/// The most contents octets of a serial number that `x509-cert` 0.3.0
+/// decodes: 21, 20 octets with a leading zero octet.
+const MAXIMUM_SERIAL_OCTETS: usize = 21;
 const EMPTY_ISSUER: &str = "the issuer is an empty name";
 const NO_EXTENSION: &str = "the extensions of the certificate are an empty SEQUENCE";
 const BIT_PADDING: &str = "an unused bit of a BIT STRING of the certificate is not zero";
@@ -99,12 +104,12 @@ impl Validity {
 /// | 1 | The size limit of [`InputKind::Certificate`] (ADR-0024, rule 1) | [`LimitExceeded`](ErrorKind::LimitExceeded) |
 /// | 2 | The length walk of [`der_walk`], at the DER depth of the limits (ADR-0024, rule 2) | As the walk refuses |
 /// | 3 | At most [`MAXIMUM_VALUES`](Certificate::MAXIMUM_VALUES) DER values in the certificate and the values of the extensions it decodes | [`NotSupported`](ErrorKind::NotSupported) |
-/// | 4 | Decoding by `x509-cert` 0.3, which refuses some valid encodings, listed below | [`NotSupported`](ErrorKind::NotSupported) for those, [`Malformed`](ErrorKind::Malformed) otherwise |
-/// | 5 | The decoded certificate encodes again to the octets it was read from, which refuses what `x509-cert` accepts but DER forbids, such as a default value written out (ITU-T X.690 (02/2021), clause 11.5), a relative distinguished name out of order (clause 11.6), or a `GeneralizedTime` before 2050 (RFC 5280, section 4.1.2.5) | [`Malformed`](ErrorKind::Malformed) |
-/// | 6 | The structural rules of RFC 5280, section 4.1, listed below | [`Malformed`](ErrorKind::Malformed) |
+/// | 4 | Decoding by `x509-cert` 0.3, and encoding again to the octets read, which refuses what `x509-cert` accepts but DER forbids, such as a default value written out (ITU-T X.690 (02/2021), clause 11.5) or a relative distinguished name out of order (clause 11.6) | [`NotSupported`](ErrorKind::NotSupported) when a valid encoding listed below is the cause, [`Malformed`](ErrorKind::Malformed) otherwise |
+/// | 5 | The contents of every value that `x509-cert` keeps as it is, such as attribute values and the parameters of algorithms, by the rules of DER for its universal type, listed below | [`Malformed`](ErrorKind::Malformed), or [`NotSupported`](ErrorKind::NotSupported) for a type that sigillum does not check |
+/// | 6 | The structural rules of RFC 5280, section 4.1, listed below | [`Malformed`](ErrorKind::Malformed), or [`NotSupported`](ErrorKind::NotSupported) for a rule for CAs |
 /// | 7 | The signature algorithm, through [`SignatureAlgorithm::from_der`] | As it refuses |
 /// | 8 | The names, with every attribute type through [`ObjectIdentifier::from_contents`] | As it refuses, or [`Malformed`](ErrorKind::Malformed) |
-/// | 9 | Each extension, with each `extnValue` walked before it is decoded, as listed below | As listed |
+/// | 9 | Each extension, with each `extnValue` walked before it is decoded and its contents checked as in step 5, as listed below | As listed |
 ///
 /// # Structure
 ///
@@ -112,11 +117,29 @@ impl Validity {
 /// | --- | --- |
 /// | The `signature` of `tbsCertificate` is the outer `signatureAlgorithm`, octet for octet | RFC 5280, section 4.1.1.2 |
 /// | The version is v3 when extensions are present, and v2 or v3 when a unique identifier is | RFC 5280, sections 4.1.2.1, 4.1.2.8 and 4.1.2.9 |
-/// | The serial number is a positive integer of at most 20 octets, or 21 with a leading zero octet, as `x509-cert` allows | RFC 5280, section 4.1.2.2 |
+/// | The serial number is positive, and of at most 21 contents octets, as `x509-cert` decodes; otherwise not supported, a rule for CAs (DIV-15) | RFC 5280, section 4.1.2.2 |
 /// | The issuer is not empty | RFC 5280, section 4.1.2.4 |
 /// | Every relative distinguished name holds at least one attribute | RFC 5280, section 4.1.2.4 (`SET SIZE (1..MAX)`) |
-/// | Each BIT STRING that is kept, the signature, the subject public key and the unique identifiers, has its unused bits set to zero, and the signature has none | ITU-T X.690 (02/2021), clause 11.2.1 |
+/// | The unique identifiers, BIT STRINGs under implicit tags, have their unused bits set to zero | ITU-T X.690 (02/2021), clause 11.2.1 |
+/// | The signature value states no unused bit: every signature algorithm in scope gives an octet string, which fills the BIT STRING | RFC 3279, sections 2.2.1 and 2.2.3; RFC 4055, section 3.2; RFC 5480, Appendix A; RFC 8410, section 6 |
 /// | `extensions` holds at least one extension, and no extension appears twice | RFC 5280, sections 4.1 (`SIZE (1..MAX)`) and 4.2 |
+///
+/// # Contents
+///
+/// `x509-cert` keeps some values as they are: the attribute values of
+/// names, the parameters of algorithms, the values of `otherName`, and
+/// the values of the extensions it does not decode. Their contents, and
+/// those of every other value of the certificate and of each extension
+/// value, are checked by the rules of DER for their universal type: a
+/// BOOLEAN of `00` or `FF`, INTEGERs in the fewest octets, BIT STRINGs
+/// with their unused bits zero, empty NULLs, object identifiers through
+/// [`ObjectIdentifier::from_contents`], UTF-8, the character sets of
+/// NumericString, PrintableString, IA5String and VisibleString, BMPStrings
+/// of an even length, UTCTime and GeneralizedTime in their DER forms, and
+/// a SET whose elements all have the same tag in ascending order (ITU-T
+/// X.690 (02/2021), clauses 8 and 11; ITU-T X.680 (02/2021), clauses 41
+/// and 47). A universal type that sigillum does not check, such as REAL,
+/// is not supported.
 ///
 /// # Extensions
 ///
@@ -129,44 +152,63 @@ impl Validity {
 ///
 /// | Extension | Rules |
 /// | --- | --- |
-/// | Basic constraints (RFC 5280, section 4.2.1.9) | `pathLenConstraint` only with `cA`; a `pathLenConstraint` above 255 is not supported |
-/// | Key usage (section 4.2.1.3) | At least one bit; a bit that is not named is not supported |
+/// | Basic constraints (RFC 5280, section 4.2.1.9) | A `pathLenConstraint` without `cA` is not supported, a rule for CAs (DIV-16), checked first; a `pathLenConstraint` above 255 is not supported (DIV-12) |
+/// | Key usage (section 4.2.1.3) | At least one bit; a bit that is not named is not supported (DIV-13) |
 /// | Extended key usage (section 4.2.1.12) | At least one purpose |
-/// | Authority key identifier (section 4.2.1.1) | `authorityCertIssuer` and `authorityCertSerialNumber` both present or both absent (ITU-T X.509 (10/2019), clause 9.2.2.1) |
+/// | Authority key identifier (section 4.2.1.1) | `authorityCertIssuer` and `authorityCertSerialNumber` both present or both absent (ITU-T X.509 (10/2019), clause 9.2.2.1); the serial number as for the certificate (DIV-15) |
 /// | Subject key identifier (section 4.2.1.2) | An OCTET STRING |
 /// | Authority information access (section 4.2.2.1) | At least one access description |
-/// | CRL distribution points (section 4.2.1.13) | At least one distribution point, each with `distributionPoint` or `cRLIssuer`; a reason that is not named is not supported |
+/// | CRL distribution points (section 4.2.1.13) | At least one distribution point, each with `distributionPoint` or `cRLIssuer`; a reason that is not named is not supported (DIV-13) |
 /// | `id-pkix-ocsp-nocheck` (RFC 6960, section 4.2.2.2.1) | NULL |
 ///
 /// Each list of general names holds at least one (`GeneralNames ::=
 /// SEQUENCE SIZE (1..MAX) OF GeneralName`, RFC 5280, section 4.2.1.6).
 /// The value of each recognised extension encodes again to the octets it
-/// was read from. An extension that is not recognised is not decoded. When
-/// it is critical, its identifier is recorded in
+/// was read from. An extension that is not recognised is not decoded, but
+/// its contents are checked. When it is critical, its identifier is
+/// recorded in
 /// [`unrecognised_critical_extensions`](Certificate::unrecognised_critical_extensions),
 /// for path validation to refuse (RFC 5280, section 4.2; threat K8). The
 /// policy and name extensions and the subject alternative name are not yet
 /// recognised.
+///
+/// # Rules for CAs
+///
+/// Where the decoder checks a rule that RFC 5280 sets for CAs and the
+/// input is valid DER, the certificate is not supported rather than
+/// malformed, an intentional restriction under ADR-0019: a serial number
+/// that is not positive (DIV-15) and a `pathLenConstraint` without `cA`
+/// (DIV-16). The other rules for CAs, such as the criticality of each
+/// extension, are left to path validation.
 ///
 /// # Valid encodings that are not supported
 ///
 /// `x509-cert` 0.3.0 and `der` 0.8.3 refuse some valid encodings. A
 /// certificate that holds one is not supported, an intentional restriction
 /// under ADR-0019 recorded in `docs/design/divergences.md`, as the note of
-/// 2026-11-29 in ADR-0011 decides:
+/// 2026-11-29 in ADR-0011 decides. It is not supported only when such an
+/// encoding is the cause: the input, with each of them replaced by a
+/// stand-in that `x509-cert` decodes, must decode and encode again to the
+/// same octets; otherwise it is malformed. The encodings are:
 ///
-/// - a `UTCTime` of 1950 to 1969 (RFC 5280, section 4.1.2.5.1), which the
-///   date type of `der` cannot hold (DIV-9);
-/// - a value of a universal type that `der` does not decode, in a place
-///   that takes any type, such as an attribute value: ObjectDescriptor,
-///   EXTERNAL, EMBEDDED PDV, TIME, GraphicString, UniversalString, which is
-///   one of the choices of `DirectoryString` (RFC 5280, section 4.1.2.4),
-///   CHARACTER STRING, and the universal tags of 31 and above (DIV-10);
+/// - a validity `UTCTime` of 1950 to 1969 (RFC 5280, section 4.1.2.5.1),
+///   which the date type of `der` cannot hold (DIV-9);
+/// - a validity `GeneralizedTime` of a year before 2050, which RFC 5280,
+///   section 4.1.2.5, requires applications to process, and which
+///   `x509-cert` encodes again as a `UTCTime`, or refuses before 1970
+///   (DIV-14);
+/// - in a place that takes any type, such as an attribute value, a value
+///   of ObjectDescriptor, EXTERNAL, GraphicString or UniversalString, one
+///   of the choices of `DirectoryString` (RFC 5280, section 4.1.2.4)
+///   (DIV-10), or of EMBEDDED PDV, TIME, CHARACTER STRING or the universal
+///   tags 31 to 36, which `der` does not decode;
 /// - an `x400Address` general name (RFC 5280, section 4.2.1.6; DIV-11);
 /// - a `pathLenConstraint` above 255 (DIV-12);
 /// - a bit that is not named in a key usage or in the reasons of a
 ///   distribution point, which ITU-T X.680 (02/2021), clause 22.6,
 ///   permits (DIV-13);
+/// - a serial number of more than 21 contents octets, in the certificate
+///   or in the authority key identifier (DIV-15);
 /// - an object identifier that `const-oid` does not parse, as for any
 ///   untrusted object identifier (ADR-0024, rule 4.1; DIV-2).
 ///
@@ -205,6 +247,9 @@ impl Certificate {
     /// level of nesting, with those of the extension values that are
     /// decoded: 4096.
     ///
+    /// It is a fixed stopgap, not a limit of [`Limits`]: whether it should
+    /// become one, configurable within a documented maximum, is open.
+    ///
     /// `x509-cert` allocates for each value it decodes, so this bounds
     /// what decoding allocates, whatever the number of values an input
     /// declares, before anything is allocated for them (threat P2). The
@@ -235,15 +280,24 @@ impl Certificate {
     pub fn from_der(der: &[u8], limits: &Limits) -> Result<Self, Error> {
         limits.check_input_size(InputKind::Certificate, der.len())?;
         der_walk::check(der, limits)?;
-        let found = scan(der, false)?;
         let mut budget = Self::MAXIMUM_VALUES
-            .checked_sub(found.values)
+            .checked_sub(reader::count(der)?)
             .ok_or_else(|| Error::new(ErrorKind::NotSupported, TOO_MANY_VALUES))?;
-        let decoded = X509Certificate::from_der(der)
-            .map_err(|error| found.undecoded.unwrap_or_else(|| x509(&error)))?;
-        if decoded.to_der().ok().as_deref() != Some(der) {
-            return Err(Error::new(ErrorKind::Malformed, ROUND_TRIP));
-        }
+        let decoded = match X509Certificate::from_der(der) {
+            Ok(decoded) if decoded.to_der().ok().as_deref() == Some(der) => decoded,
+            other => {
+                let original = match other {
+                    Ok(_) => Error::new(ErrorKind::Malformed, ROUND_TRIP),
+                    Err(error) => x509(&error),
+                };
+                let mut found = reader::gaps(der, false)?;
+                found.extend(outer_gaps(der).unwrap_or_default());
+                return Err(reader::classify(der, found, round_trips, original));
+            }
+        };
+        // x509-cert keeps attribute values, the parameters of algorithms
+        // and other values as they are, so their contents are checked.
+        reader::check_contents(der)?;
         let parts = Parts::read(der)?;
         let tbs = decoded.tbs_certificate();
 
@@ -268,12 +322,8 @@ impl Certificate {
         if !parts.unique_ids.is_empty() && version == CertificateVersion::V1 {
             return Err(malformed_at(UNIQUE_ID_V1, &parts.tbs));
         }
-        // RFC 5280, section 4.1.2.2: "The serial number MUST be a positive
-        // integer". The INTEGER is in DER, so it is zero only as one zero
-        // octet, and negative only with bit 8 of its first octet set.
-        if matches!(parts.serial.contents, [0x00] | [0x80..=0xff, ..]) {
-            return Err(malformed_at(SERIAL_NOT_POSITIVE, &parts.serial));
-        }
+        check_serial(parts.serial.contents)
+            .map_err(|error| error.offset_by(reader::offset(&parts.serial)))?;
 
         let issuer = name::name(tbs.issuer(), parts.issuer.encoding.to_vec())
             .map_err(|error| error.offset_by(reader::offset(&parts.issuer)))?;
@@ -288,15 +338,10 @@ impl Certificate {
             not_after: time(&tbs.validity().not_after, &parts.validity)?,
         };
 
-        // ITU-T X.690 (02/2021), clause 11.2.1, for the BIT STRINGs that
-        // x509-cert keeps as they are.
-        let subject_public_key = Values::new(der)
-            .within(&parts.subject_public_key_info)
-            .nth_value(1)?;
-        for bits in [&parts.signature, &subject_public_key]
-            .into_iter()
-            .chain(&parts.unique_ids)
-        {
+        // ITU-T X.690 (02/2021), clause 11.2.1, for the unique identifiers,
+        // BIT STRINGs under implicit tags, which the check of contents
+        // does not recognise.
+        for bits in &parts.unique_ids {
             check_padding(bits)?;
         }
         if parts.signature.contents.first() != Some(&0) {
@@ -578,6 +623,62 @@ fn check_padding(bits: &Value<'_>) -> Result<(), Error> {
         return Err(malformed_at(BIT_PADDING, bits));
     }
     Ok(())
+}
+
+/// Checks that a serial number, the contents octets of an INTEGER in DER,
+/// is positive (RFC 5280, section 4.1.2.2: "The serial number MUST be a
+/// positive integer"). It is zero only as one zero octet, and negative only
+/// with bit 8 of its first octet set. The rule binds CAs, and certificate
+/// users "SHOULD be prepared to gracefully handle" such serial numbers, so
+/// they are not supported rather than malformed (DIV-15).
+fn check_serial(contents: &[u8]) -> Result<(), Error> {
+    if matches!(contents, [0x00] | [0x80..=0xff, ..]) {
+        return Err(Error::new(ErrorKind::NotSupported, SERIAL_NOT_POSITIVE));
+    }
+    Ok(())
+}
+
+/// Whether `bytes` decode with `x509-cert` and encode again to the same
+/// octets.
+fn round_trips(bytes: &[u8]) -> bool {
+    X509Certificate::from_der(bytes)
+        .ok()
+        .and_then(|decoded| decoded.to_der().ok())
+        .as_deref()
+        == Some(bytes)
+}
+
+/// The gaps that only the structure of a certificate shows: a serial
+/// number of more than 21 octets, which `x509-cert` refuses (DIV-15), and
+/// the validity times that `der` or `x509-cert` refuse (DIV-9 and
+/// DIV-14). The input may not have that structure; what does not fit is
+/// left to `x509-cert`.
+fn outer_gaps(der: &[u8]) -> Result<Vec<Gap>, Error> {
+    let mut top = Values::new(der);
+    let certificate = top.expect()?;
+    let mut outer = top.within(&certificate);
+    let tbs = outer.expect()?;
+    // The serial number is the only INTEGER at the top of tbsCertificate.
+    let mut found = extension::long_serials(&tbs, 0x02)?;
+    let mut fields = outer.within(&tbs);
+    let mut field = fields.expect()?;
+    if field.tag == 0xa0 {
+        field = fields.expect()?;
+    }
+    // The serial number, the signature algorithm and the issuer come
+    // before the validity.
+    let validity = if field.tag == 0x02 {
+        fields.nth_value(2)?
+    } else {
+        field
+    };
+    if validity.tag == 0x30 {
+        let mut times = fields.within(&validity);
+        while let Some(time) = times.next_value()? {
+            found.extend(reader::time_gap(&time));
+        }
+    }
+    Ok(found)
 }
 
 /// A refusal of `x509-cert`, located where `der` reports it.
