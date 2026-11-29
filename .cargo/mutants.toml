@@ -73,7 +73,7 @@ exclude_re = [
     # contents < 0x80 in longest_ecdsa_value: the SEQUENCE takes the
     # short form of the length below 128 contents octets (ITU-T X.690
     # (02/2021), clause 8.1.3.4), and no curve gives exactly 128 (70, 102
-    # and 136), so < and <= give the same value (issue #127).
+    # and 138), so < and <= give the same value (issue #127).
     '^crates/sigillum-pki/src/key\.rs:\d+:\d+: replace < with <= in longest_ecdsa_value$',
     # (length << 8) | octet: the low eight bits of length << 8 are zero
     # and octet is below 256, so | and ^ give the same value (issue #164).

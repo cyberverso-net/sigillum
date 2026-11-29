@@ -247,6 +247,7 @@ fn build_library_errors() -> Vec<Error> {
         InputKind::State,
         InputKind::AlgorithmIdentifier,
         InputKind::SubjectPublicKeyInfo,
+        InputKind::SignatureValue,
     ];
     let limits = Limits::default();
     let mut errors = vec![
@@ -270,7 +271,7 @@ fn build_library_errors() -> Vec<Error> {
 
 #[test]
 fn every_refusal_of_the_library_is_collected() {
-    assert_eq!(library_errors().len(), 7 + 2 * 9);
+    assert_eq!(library_errors().len(), 7 + 2 * 10);
 }
 
 /// Checks that no formatted form of `error` reproduces more than four

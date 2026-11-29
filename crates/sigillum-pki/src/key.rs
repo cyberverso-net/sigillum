@@ -58,7 +58,7 @@
 //! is not affected. Keys in use have a multiple of 8 bits.
 //!
 //! An ECDSA value longer than any `Ecdsa-Sig-Value` of its curve, 72, 104
-//! and 139 octets on P-256, P-384 and P-521, is [`ErrorKind::Malformed`]
+//! and 141 octets on P-256, P-384 and P-521, is [`ErrorKind::Malformed`]
 //! before it is read.
 //!
 //! An RSA key with a modulus of fewer than
@@ -311,19 +311,22 @@ pub(crate) fn verify(
 }
 
 /// The length of the longest `Ecdsa-Sig-Value` (RFC 3279, section 2.2.3)
-/// on `curve`: two INTEGERs of floor(b / 8) + 1 contents octets, b the
-/// bit length of the order, which is the most that a positive integer
-/// below the order takes with the sign of ITU-T X.690 (02/2021), clause
-/// 8.3, each with a header of two octets, in a SEQUENCE whose header has
-/// two octets, or three from 128 contents octets (clause 8.1.3): 72, 104
-/// and 139 octets on P-256, P-384 and P-521.
+/// on `curve` whose integers fit the raw form of the curve, 32, 48 or 66
+/// octets (RFC 7518, section 3.4): two INTEGERs of that many octets and a
+/// sign octet (ITU-T X.690 (02/2021), clause 8.3), each with a header of
+/// two octets, in a SEQUENCE whose header has two octets, or three from
+/// 128 contents octets (clause 8.1.3): 72, 104 and 141 octets on P-256,
+/// P-384 and P-521. It is the longest value that
+/// [`SignatureValue::to_ecdsa_der`](crate::SignatureValue::to_ecdsa_der)
+/// writes, so that a value it writes reaches the range check of the
+/// integers and is a mismatch, never malformed.
 const fn longest_ecdsa_value(curve: EllipticCurve) -> usize {
-    let order_bits = match curve {
-        EllipticCurve::P256 => 256,
-        EllipticCurve::P384 => 384,
-        EllipticCurve::P521 => 521,
+    let scalar = match curve {
+        EllipticCurve::P256 => 32,
+        EllipticCurve::P384 => 48,
+        EllipticCurve::P521 => 66,
     };
-    let contents = 2 * (2 + order_bits / 8 + 1);
+    let contents = 2 * (2 + scalar + 1);
     if contents < 0x80 {
         contents + 2
     } else {

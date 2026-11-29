@@ -545,12 +545,12 @@ fn ecdsa_values_out_of_range_do_not_verify() -> TestResult {
     Ok(())
 }
 
-/// The longest `Ecdsa-Sig-Value` of a curve whose order has `bits` bits:
-/// two INTEGERs of floor(bits / 8) + 1 contents octets, the most that a
-/// positive integer below the order takes with its sign, each with a
-/// header of two octets, in a SEQUENCE with a header of two or three.
-fn longest_value(bits: usize) -> (usize, usize) {
-    let integer = bits / 8 + 1;
+/// The longest `Ecdsa-Sig-Value` of a curve whose raw form has `scalar`
+/// octets for each integer: two INTEGERs of that many octets and a sign
+/// octet, each with a header of two octets, in a SEQUENCE with a header
+/// of two or three.
+fn longest_value(scalar: usize) -> (usize, usize) {
+    let integer = scalar + 1;
     let contents = 2 * (2 + integer);
     let header = if contents < 0x80 { 2 } else { 3 };
     (integer, contents + header)
@@ -559,23 +559,19 @@ fn longest_value(bits: usize) -> (usize, usize) {
 #[test]
 fn ecdsa_values_longer_than_the_curve_allows_are_malformed() -> TestResult {
     let cases = [
-        (EllipticCurve::P256, 256, 72),
-        (EllipticCurve::P384, 384, 104),
-        (EllipticCurve::P521, 521, 139),
+        (EllipticCurve::P256, 32, 72),
+        (EllipticCurve::P384, 48, 104),
+        (EllipticCurve::P521, 66, 141),
     ];
-    for (curve, bits, expected) in cases {
-        let (integer, longest) = longest_value(bits);
+    for (curve, scalar, expected) in cases {
+        let (integer, longest) = longest_value(scalar);
         assert_eq!(longest, expected, "{curve:?}");
         let (key, _) = ecdsa_key(curve, false);
-        // At the bound: two INTEGERs of the longest form, which are in the
-        // fewest octets and do not verify.
+        // At the bound: two INTEGERs of the longest form, a sign octet and
+        // a raw scalar whose top bit is set, which are in the fewest octets,
+        // are out of range or do not verify, and are a mismatch.
         let mut longest_integer = vec![0x00, 0x80];
         longest_integer.resize(integer, 0x01);
-        if bits % 8 != 0 {
-            // The order of P-521 is below 2^521: its longest integer has no
-            // sign octet, and starts with 0x01.
-            longest_integer = vec![0x01; integer];
-        }
         let at_bound = ecdsa_value(&longest_integer, &longest_integer);
         assert_eq!(at_bound.len(), longest, "{curve:?}");
         assert_eq!(

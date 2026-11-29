@@ -53,6 +53,19 @@
 //!   computed only for lookup identifiers, by
 //!   [`DigestAlgorithm::lookup_digest`].
 //!
+//! It provides what `prepare`, `assemble` and `resume` share across the
+//! format crates (ADR-0026, decisions 5 and 6):
+//!
+//! - [`SignatureValue`], the value returned by the key holder in the
+//!   [`SignatureEncoding`] that the caller states, never inferred from the
+//!   bytes, with the exact conversion between the DER and raw forms of
+//!   ECDSA on each [`EllipticCurve`];
+//! - [`StateLayout`], with [`StateStep`], [`StateField`] and
+//!   [`StateValue`], which encodes the prepared and assembly states in DER
+//!   with a format identifier, a version number, the step and the fields
+//!   of the format crate, and decodes them as untrusted input, only in
+//!   canonical DER.
+//!
 //! It verifies signature values through the provider, the one way in which
 //! every format crate checks them (ADR-0010; threat K9):
 //!
@@ -76,6 +89,8 @@ mod key;
 mod limits;
 mod oid;
 mod provider;
+mod signature_value;
+mod state;
 mod time;
 
 pub use algorithm::{
@@ -86,4 +101,6 @@ pub use error::{Error, ErrorKind, JsonPointer, JsonPointerToken, Location};
 pub use key::{PublicKey, PublicKeyType};
 pub use limits::{EncodingKind, InputKind, Limits};
 pub use oid::ObjectIdentifier;
+pub use signature_value::{SignatureEncoding, SignatureValue};
+pub use state::{StateField, StateLayout, StateStep, StateValue};
 pub use time::UnixTime;
