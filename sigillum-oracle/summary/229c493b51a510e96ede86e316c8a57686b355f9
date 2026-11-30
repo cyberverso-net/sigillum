@@ -1,0 +1,15 @@
+{
+  "format-version": 3,
+  "oracle":{
+  "dss-version": "77", "pd": "3.0.8"
+  },
+  "mode": "validate-document",
+  "validation-time": "21::00Z",
+ "policy": "2",
+  "result": "validated","dls": {
+    "signat": [
+ {
+      } ]
+  }
+}
+

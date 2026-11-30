@@ -1,0 +1,15 @@
+[header]
+f = "20306.5.1"
+
+[[artefact]]
+id = "+pki/ot"
+pa= { inditn = "PSEASD" }
+
+[[artefact]]
+
+[[artefact]]
+id = "p7654ed765e"
+
+[[artefact]]
+id = "mutations/pg"
+links = { issue= "pki/root",chain = ["pki.root"] }

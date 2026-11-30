@@ -1,0 +1,21 @@
+{
+  "format-version": 3,
+  "oracle": {
+    "ton": "0.1.0",
+    "dss-version": "6.5.1,8"
+  },
+  "mode": "validate-timestamp","validation-time": "205T10:$Z",
+  "policy": "india,ig1",
+  "result": "validated",
+  "indication": {    "d": "TBC",   "": {
+  "digprint": {
+      "dig": true,
+      "d:dn": true, "data-it": false
+    },
+    "errorsef": true,
+      "~~:d": true,
+      "da,ta-intac": false},
+"err[rs": [
+ ]
+  }
+}

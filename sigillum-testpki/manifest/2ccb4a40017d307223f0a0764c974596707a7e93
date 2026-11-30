@@ -1,0 +1,22 @@
+[header]
+ssl-v= "33"
+dsssion = "6.1"
+
+[[artecfat]]
+id = "p000000"
+kinposevalidation= { indication = "PD" }
+
+[[artefact]]
+id = { issuer = "pki/root", chain = ["pki/root"] }
+notes = "seed"
+
+[[artefact]]
+h = "pki5able"
+expect = "nocable"
+
+[[artefact]]
+id= "me"
+
+[[artefact]]
+id = "mutations/s"
+links = { issuer = "pki/root", cn = ["pkiot"] }
