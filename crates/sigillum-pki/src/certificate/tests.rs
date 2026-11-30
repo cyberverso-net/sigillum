@@ -1784,21 +1784,38 @@ fn a_fresh_identifier_is_absent_from_the_input() {
 
 #[test]
 fn a_substitution_refuses_nesting_beyond_the_depth_limit() {
-    // Seventy nested SEQUENCEs with a gap at the bottom, which the walk
-    // would refuse first; written directly, on a thread with a small
-    // stack.
-    let input = (0..70).fold(tlv(0x1c, &[0, 0, 0, 0x41]), |inner, _| seq(&[&inner]));
-    let result = std::thread::Builder::new()
-        .stack_size(128 * 1024)
-        .spawn(move || {
-            let found = gaps(&input, false).unwrap_or_default();
-            Substituted::new(&input, &found, &[])
-                .err()
-                .map(|error| error.kind())
-        })
-        .ok()
-        .and_then(|thread| thread.join().ok());
-    assert_eq!(result, Some(Some(ErrorKind::LimitExceeded)));
+    // Nested SEQUENCEs with a gap at the bottom, which the walk would
+    // refuse first, written directly: 70 levels, just above the largest
+    // depth limit of 64, and 5000, so that a substitution that did not
+    // stop at the limit would overflow the stack rather than return.
+    //
+    // The thread has 512 KiB, a common size of a secondary thread on
+    // mobile platforms (Rust's default is 2 MiB). A substitution needs
+    // about 2 KiB of stack for each level in a debug build and less than
+    // 0.5 KiB in a release build, measured at depth 64 on arm64, so the
+    // 65 levels written before the refusal fit with room to spare in both,
+    // while 5000 levels without the limit would need several MiB.
+    for levels in [70, 5000] {
+        let input = (0..levels).fold(tlv(0x1c, &[0, 0, 0, 0x41]), |inner, _| seq(&[&inner]));
+        let result = std::thread::Builder::new()
+            .stack_size(512 * 1024)
+            .spawn(move || {
+                // The slot of the UniversalString at the bottom, its last six
+                // octets, given directly: the helper `slots_of` recurses.
+                let bottom = Slot {
+                    offset: input.len() - 6,
+                    kind: SlotKind::Any,
+                };
+                let found = super::reader::gaps(&input, &[bottom], &input).unwrap_or_default();
+                assert_eq!(found.len(), 1);
+                Substituted::new(&input, &found, &[])
+                    .err()
+                    .map(|error| error.kind())
+            })
+            .ok()
+            .and_then(|thread| thread.join().ok());
+        assert_eq!(result, Some(Some(ErrorKind::LimitExceeded)), "{levels}");
+    }
 }
 
 #[test]

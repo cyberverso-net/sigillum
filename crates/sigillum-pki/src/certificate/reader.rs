@@ -627,11 +627,10 @@ fn universal_string(contents: &[u8]) -> bool {
     if !contents.len().is_multiple_of(4) || contents.starts_with(&[0x00, 0x00, 0xfe, 0xff]) {
         return false;
     }
-    contents.chunks_exact(4).all(|cell| {
-        let &[a, b, c, d] = cell else {
-            return false;
-        };
-        let point = u32::from_be_bytes([a, b, c, d]);
+    // The length is a multiple of four, so no octet is left over.
+    let (cells, _) = contents.as_chunks::<4>();
+    cells.iter().all(|&cell| {
+        let point = u32::from_be_bytes(cell);
         point <= 0x0010_ffff && !(0xd800..=0xdfff).contains(&point)
     })
 }
@@ -1205,11 +1204,10 @@ fn bmp_string(contents: &[u8]) -> bool {
     if !contents.len().is_multiple_of(2) || contents.starts_with(&[0xfe, 0xff]) {
         return false;
     }
-    contents.chunks_exact(2).all(|cell| {
-        let &[high, low] = cell else {
-            return false;
-        };
-        let cell = u16::from_be_bytes([high, low]);
+    // The length is even, so no octet is left over.
+    let (cells, _) = contents.as_chunks::<2>();
+    cells.iter().all(|&cell| {
+        let cell = u16::from_be_bytes(cell);
         !(0xd800..=0xdfff).contains(&cell) && cell < 0xfffe
     })
 }
@@ -1336,10 +1334,9 @@ fn two_digit_fields<const N: usize>(digits: &[u8]) -> Option<[u32; N]> {
         return None;
     }
     let mut fields = [0u32; N];
-    for (field, pair) in fields.iter_mut().zip(digits.chunks_exact(2)) {
-        let &[high, low] = pair else {
-            return None;
-        };
+    // The length is exactly 2 * N, so no digit is left over.
+    let (pairs, _) = digits.as_chunks::<2>();
+    for (field, &[high, low]) in fields.iter_mut().zip(pairs) {
         if !high.is_ascii_digit() || !low.is_ascii_digit() {
             return None;
         }
