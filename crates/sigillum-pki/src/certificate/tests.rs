@@ -4,12 +4,53 @@
 use proptest::prelude::*;
 
 use super::reader::{
-    classify, count, gaps, generalized_time, is_early_utc_time, named_bits, utc_time,
+    Slot, SlotKind, Substituted, Values, count, fresh_oid, generalized_time, is_early_utc_time,
+    named_bits, utc_time,
 };
 use super::*;
 use crate::{DigestAlgorithm, EncodingKind};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+/// A slot of `kind` at every value of `input`, so that the tests of gaps
+/// do not depend on the schema.
+fn slots_of(input: &[u8], kind: SlotKind) -> Vec<Slot> {
+    fn visit(mut values: Values<'_>, kind: SlotKind, slots: &mut Vec<Slot>) {
+        while let Ok(Some(value)) = values.next_value() {
+            slots.push(Slot {
+                offset: value.offset,
+                kind,
+            });
+            if value.constructed() {
+                visit(Values::of(&value), kind, slots);
+            }
+        }
+    }
+    let mut slots = Vec::new();
+    visit(Values::new(input), kind, &mut slots);
+    slots
+}
+
+/// [`super::reader::gaps`] with a slot at every value: a general name
+/// with `general_names`, and of any type otherwise.
+fn gaps(input: &[u8], general_names: bool) -> Result<Vec<super::reader::Gap>, Error> {
+    let kind = if general_names {
+        SlotKind::GeneralName
+    } else {
+        SlotKind::Any
+    };
+    super::reader::gaps(input, &slots_of(input, kind), input)
+}
+
+/// [`super::reader::classify`] without SET OF values under implicit tags.
+fn classify(
+    input: &[u8],
+    gaps: Vec<super::reader::Gap>,
+    decodes: impl Fn(&[u8]) -> Result<(), Error>,
+    original: Error,
+) -> Error {
+    super::reader::classify(input, gaps, &[], decodes, original)
+}
 
 // ---------------------------------------------------------------------
 // A small DER writer (ITU-T X.690 (02/2021), clauses 8.1 and 10.1).
@@ -484,7 +525,9 @@ fn the_number_of_values_is_bounded() -> TestResult {
     let filled = |extra: usize| {
         let mut parts = Parts::v1();
         let nulls: Vec<u8> = [0x05, 0x00].repeat(extra);
-        let filler = attribute("2.5.4.3", &tlv(0x30, &nulls));
+        // An attribute type that RFC 5280, Appendix A, does not define, so
+        // that its value may be a SEQUENCE.
+        let filler = attribute("2.5.4.13", &tlv(0x30, &nulls));
         // The filler attribute adds four values with no NULL.
         let mut subject = signer_name();
         let mut rdns = subject.split_off(2);
@@ -500,7 +543,7 @@ fn the_number_of_values_is_bounded() -> TestResult {
 }
 
 #[test]
-fn the_values_of_decoded_extensions_count_and_others_do_not() -> TestResult {
+fn the_values_of_every_extension_count() -> TestResult {
     let base = Parts::valid();
     let outer = count(&base.der())?;
     let mut extension_values = 0;
@@ -528,11 +571,11 @@ fn the_values_of_decoded_extensions_count_and_others_do_not() -> TestResult {
         ErrorKind::NotSupported,
         TOO_MANY_VALUES,
     );
-    // An extension that is not recognised is walked but not decoded, so
-    // its values do not count.
+    // The values of an extension that is not recognised count too, before
+    // its contents are checked.
     let nulls = tlv(0x30, &[0x05, 0x00].repeat(Certificate::MAXIMUM_VALUES));
     let unknown = Parts::valid().plus_extension(extension("1.3.6.1.4.1.32473.9", false, &nulls));
-    assert!(unknown.decode().is_ok());
+    assert_refused(&unknown, ErrorKind::NotSupported, TOO_MANY_VALUES);
     Ok(())
 }
 
@@ -571,7 +614,7 @@ fn a_boolean_other_than_ff_is_malformed() {
     assert_refused(
         &Parts::valid().with_extension(2, encoded),
         ErrorKind::Malformed,
-        NOT_DECODED,
+        "the contents of a value do not follow DER for its type",
     );
 }
 
@@ -610,7 +653,11 @@ fn a_relative_distinguished_name_out_of_order_is_malformed() {
     let smaller = attribute("2.5.4.3", &utf8("a"));
     let mut parts = Parts::valid();
     parts.subject = seq(&[&tlv(0x31, &concat(&[&larger, &smaller]))]);
-    assert_refused(&parts, ErrorKind::Malformed, ROUND_TRIP);
+    assert_refused(
+        &parts,
+        ErrorKind::Malformed,
+        "the elements of a SET are neither in the order of their tags nor in ascending order",
+    );
     parts.subject = seq(&[&tlv(0x31, &concat(&[&smaller, &larger]))]);
     assert!(parts.decode().is_ok());
 }
@@ -657,20 +704,32 @@ fn times_without_seconds_or_with_fractions_are_malformed() {
         utc("290115240000Z"),
         utc("290230100000Z"),
         utc("290115100060Z"),
-        generalized("20500101000000.5Z"),
         generalized("205001010000Z"),
     ] {
         let mut parts = Parts::valid();
         parts.validity = seq(&[&utc("290115100000Z"), &time]);
-        assert_refused(&parts, ErrorKind::Malformed, NOT_DECODED);
+        assert_refused(
+            &parts,
+            ErrorKind::Malformed,
+            "the contents of a value do not follow DER for its type",
+        );
     }
+    // A fraction of a second is DER (ITU-T X.690 (02/2021), clause 11.7),
+    // but RFC 5280, section 4.1.2.5.2, forbids it in a validity time.
+    let mut parts = Parts::valid();
+    parts.validity = seq(&[&utc("290115100000Z"), &generalized("20500101000000.5Z")]);
+    assert_refused(&parts, ErrorKind::Malformed, NOT_DECODED);
 }
 
 #[test]
 fn integers_and_lengths_not_in_the_fewest_octets_are_malformed() {
     let mut parts = Parts::valid();
     parts.serial = tlv(0x02, &[0x00, 0x12, 0x01]);
-    assert_refused(&parts, ErrorKind::Malformed, NOT_DECODED);
+    assert_refused(
+        &parts,
+        ErrorKind::Malformed,
+        "the contents of a value do not follow DER for its type",
+    );
     // A length of one subsequent octet for 13 octets (clause 10.1).
     let mut parts = Parts::valid();
     parts.validity = seq(&[&[0x17, 0x81, 0x0d], b"290115100000Z", &utc("320115100000Z")]);
@@ -685,7 +744,7 @@ fn a_constructed_octet_string_is_malformed() {
     assert_refused(
         &Parts::valid().with_extension(0, encoded),
         ErrorKind::Malformed,
-        NOT_DECODED,
+        "a value of a primitive universal type has the constructed form",
     );
 }
 
@@ -825,12 +884,19 @@ fn unique_identifiers_require_version_2_or_3() -> TestResult {
 }
 
 #[test]
-fn the_serial_number_must_be_positive() -> TestResult {
+fn a_serial_number_that_is_not_positive_is_kept_as_encoded() -> TestResult {
+    // RFC 5280, section 4.1.2.2, asks certificate users to handle it
+    // gracefully (ADR-0028, decision 1; DIV-15).
     let mut parts = Parts::valid();
     for serial in [vec![0x00], vec![0xff], vec![0x80, 0x00]] {
         parts.serial = tlv(0x02, &serial);
-        assert_refused(&parts, ErrorKind::NotSupported, SERIAL_NOT_POSITIVE);
+        assert_eq!(parts.decode()?.serial_number(), serial.as_slice());
     }
+    // A negative value of 21 octets is longer than 20 octets.
+    let mut negative = vec![0x80];
+    negative.extend([0x00; 20]);
+    parts.serial = tlv(0x02, &negative);
+    assert_refused(&parts, ErrorKind::NotSupported, SERIAL_TOO_LONG);
     parts.serial = tlv(0x02, &[0x01]);
     assert_eq!(parts.decode()?.serial_number(), [0x01]);
     // Twenty octets, and twenty-one with the leading zero octet that
@@ -1422,7 +1488,11 @@ fn a_utc_time_of_1950_to_1969_is_not_supported() {
     ] {
         let mut parts = Parts::valid();
         parts.validity = seq(&[&utc(time), &utc("320115100000Z")]);
-        assert_refused(&parts, ErrorKind::Malformed, NOT_DECODED);
+        assert_refused(
+            &parts,
+            ErrorKind::Malformed,
+            "the contents of a value do not follow DER for its type",
+        );
     }
 }
 
@@ -1443,13 +1513,15 @@ fn values_of_universal_types_that_der_does_not_decode_are_not_supported() {
         concat(&[&[0x1f, 0x1f, 0x08], b"20290115"]),
     ] {
         let mut parts = Parts::valid();
-        parts.subject = name(&[attribute("2.5.4.3", &value)]);
+        // description, 2.5.4.13, an attribute type that RFC 5280,
+        // Appendix A, does not define, so that its value takes any type.
+        parts.subject = name(&[attribute("2.5.4.13", &value)]);
         assert_refused(&parts, ErrorKind::NotSupported, message);
     }
     // In the parameters of the public key algorithm too.
     let mut parts = Parts::valid();
     parts.spki = seq(&[
-        &seq(&[&oid("1.2.840.10045.2.1"), &tlv(0x1c, &[])]),
+        &seq(&[&oid("1.2.840.10045.2.1"), &tlv(0x1c, &[0, 0, 0, 0x41])]),
         &tlv(0x03, &[0x00, 0x04]),
     ]);
     assert_refused(&parts, ErrorKind::NotSupported, message);
@@ -1549,6 +1621,30 @@ fn named_bits_follow_x690() -> TestResult {
 }
 
 #[test]
+fn a_type_gap_needs_a_slot_that_admits_its_type() -> TestResult {
+    let universal = tlv(0x1c, &[0, 0, 0, 0x41]);
+    let graphic = tlv(0x19, b"g");
+    let any = [Slot {
+        offset: 0,
+        kind: SlotKind::Any,
+    }];
+    let directory = [Slot {
+        offset: 0,
+        kind: SlotKind::DirectoryString,
+    }];
+    assert!(super::reader::gaps(&universal, &[], &universal)?.is_empty());
+    assert_eq!(super::reader::gaps(&universal, &any, &universal)?.len(), 1);
+    assert_eq!(
+        super::reader::gaps(&universal, &directory, &universal)?.len(),
+        1
+    );
+    assert!(super::reader::gaps(&graphic, &[], &graphic)?.is_empty());
+    assert_eq!(super::reader::gaps(&graphic, &any, &graphic)?.len(), 1);
+    assert!(super::reader::gaps(&graphic, &directory, &graphic)?.is_empty());
+    Ok(())
+}
+
+#[test]
 fn the_count_visits_every_value_once() -> TestResult {
     let value = seq(&[&seq(&[&[0x05, 0x00]]), &octets(&seq(&[&[0x05, 0x00]]))]);
     // SEQUENCE, SEQUENCE, NULL, OCTET STRING; not the contents of the
@@ -1569,12 +1665,12 @@ fn gaps_are_candidates_found_in_order() -> TestResult {
     assert_eq!(gaps(&nested, false)?.len(), 1);
     let two = seq(&[
         &[0x05, 0x00],
-        &tlv(0x1c, &[]),
+        &tlv(0x1c, &[0, 0, 0, 0x41]),
         &tlv(0x06, &[0x88, 0x37, 0x03]),
     ]);
     let found = gaps(&two, false)?;
     let starts: Vec<usize> = found.iter().map(|gap| gap.start).collect();
-    assert_eq!(starts, [4, 6]);
+    assert_eq!(starts, [4, 10]);
     assert_eq!(
         found.first().map(|gap| gap.stand_in.as_slice()),
         Some([0x0c, 0x01, 0x61].as_slice())
@@ -1585,12 +1681,15 @@ fn gaps_are_candidates_found_in_order() -> TestResult {
             .map(|gap| gap.stand_in.clone()),
         Some(vec![0x04, 0x00])
     );
-    // Universal tags 31 to 36 in the fewest octets are candidates; a
-    // number below 31 in the high form, or one beyond 36, is not.
+    // Universal tags 31 to 36, primitive, are candidates; a number below
+    // 31 in the high form, one beyond 36, or the constructed form is not,
+    // nor a UniversalString whose length is not a multiple of four.
     for (encoding, candidate) in [
         (vec![0x1f, 0x1f, 0x00], true),
         (vec![0x1f, 0x24, 0x00], true),
-        (vec![0x3f, 0x22, 0x00], true),
+        (vec![0x3f, 0x22, 0x00], false),
+        (vec![0x1c, 0x03, 0x00, 0x00, 0x41], false),
+        (vec![0x1c, 0x04, 0x00, 0x00, 0x00, 0x41], true),
         (vec![0x1f, 0x01, 0x00], false),
         (vec![0x1f, 0x25, 0x00], false),
     ] {
@@ -1607,38 +1706,99 @@ fn gaps_are_candidates_found_in_order() -> TestResult {
 fn a_substitution_writes_the_lengths_again() -> TestResult {
     // A SEQUENCE in the long form of length, whose contents shrink to the
     // short form once the gap of 200 octets is replaced.
-    let gap = tlv(0x1c, &[0x41; 196]);
+    let gap = tlv(0x1c, &[0x00, 0x00, 0x00, 0x41].repeat(49));
     let input = seq(&[&[0x05, 0x00], &gap]);
     assert_eq!(input.get(..3), Some([0x30, 0x81, 0xc9].as_slice()));
     let expected = seq(&[&[0x05, 0x00], &[0x0c, 0x01, 0x61]]);
     let original = Error::new(ErrorKind::Malformed, "original");
+    let accepts = |bytes: &[u8]| {
+        if bytes == expected {
+            Ok(())
+        } else {
+            Err(Error::new(ErrorKind::Malformed, "other"))
+        }
+    };
+    let error = classify(&input, gaps(&input, false)?, accepts, original.clone());
+    assert_eq!(error.kind(), ErrorKind::NotSupported);
+    assert_eq!(offset_of(&error), Some(5));
+    // A refusal of the substituted input as not supported is a gap that is
+    // not the only fault (ADR-0028, decision 3): malformed, at the gap.
+    let not_supported = |_: &[u8]| Err(Error::new(ErrorKind::NotSupported, "other"));
     let error = classify(
         &input,
         gaps(&input, false)?,
-        |bytes| bytes == expected,
+        not_supported,
         original.clone(),
     );
-    assert_eq!(error.kind(), ErrorKind::NotSupported);
-    assert_eq!(offset_of(&error), Some(5));
-    // When the substituted input does not decode, the refusal is the
-    // original one, as it is without any gap.
-    let error = classify(&input, gaps(&input, false)?, |_| false, original.clone());
-    assert_eq!(error, original);
     assert_eq!(
-        classify(&expected, Vec::new(), |_| true, original.clone()),
+        (error.kind(), offset_of(&error)),
+        (ErrorKind::Malformed, Some(5))
+    );
+    // Two gaps of a kind off the list are malformed, without decoding.
+    let two = seq(&[&gap, &tlv(0x1c, &[0, 0, 0, 0x42])]);
+    let error = classify(&two, gaps(&two, false)?, |_| Ok(()), original.clone());
+    assert_eq!(
+        (error.kind(), error.message()),
+        (
+            ErrorKind::Malformed,
+            "a valid encoding that sigillum does not decode is not the only fault of the input"
+        )
+    );
+    // When the substituted input is malformed, its error is given, located
+    // in the input: after the gap, the NULL that follows a rewritten
+    // length; in the stand-in, at the gap.
+    let at = |offset: u64| {
+        move |_: &[u8]| Err(Error::new(ErrorKind::Malformed, "inner").at(Location::Offset(offset)))
+    };
+    let error = classify(&input, gaps(&input, false)?, at(2), original.clone());
+    assert_eq!((error.message(), offset_of(&error)), ("inner", Some(3)));
+    let error = classify(&input, gaps(&input, false)?, at(5), original.clone());
+    assert_eq!(offset_of(&error), Some(5));
+    let error = classify(&input, gaps(&input, false)?, at(1), original.clone());
+    assert_eq!(offset_of(&error), Some(0));
+    // Without gaps, the original refusal.
+    assert_eq!(
+        classify(&expected, Vec::new(), |_| Ok(()), original.clone()),
         original
     );
-    // A stand-in longer than its gap.
-    let short = seq(&[&tlv(0x1c, &[])]);
-    let long_stand_in = seq(&[&[0x0c, 0x01, 0x61]]);
-    let error = classify(
-        &short,
-        gaps(&short, false)?,
-        |bytes| bytes == long_stand_in,
-        original,
-    );
-    assert_eq!(error.kind(), ErrorKind::NotSupported);
     Ok(())
+}
+
+#[test]
+fn a_fresh_identifier_is_absent_from_the_input() {
+    assert_eq!(fresh_oid(&[]), [0x2a, 0x03, 0x04, 0x00]);
+    // An input that holds 1.2.3.4.0 to 1.2.3.4.9999: the stand-in is
+    // 1.2.3.4.10000, found with one pass over the input and one lookup in
+    // a set for each candidate.
+    let mut input = Vec::new();
+    for n in 0..10_000u32 {
+        let mut contents = vec![0x2a, 0x03, 0x04];
+        if n >= 128 {
+            contents.push(0x80 | u8::try_from(n >> 7).unwrap_or(0));
+        }
+        contents.push(u8::try_from(n & 0x7f).unwrap_or(0));
+        input.extend(tlv(0x06, &contents));
+    }
+    assert_eq!(fresh_oid(&input), [0x2a, 0x03, 0x04, 0xce, 0x10]);
+}
+
+#[test]
+fn a_substitution_refuses_nesting_beyond_the_depth_limit() {
+    // Seventy nested SEQUENCEs with a gap at the bottom, which the walk
+    // would refuse first; written directly, on a thread with a small
+    // stack.
+    let input = (0..70).fold(tlv(0x1c, &[0, 0, 0, 0x41]), |inner, _| seq(&[&inner]));
+    let result = std::thread::Builder::new()
+        .stack_size(128 * 1024)
+        .spawn(move || {
+            let found = gaps(&input, false).unwrap_or_default();
+            Substituted::new(&input, &found, &[])
+                .err()
+                .map(|error| error.kind())
+        })
+        .ok()
+        .and_then(|thread| thread.join().ok());
+    assert_eq!(result, Some(Some(ErrorKind::LimitExceeded)));
 }
 
 #[test]
@@ -1701,7 +1861,9 @@ proptest! {
     #[test]
     fn names_keep_their_attributes(
         values in proptest::collection::vec(attribute_value(), 1..12),
-        types in proptest::collection::vec(0u32..40, 12),
+        // 2.5.4.13 to 2.5.4.40, which RFC 5280, Appendix A, does not
+        // define, so that any value is kept as it is.
+        types in proptest::collection::vec(13u32..41, 12),
     ) {
         let attributes: Vec<Vec<u8>> = values
             .iter()
@@ -1788,14 +1950,13 @@ proptest! {
                 prop_assert_eq!(result.as_ref().err().map(Error::kind), Some(ErrorKind::Malformed));
             }
         }
-        // The first octet of the serial number `12 01`: another positive
-        // value decodes, a negative one is not supported, and zero leaves
-        // it out of the fewest octets, so malformed.
+        // The first octet of the serial number `12 01`: another value
+        // decodes, a negative one included (ADR-0028, decision 1), and
+        // zero leaves it out of the fewest octets, so malformed.
         let serial = find(&original, &[0x02, 0x02, 0x12, 0x01]).unwrap_or_default() + 2;
         if index == serial && changed {
             let expected = match octet {
                 0x00 => Some(ErrorKind::Malformed),
-                0x80..=0xff => Some(ErrorKind::NotSupported),
                 _ => None,
             };
             prop_assert_eq!(result.as_ref().err().map(Error::kind), expected);
@@ -1814,4 +1975,205 @@ proptest! {
         let end = der.len().saturating_sub(cut);
         prop_assert!(Certificate::from_der(der.get(..end).unwrap_or_default(), &Limits::new()).is_err());
     }
+}
+
+#[test]
+fn gaps_of_one_kind_on_the_list_are_replaced_in_one_pass() -> TestResult {
+    // Two UniversalStrings as attribute values of a name, and one as the
+    // parameters of an algorithm (ADR-0028, decision 3).
+    let first = tlv(0x1c, &[0, 0, 0, 0x41]);
+    let second = tlv(0x1c, &[0, 0, 0, 0x42]);
+    let input = seq(&[&first, &second, &[0x05, 0x00]]);
+    let name = |offset: usize| Slot {
+        offset,
+        kind: SlotKind::Name,
+    };
+    let any = |offset: usize| Slot {
+        offset,
+        kind: SlotKind::Any,
+    };
+    let original = Error::new(ErrorKind::Malformed, "original");
+    let expected = seq(&[&[0x0c, 0x01, 0x61], &[0x0c, 0x01, 0x61], &[0x05, 0x00]]);
+    let accepts = |bytes: &[u8]| {
+        if bytes == expected {
+            Ok(())
+        } else {
+            Err(Error::new(ErrorKind::Malformed, "other"))
+        }
+    };
+    let in_names = super::reader::gaps(&input, &[name(2), name(8)], &input)?;
+    assert_eq!(
+        classify(&input, in_names.clone(), accepts, original.clone()).kind(),
+        ErrorKind::NotSupported
+    );
+    // Any refusal of the input with the stand-ins, not supported included,
+    // is malformed.
+    let not_supported = |_: &[u8]| Err(Error::new(ErrorKind::NotSupported, "other"));
+    assert_eq!(
+        classify(&input, in_names, not_supported, original.clone()).kind(),
+        ErrorKind::Malformed
+    );
+    // A kind off the list, or two kinds, are malformed without decoding.
+    let never =
+        |_: &[u8]| -> Result<(), Error> { Err(Error::new(ErrorKind::Malformed, "decoded")) };
+    for slots in [[any(2), any(8)], [name(2), any(8)]] {
+        let found = super::reader::gaps(&input, &slots, &input)?;
+        assert_eq!(found.len(), 2);
+        let error = classify(&input, found, never, original.clone());
+        assert_eq!(
+            (error.kind(), offset_of(&error)),
+            (ErrorKind::Malformed, Some(2))
+        );
+    }
+    // Two validity times of 1950 to 1969 are of one kind on the list.
+    let early = |text: &[u8]| tlv(0x17, text);
+    let times = seq(&[&early(b"600101000000Z"), &early(b"650101000000Z")]);
+    let mut values = Values::new(&times);
+    let validity = values.expect()?;
+    let mut inner = values.within(&validity);
+    let mut found = Vec::new();
+    while let Some(time) = inner.next_value()? {
+        found.extend(super::reader::time_gap(&time));
+    }
+    let stand_ins = seq(&[&super::reader::TIME_STAND_IN, &super::reader::TIME_STAND_IN]);
+    let accepts_times = |bytes: &[u8]| {
+        if bytes == stand_ins {
+            Ok(())
+        } else {
+            Err(Error::new(ErrorKind::Malformed, "other"))
+        }
+    };
+    assert_eq!(
+        classify(&times, found, accepts_times, original).kind(),
+        ErrorKind::NotSupported
+    );
+    Ok(())
+}
+
+#[test]
+fn a_stand_in_is_fresh_against_the_whole_certificate() -> TestResult {
+    // An unparsed identifier in a value whose certificate holds
+    // 1.2.3.4.0 elsewhere gets another stand-in.
+    let value = tlv(0x06, &[0x88, 0x37, 0x03]);
+    let mut whole = tlv(0x06, &[0x2a, 0x03, 0x04, 0x00]);
+    whole.extend_from_slice(&value);
+    let found = super::reader::gaps(&value, &[], &whole)?;
+    let [gap] = found.as_slice() else {
+        return Err("one gap expected".into());
+    };
+    assert_eq!(gap.stand_in, tlv(0x06, &[0x2a, 0x03, 0x04, 0x01]));
+    Ok(())
+}
+
+#[test]
+fn a_gap_in_an_input_that_cannot_be_rewritten_is_not_alone() {
+    // The input does not read as DER where the substitution looks for the
+    // gap, so the gap cannot be shown to be the only fault.
+    let input = [0x30, 0x05, 0x1c, 0x00];
+    let gap = super::reader::Gap {
+        start: 2,
+        end: 4,
+        stand_in: vec![0x0c, 0x01, 0x61],
+        error: Error::new(ErrorKind::NotSupported, "gap"),
+        kind: super::reader::GapKind::Other,
+        mirror: false,
+    };
+    let original = Error::new(ErrorKind::Malformed, "original");
+    let error = classify(&input, vec![gap], |_| Ok(()), original);
+    assert_eq!(
+        (error.kind(), error.message()),
+        (
+            ErrorKind::Malformed,
+            "a valid encoding that sigillum does not decode is not the only fault of the input"
+        )
+    );
+}
+
+#[test]
+fn a_primitive_value_has_no_values_within() -> TestResult {
+    // The walk skips the contents of a primitive value, so a traversal
+    // must not read values out of them.
+    let input = tlv(0x04, &[0x81, 0x00].repeat(8));
+    let mut top = Values::new(&input);
+    let octets = top.expect()?;
+    assert!(Values::of(&octets).next_value()?.is_none());
+    assert!(top.within(&octets).next_value()?.is_none());
+    Ok(())
+}
+
+/// A certificate whose `wrap` replaces the outer Certificate SEQUENCE
+/// (`outer`) or the TBSCertificate SEQUENCE by an OCTET STRING, with
+/// `fields` unique identifiers `81 00` at the end of tbsCertificate.
+fn wrapped(outer: bool, fields: usize) -> Vec<u8> {
+    let valid = Parts::valid().der();
+    let mut top = Values::new(&valid);
+    let Ok(certificate) = top.expect() else {
+        return Vec::new();
+    };
+    let mut values = top.within(&certificate);
+    let (Ok(tbs), Ok(algorithm), Ok(signature)) =
+        (values.expect(), values.expect(), values.expect())
+    else {
+        return Vec::new();
+    };
+    let mut tbs_contents = tbs.contents.to_vec();
+    tbs_contents.extend([0x81, 0x00].repeat(fields));
+    let tbs = tlv(if outer { 0x30 } else { 0x04 }, &tbs_contents);
+    let contents = [tbs.as_slice(), algorithm.encoding, signature.encoding].concat();
+    tlv(if outer { 0x04 } else { 0x30 }, &contents)
+}
+
+#[test]
+fn primitive_wrappers_are_refused_without_reading_their_contents() -> TestResult {
+    for outer in [true, false] {
+        let der = wrapped(outer, 20_000);
+        assert!(der.len() > 40_000);
+        // The fallback reader finds no structure inside a primitive value,
+        // so it collects nothing from its contents.
+        assert!(super::Parts::read(&der).is_err(), "outer {outer}");
+        let limits = Limits::new()
+            .with_input_size(crate::InputKind::Certificate, u64::try_from(der.len())?)?;
+        let error = Certificate::from_der(&der, &limits)
+            .err()
+            .ok_or("accepted")?;
+        assert_eq!(error.kind(), ErrorKind::Malformed, "outer {outer}: {error}");
+    }
+    Ok(())
+}
+
+#[test]
+fn an_empty_universal_string_is_a_gap_only_where_any_type_is_admitted() -> TestResult {
+    // UniversalString has no size constraint, DirectoryString has (RFC
+    // 5280, section 4.1.2.4): an empty one is a gap at a slot of any type,
+    // with an empty UTF8String as its stand-in, and none in a
+    // DirectoryString.
+    let empty = tlv(0x1c, &[]);
+    let found = gaps(&empty, false)?;
+    let [gap] = found.as_slice() else {
+        return Err("one gap expected".into());
+    };
+    assert_eq!(gap.stand_in, [0x0c, 0x00]);
+    let directory = [Slot {
+        offset: 0,
+        kind: SlotKind::DirectoryString,
+    }];
+    assert!(super::reader::gaps(&empty, &directory, &empty)?.is_empty());
+    // A common name, whose syntax is a DirectoryString, is then malformed.
+    let parts = Parts {
+        subject: name(&[attribute("2.5.4.3", &empty)]),
+        ..Parts::valid()
+    };
+    assert_eq!(kind_of(parts.decode()), Some(ErrorKind::Malformed));
+    Ok(())
+}
+
+#[test]
+fn the_stand_in_of_an_x400_address_is_not_empty() -> TestResult {
+    let x400 = tlv(0xa3, &[]);
+    let found = gaps(&x400, true)?;
+    let [gap] = found.as_slice() else {
+        return Err("one gap expected".into());
+    };
+    assert_eq!(gap.stand_in, tlv(0x86, b"a"));
+    Ok(())
 }

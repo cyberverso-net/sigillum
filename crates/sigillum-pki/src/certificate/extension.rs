@@ -14,7 +14,10 @@ use x509_cert::ext::pkix::{
 };
 
 use super::name::{self, GeneralName, RelativeDistinguishedName};
-use super::reader::{Gap, Value, Values, check_contents, classify, count, gaps, named_bits};
+use super::reader::{
+    self, Gap, Slot, Value, Values, check_contents, count, gaps, named_bits, set_order,
+};
+use super::{Deferred, collect_all};
 use crate::der_walk;
 use crate::error::{Error, ErrorKind};
 use crate::limits::Limits;
@@ -33,6 +36,8 @@ const ISSUER_WITHOUT_SERIAL: &str =
 const EMPTY_DISTRIBUTION_POINT: &str =
     "a distribution point has neither distributionPoint nor cRLIssuer";
 const NO_CHECK_NOT_NULL: &str = "the value of id-pkix-ocsp-nocheck is not NULL";
+const SET_OF_ORDER: &str =
+    "the elements of a SET OF under an implicit tag are not in ascending order";
 const UNNAMED_REASON: &str = "a BIT STRING of named bits sets a bit that is not named";
 
 /// The number of named bits of `KeyUsage`, `digitalSignature` (0) to
@@ -336,41 +341,132 @@ pub(super) struct Extensions {
 /// Decodes the extensions of a certificate.
 ///
 /// `budget` is the number of DER values that may still be decoded, which
-/// each recognised extension lowers by the values it holds.
+/// each extension, recognised or not, lowers by the values of its value.
 pub(super) fn decode(
     encoded: &[Encoded<'_>],
     limits: &Limits,
     budget: &mut usize,
+    deferred: &mut Deferred,
 ) -> Result<Extensions, Error> {
     let mut extensions = Extensions::default();
     let mut seen = HashSet::new();
     for extension in encoded {
-        let id = ObjectIdentifier::from_contents(extension.id)
-            .map_err(|error| error.offset_by(location(extension.id_offset)))?;
-        if !seen.insert(id.clone()) {
-            return Err(
-                Error::new(ErrorKind::Malformed, DUPLICATE).offset_by(location(extension.offset))
-            );
-        }
-        // ADR-0024, rule 2: the walk runs on every extnValue, recognised
-        // or not, before anything decodes it.
-        let at_value = |error: Error| error.offset_by(location(extension.value_offset));
-        der_walk::check(extension.value, limits).map_err(at_value)?;
-        let Some(kind) = kind_of(&id) else {
-            // x509-cert keeps the value as octets, so its contents are
-            // checked here.
-            check_contents(extension.value).map_err(at_value)?;
-            if extension.critical {
+        // An extnID that is not supported is kept, and its value is still
+        // walked, counted and checked below, as that of an extension that
+        // is not recognised.
+        let id = deferred.take(
+            ObjectIdentifier::from_contents(extension.id)
+                .map_err(|error| error.offset_by(location(extension.id_offset))),
+        )?;
+        let mut kind = None;
+        if let Some(id) = id {
+            if !seen.insert(id.clone()) {
+                return Err(Error::new(ErrorKind::Malformed, DUPLICATE)
+                    .offset_by(location(extension.offset)));
+            }
+            kind = kind_of(&id);
+            if kind.is_none() && extension.critical {
                 extensions.unrecognised_critical.push(id);
             }
+        }
+        let at_value = |error: Error| error.offset_by(location(extension.value_offset));
+        // ADR-0024, rule 2: the walk runs on every extnValue, recognised or
+        // not, before anything decodes it. An object identifier that it
+        // does not support is kept, the walk goes on, and the value is not
+        // decoded, so that x509-cert never sees the identifier (rule 4.4).
+        let walked = der_walk::check_all(extension.value, limits).map_err(at_value)?;
+        // The values of every extension count against the bound before
+        // anything is decoded or substituted, as a resource bound (threat
+        // P2), refused at once.
+        *budget = budget
+            .checked_sub(count(extension.value).map_err(at_value)?)
+            .ok_or_else(|| at_value(Error::new(ErrorKind::NotSupported, TOO_MANY_VALUES)))?;
+        // The certificate is then classified as a whole, with a stand-in
+        // in place of the identifier (ADR-0028, decision 3).
+        if let Some(error) = walked {
+            deferred.take::<()>(Err(at_value(error)))?;
             continue;
-        };
-        decode_one(kind, extension.value, budget, &mut extensions).map_err(at_value)?;
-        // The values that x509-cert keeps as they are, such as the value of
-        // an otherName, are checked once the extension has decoded.
-        check_contents(extension.value).map_err(at_value)?;
+        }
+        if let Some(kind) = kind {
+            deferred.take(decode_one(kind, extension.value, &mut extensions).map_err(at_value))?;
+        }
+        // The values that x509-cert keeps as they are, the whole value of
+        // an extension it does not decode or the value of an otherName,
+        // are checked, also when the decoding was not supported, so that
+        // a malformed value is not hidden.
+        deferred.take(check_contents(extension.value).map_err(at_value))?;
     }
     Ok(extensions)
+}
+
+/// Adds the gaps of the value of `extension`, recognised or not, to
+/// `found`, and the SET OF values under an implicit tag that it holds to
+/// `sets`, both at their offsets in the certificate, for the
+/// classification of the certificate as a whole (ADR-0028, decision 3).
+pub(super) fn certificate_gaps(
+    extension: &Encoded<'_>,
+    certificate: &[u8],
+    found: &mut Vec<Gap>,
+    sets: &mut Vec<usize>,
+) -> Result<(), Error> {
+    let value = extension.value;
+    let by = extension.value_offset;
+    let kind = recognised(extension);
+    sets.extend(
+        kind.map(|kind| implicit_sets(kind, value))
+            .unwrap_or_default()
+            .iter()
+            .map(|offset| offset + by),
+    );
+    let slots = kind
+        .map(|kind| extension_slots(kind, value))
+        .unwrap_or_default();
+    let mut gaps =
+        gaps(value, &slots, certificate).map_err(|error| error.offset_by(location(by)))?;
+    gaps.extend(kind.map(|kind| extra_gaps(kind, value)).unwrap_or_default());
+    found.extend(gaps.into_iter().map(|gap| gap.shifted(by)));
+    Ok(())
+}
+
+/// Checks the original value of `extension` as no stand-in may hide: the
+/// contents of every value, and the DER order of each SET OF under an
+/// implicit tag. The refusal is located in the certificate.
+pub(super) fn check_original(extension: &Encoded<'_>) -> Result<(), Error> {
+    let value = extension.value;
+    let at_value = |error: Error| error.offset_by(location(extension.value_offset));
+    if let Err(error) = check_contents(value)
+        && error.kind() != ErrorKind::NotSupported
+    {
+        return Err(at_value(error));
+    }
+    if let Some(kind) = recognised(extension) {
+        for offset in implicit_sets(kind, value) {
+            check_set_of(value, offset).map_err(at_value)?;
+        }
+    }
+    Ok(())
+}
+
+/// The recognised extension that `extension` is, if any.
+fn recognised(extension: &Encoded<'_>) -> Option<Kind> {
+    ObjectIdentifier::from_contents(extension.id)
+        .ok()
+        .as_ref()
+        .and_then(kind_of)
+}
+
+/// The gaps that only the schema of `kind` shows: a serial number of the
+/// authority key identifier longer than `x509-cert` decodes, and reasons
+/// of a distribution point with a bit that is not named.
+fn extra_gaps(kind: Kind, value: &[u8]) -> Vec<Gap> {
+    match kind {
+        Kind::AuthorityKeyIdentifier => match Values::new(value).next_value() {
+            Ok(Some(sequence)) => long_serials(&sequence, 0x82).unwrap_or_default(),
+            _ => Vec::new(),
+        },
+        Kind::CrlDistributionPoints => reason_gaps(value).unwrap_or_default(),
+        _ => Vec::new(),
+    }
 }
 
 /// The recognised extension that `id` identifies.
@@ -383,64 +479,52 @@ fn kind_of(id: &ObjectIdentifier) -> Option<Kind> {
 
 /// Decodes the value of one recognised extension into `extensions`.
 /// Errors are located from the start of the value.
-fn decode_one(
-    kind: Kind,
-    value: &[u8],
-    budget: &mut usize,
-    extensions: &mut Extensions,
-) -> Result<(), Error> {
-    let general_names = matches!(
-        kind,
-        Kind::AuthorityKeyIdentifier
-            | Kind::AuthorityInformationAccess
-            | Kind::CrlDistributionPoints
-    );
-    *budget = budget
-        .checked_sub(count(value)?)
-        .ok_or_else(|| Error::new(ErrorKind::NotSupported, TOO_MANY_VALUES))?;
-    let undecoded = Decoding {
-        general_names,
-        extra: Vec::new(),
-    };
+fn decode_one(kind: Kind, value: &[u8], extensions: &mut Extensions) -> Result<(), Error> {
     match kind {
         Kind::BasicConstraints => {
-            extensions.basic_constraints = Some(basic_constraints(value, undecoded)?);
+            extensions.basic_constraints = Some(basic_constraints(value)?);
         }
-        Kind::KeyUsage => extensions.key_usage = Some(key_usage(value, undecoded)?),
+        Kind::KeyUsage => extensions.key_usage = Some(key_usage(value)?),
         Kind::ExtendedKeyUsage => {
-            let decoded: ExtendedKeyUsage = round_trip(value, undecoded)?;
-            let purposes = decoded
-                .0
-                .iter()
-                .map(|purpose| ObjectIdentifier::from_contents(purpose.as_bytes()))
-                .collect::<Result<Vec<_>, _>>()?;
+            let decoded: ExtendedKeyUsage = round_trip(value)?;
+            let purposes = collect_all(
+                decoded
+                    .0
+                    .iter()
+                    .map(|purpose| ObjectIdentifier::from_contents(purpose.as_bytes())),
+            )?;
             extensions.extended_key_usage = Some(non_empty(purposes)?);
         }
         Kind::AuthorityKeyIdentifier => {
-            extensions.authority_key_identifier = Some(authority_key_identifier(value, undecoded)?);
+            extensions.authority_key_identifier = Some(authority_key_identifier(value)?);
         }
         Kind::SubjectKeyIdentifier => {
-            let decoded: SubjectKeyIdentifier = round_trip(value, undecoded)?;
+            let decoded: SubjectKeyIdentifier = round_trip(value)?;
             extensions.subject_key_identifier = Some(decoded.0.as_bytes().to_vec());
         }
         Kind::AuthorityInformationAccess => {
-            let decoded: AuthorityInfoAccessSyntax = round_trip(value, undecoded)?;
-            let descriptions = decoded
-                .0
-                .iter()
-                .map(|description| {
-                    Ok(AccessDescription {
-                        access_method: ObjectIdentifier::from_contents(
-                            description.access_method.as_bytes(),
-                        )?,
-                        access_location: name::general_name(&description.access_location)?,
-                    })
-                })
-                .collect::<Result<Vec<_>, Error>>()?;
+            let decoded: AuthorityInfoAccessSyntax = round_trip(value)?;
+            let descriptions = collect_all(decoded.0.iter().map(|description| {
+                // Both fields are converted before a refusal that is not
+                // supported is given.
+                let mut deferred = Deferred::default();
+                let method = deferred.take(ObjectIdentifier::from_contents(
+                    description.access_method.as_bytes(),
+                ))?;
+                let location = deferred.take(name::general_name(&description.access_location))?;
+                deferred.finish()?;
+                match (method, location) {
+                    (Some(access_method), Some(access_location)) => Ok(AccessDescription {
+                        access_method,
+                        access_location,
+                    }),
+                    _ => Err(Error::new(ErrorKind::Malformed, NOT_DECODED)),
+                }
+            }))?;
             extensions.authority_information_access = Some(non_empty(descriptions)?);
         }
         Kind::CrlDistributionPoints => {
-            extensions.crl_distribution_points = Some(crl_distribution_points(value, undecoded)?);
+            extensions.crl_distribution_points = Some(crl_distribution_points(value)?);
         }
         Kind::OcspNoCheck => {
             // RFC 6960, section 4.2.2.2.1: "The value of the extension SHALL
@@ -454,24 +538,13 @@ fn decode_one(
     Ok(())
 }
 
-/// What [`round_trip`] looks for when `x509-cert` refuses a value.
-struct Decoding {
-    /// Whether the value holds general names, where `[3]` and `[8]` are
-    /// `x400Address` and `registeredID`.
-    general_names: bool,
-    /// The gaps that only the decoder of the extension can find.
-    extra: Vec<Gap>,
-}
-
 /// Decodes `value` with `x509-cert` and checks that it encodes again to
 /// the same octets.
 ///
-/// When it does not, the refusal is not supported only if the valid
-/// encodings that `x509-cert` is known to refuse are the cause: the value
-/// with each of them replaced by a stand-in decodes and encodes again to
-/// the same octets (the note of 2026-11-29 in ADR-0011). Otherwise it is
-/// malformed.
-fn round_trip<T>(value: &[u8], decoding: Decoding) -> Result<T, Error>
+/// When it does not, the value is malformed here; the certificate is then
+/// classified as a whole, which can find the refusal not supported
+/// (ADR-0028, decision 3).
+fn round_trip<T>(value: &[u8]) -> Result<T, Error>
 where
     T: for<'a> Decode<'a, Error = der::Error> + Encode,
 {
@@ -480,16 +553,7 @@ where
         Ok(_) => Error::new(ErrorKind::Malformed, ROUND_TRIP),
         Err(error) => x509(&error),
     };
-    let mut found = gaps(value, decoding.general_names)?;
-    found.extend(decoding.extra);
-    let decodes = |bytes: &[u8]| {
-        T::from_der(bytes)
-            .ok()
-            .and_then(|decoded| decoded.to_der().ok())
-            .as_deref()
-            == Some(bytes)
-    };
-    Err(classify(value, found, decodes, original))
+    Err(original)
 }
 
 /// A refusal of `x509-cert`, located where `der` reports it.
@@ -523,8 +587,8 @@ struct WideBasicConstraints<'a> {
 }
 
 /// Decodes the basic constraints extension (RFC 5280, section 4.2.1.9).
-fn basic_constraints(value: &[u8], undecoded: Decoding) -> Result<BasicConstraints, Error> {
-    let decoded: X509BasicConstraints = match round_trip(value, undecoded) {
+fn basic_constraints(value: &[u8]) -> Result<BasicConstraints, Error> {
+    let decoded: X509BasicConstraints = match round_trip(value) {
         Ok(decoded) => decoded,
         Err(error) => {
             // x509-cert reads pathLenConstraint as a u8, but the field is
@@ -556,7 +620,7 @@ fn basic_constraints(value: &[u8], undecoded: Decoding) -> Result<BasicConstrain
 }
 
 /// Decodes the key usage extension (RFC 5280, section 4.2.1.3).
-fn key_usage(value: &[u8], undecoded: Decoding) -> Result<KeyUsage, Error> {
+fn key_usage(value: &[u8]) -> Result<KeyUsage, Error> {
     // The bits are read first, so that a bit that is not named, which
     // x509-cert drops, is not supported rather than malformed.
     let mut values = Values::new(value);
@@ -566,7 +630,7 @@ fn key_usage(value: &[u8], undecoded: Decoding) -> Result<KeyUsage, Error> {
         }
         _ => 0,
     };
-    let decoded: X509KeyUsage = round_trip(value, undecoded)?;
+    let decoded: X509KeyUsage = round_trip(value)?;
     // "When the keyUsage extension appears in a certificate, at least one
     // of the bits MUST be set to 1" (RFC 5280, section 4.2.1.3).
     if decoded.0.is_empty() {
@@ -577,34 +641,31 @@ fn key_usage(value: &[u8], undecoded: Decoding) -> Result<KeyUsage, Error> {
 
 /// Decodes the authority key identifier extension (RFC 5280,
 /// section 4.2.1.1).
-fn authority_key_identifier(
-    value: &[u8],
-    undecoded: Decoding,
-) -> Result<AuthorityKeyIdentifier, Error> {
-    let mut undecoded = undecoded;
-    undecoded.extra = match Values::new(value).next_value()? {
-        Some(sequence) => long_serials(&sequence, 0x82)?,
-        None => Vec::new(),
-    };
-    let decoded: X509AuthorityKeyIdentifier = round_trip(value, undecoded)?;
+fn authority_key_identifier(value: &[u8]) -> Result<AuthorityKeyIdentifier, Error> {
+    let decoded: X509AuthorityKeyIdentifier = round_trip(value)?;
     if decoded.authority_cert_issuer.is_some() != decoded.authority_cert_serial_number.is_some() {
         return Err(Error::new(ErrorKind::Malformed, ISSUER_WITHOUT_SERIAL));
     }
-    // The serial number of the issuer's certificate follows the rule of
-    // the serial number of a certificate (RFC 5280, section 4.1.2.2; DIV-15).
+    // Every structural rule runs before a refusal that is not supported is
+    // given: the issuer must hold a general name (RFC 5280,
+    // section 4.2.1.6), and the serial number of the issuer's certificate
+    // follows the rule of the serial number of a certificate (section
+    // 4.1.2.2; DIV-15).
+    let mut deferred = Deferred::default();
+    let authority_cert_issuer = match decoded.authority_cert_issuer.as_deref() {
+        Some(names) => deferred.take(name::general_names(names))?,
+        None => None,
+    };
     if let Some(serial) = &decoded.authority_cert_serial_number {
-        super::check_serial(serial.as_bytes())?;
+        deferred.take(super::check_serial(serial.as_bytes()))?;
     }
+    deferred.finish()?;
     Ok(AuthorityKeyIdentifier {
         key_identifier: decoded
             .key_identifier
             .as_ref()
             .map(|identifier| identifier.as_bytes().to_vec()),
-        authority_cert_issuer: decoded
-            .authority_cert_issuer
-            .as_deref()
-            .map(name::general_names)
-            .transpose()?,
+        authority_cert_issuer,
         authority_cert_serial_number: decoded
             .authority_cert_serial_number
             .as_ref()
@@ -614,45 +675,40 @@ fn authority_key_identifier(
 
 /// Decodes the CRL distribution points extension (RFC 5280,
 /// section 4.2.1.13).
-fn crl_distribution_points(
-    value: &[u8],
-    undecoded: Decoding,
-) -> Result<Vec<DistributionPoint>, Error> {
-    let mut undecoded = undecoded;
-    undecoded.extra = reason_gaps(value)?;
-    let decoded: CrlDistributionPoints = round_trip(value, undecoded)?;
-    let points = decoded
-        .0
-        .iter()
-        .map(|point| {
-            // "a DistributionPoint MUST NOT consist of only the reasons
-            // field; either distributionPoint or cRLIssuer MUST be present"
-            // (RFC 5280, section 4.2.1.13).
-            if point.distribution_point.is_none() && point.crl_issuer.is_none() {
-                return Err(Error::new(ErrorKind::Malformed, EMPTY_DISTRIBUTION_POINT));
-            }
-            let distribution_point = match &point.distribution_point {
-                None => None,
-                Some(X509DistributionPointName::FullName(names)) => {
-                    Some(DistributionPointName::FullName(name::general_names(names)?))
-                }
-                Some(X509DistributionPointName::NameRelativeToCRLIssuer(rdn)) => Some(
-                    DistributionPointName::NameRelativeToCrlIssuer(name::rdn(rdn)?),
-                ),
-            };
-            Ok(DistributionPoint {
-                distribution_point,
-                reasons: point.reasons.map(|reasons| ReasonFlags {
-                    bits: u32::from(reasons.bits()),
-                }),
-                crl_issuer: point
-                    .crl_issuer
-                    .as_deref()
-                    .map(name::general_names)
-                    .transpose()?,
-            })
+fn crl_distribution_points(value: &[u8]) -> Result<Vec<DistributionPoint>, Error> {
+    let decoded: CrlDistributionPoints = round_trip(value)?;
+    let points = collect_all(decoded.0.iter().map(|point| {
+        // "a DistributionPoint MUST NOT consist of only the reasons field;
+        // either distributionPoint or cRLIssuer MUST be present" (RFC 5280,
+        // section 4.2.1.13).
+        if point.distribution_point.is_none() && point.crl_issuer.is_none() {
+            return Err(Error::new(ErrorKind::Malformed, EMPTY_DISTRIBUTION_POINT));
+        }
+        // Both names are converted before a refusal that is not supported
+        // is given.
+        let mut deferred = Deferred::default();
+        let distribution_point = match &point.distribution_point {
+            None => None,
+            Some(X509DistributionPointName::FullName(names)) => deferred
+                .take(name::general_names(names))?
+                .map(DistributionPointName::FullName),
+            Some(X509DistributionPointName::NameRelativeToCRLIssuer(rdn)) => deferred
+                .take(name::rdn(rdn))?
+                .map(DistributionPointName::NameRelativeToCrlIssuer),
+        };
+        let crl_issuer = match point.crl_issuer.as_deref() {
+            Some(names) => deferred.take(name::general_names(names))?,
+            None => None,
+        };
+        deferred.finish()?;
+        Ok(DistributionPoint {
+            distribution_point,
+            reasons: point.reasons.map(|reasons| ReasonFlags {
+                bits: u32::from(reasons.bits()),
+            }),
+            crl_issuer,
         })
-        .collect::<Result<Vec<_>, Error>>()?;
+    }))?;
     non_empty(points)
 }
 
@@ -694,11 +750,132 @@ pub(super) fn long_serials(sequence: &Value<'_>, tag: u8) -> Result<Vec<Gap>, Er
     }
     let mut fields = Values::of(sequence);
     while let Some(field) = fields.next_value()? {
-        if field.tag == tag && field.contents.len() > super::MAXIMUM_SERIAL_OCTETS {
+        // An INTEGER in the fewest octets only (ITU-T X.690 (02/2021),
+        // clause 8.3.2): another is malformed, not a gap.
+        let minimal = !matches!(
+            field.contents,
+            [0x00, 0x00..=0x7f, ..] | [0xff, 0x80..=0xff, ..]
+        );
+        if field.tag == tag && minimal && field.contents.len() > super::MAXIMUM_SERIAL_OCTETS {
             found.push(Gap::at(&field, &[tag, 0x01, 0x01], super::SERIAL_TOO_LONG));
         }
     }
     Ok(found)
+}
+
+/// The values of an extension of `kind` that `x509-cert` keeps without
+/// knowing their type, in its general names and its relative names: the
+/// values of `otherName`, the attribute values of names, and the
+/// `DirectoryString` of `ediPartyName`. The other extensions that sigillum
+/// decodes hold none. Values of another shape are left alone.
+fn extension_slots(kind: Kind, value: &[u8]) -> Vec<Slot> {
+    let mut slots = Vec::new();
+    let Ok(Some(top)) = Values::new(value).next_value() else {
+        return slots;
+    };
+    if !top.constructed() {
+        return slots;
+    }
+    let mut fields = Values::of(&top);
+    while let Ok(Some(field)) = fields.next_value() {
+        match kind {
+            // authorityCertIssuer [1] GeneralNames.
+            Kind::AuthorityKeyIdentifier if field.tag == 0xa1 => {
+                reader::general_names_slots(&field, &mut slots);
+            }
+            // AccessDescription ::= SEQUENCE { accessMethod, accessLocation }.
+            Kind::AuthorityInformationAccess => {
+                if let Ok(location) = Values::of(&field).nth_value(1) {
+                    reader::general_name_slots(&location, &mut slots);
+                }
+            }
+            Kind::CrlDistributionPoints => {
+                let mut parts = Values::of(&field);
+                while let Ok(Some(part)) = parts.next_value() {
+                    match part.tag {
+                        // distributionPoint [0] EXPLICIT DistributionPointName.
+                        0xa0 => {
+                            if let Ok(name) = Values::of(&part).expect() {
+                                match name.tag {
+                                    0xa0 => reader::general_names_slots(&name, &mut slots),
+                                    0xa1 => reader::name_slots(&name, &mut slots),
+                                    _ => {}
+                                }
+                            }
+                        }
+                        // cRLIssuer [2] GeneralNames.
+                        0xa2 => reader::general_names_slots(&part, &mut slots),
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    slots
+}
+
+/// The offsets in `value` of the SET OF values that the schema of `kind`
+/// puts under an implicit tag: the `nameRelativeToCRLIssuer` of each
+/// distribution point, `[1] IMPLICIT RelativeDistinguishedName` inside
+/// `[0] EXPLICIT DistributionPointName` (RFC 5280, section 4.2.1.13, and
+/// Appendix A.2). No other extension that sigillum decodes holds one: the
+/// names of a `directoryName` are under an explicit tag. Values of
+/// another shape are left to `x509-cert`.
+fn implicit_sets(kind: Kind, value: &[u8]) -> Vec<usize> {
+    let mut found = Vec::new();
+    if kind != Kind::CrlDistributionPoints {
+        return found;
+    }
+    let mut top = Values::new(value);
+    let Ok(Some(list)) = top.next_value() else {
+        return found;
+    };
+    if !list.constructed() {
+        return found;
+    }
+    let mut points = Values::of(&list);
+    while let Ok(Some(point)) = points.next_value() {
+        if !point.constructed() {
+            continue;
+        }
+        let mut fields = Values::of(&point);
+        while let Ok(Some(field)) = fields.next_value() {
+            if field.tag != 0xa0 {
+                continue;
+            }
+            let mut names = Values::of(&field);
+            if let Ok(Some(name)) = names.next_value()
+                && name.tag == 0xa1
+            {
+                found.push(name.offset);
+            }
+        }
+    }
+    found
+}
+
+/// Checks that the SET OF value at `offset` in `value` has its elements in
+/// ascending order of their encodings (ITU-T X.690 (02/2021),
+/// clause 11.6).
+fn check_set_of(value: &[u8], offset: usize) -> Result<(), Error> {
+    let Some(rest) = value.get(offset..) else {
+        return Ok(());
+    };
+    let Some(set) = Values::new(rest).next_value()? else {
+        return Ok(());
+    };
+    let mut elements = Values::of(&set);
+    let mut previous: Option<Value<'_>> = None;
+    while let Some(element) = elements.next_value()? {
+        if let Some(previous) = &previous
+            && set_order(previous.encoding, element.encoding).is_gt()
+        {
+            return Err(Error::new(ErrorKind::Malformed, SET_OF_ORDER).offset_by(location(offset)));
+        }
+        previous = Some(element);
+    }
+    Ok(())
 }
 
 /// The location of an offset.

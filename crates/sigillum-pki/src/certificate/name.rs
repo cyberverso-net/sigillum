@@ -8,15 +8,115 @@
 //! do not implement `PartialEq`, which would compare octets.
 
 use der::Encode as _;
-use x509_cert::ext::pkix::name::GeneralName as X509GeneralName;
+use x509_cert::ext::pkix::name::{DirectoryString, GeneralName as X509GeneralName};
 use x509_cert::name::{Name as X509Name, RelativeDistinguishedName as X509Rdn};
 
+use super::collect_all;
+use super::reader::Values;
 use crate::error::{Error, ErrorKind};
 use crate::oid::ObjectIdentifier;
 
 const EMPTY_RDN: &str = "a relative distinguished name has no attribute";
 const EMPTY_GENERAL_NAMES: &str = "a GeneralNames has no general name";
 const NOT_ENCODED: &str = "x509-cert does not encode a decoded name again";
+const EMPTY_DIRECTORY_STRING: &str = "a DirectoryString of an ediPartyName is empty";
+const ATTRIBUTE_SYNTAX: &str =
+    "an attribute value does not have the type or the size that RFC 5280 gives its attribute type";
+
+/// The syntax of an attribute value, by the ASN.1 module of RFC 5280,
+/// Appendix A.1.
+#[derive(Clone, Copy)]
+enum Syntax {
+    /// A choice of `DirectoryString`, `SIZE (1..ub-...)`: TeletexString,
+    /// PrintableString, UniversalString, UTF8String or BMPString.
+    Directory,
+    /// A PrintableString with `SIZE (lower..)`, or exactly `exact` octets.
+    Printable { lower: usize, exact: Option<usize> },
+    /// An IA5String with `SIZE (lower..)`.
+    Ia5 { lower: usize },
+}
+
+/// The attribute types of RFC 5280, Appendix A.1, with their syntax.
+/// The upper bounds `ub-*` are not applied (ADR-0028, decision 1).
+const SYNTAXES: [(&str, Syntax); 17] = [
+    // X520name.
+    ("2.5.4.41", Syntax::Directory),
+    ("2.5.4.4", Syntax::Directory),
+    ("2.5.4.42", Syntax::Directory),
+    ("2.5.4.43", Syntax::Directory),
+    ("2.5.4.44", Syntax::Directory),
+    // X520CommonName, X520LocalityName, X520StateOrProvinceName,
+    // X520OrganizationName, X520OrganizationalUnitName, X520Title and
+    // X520Pseudonym.
+    ("2.5.4.3", Syntax::Directory),
+    ("2.5.4.7", Syntax::Directory),
+    ("2.5.4.8", Syntax::Directory),
+    ("2.5.4.10", Syntax::Directory),
+    ("2.5.4.11", Syntax::Directory),
+    ("2.5.4.12", Syntax::Directory),
+    ("2.5.4.65", Syntax::Directory),
+    // X520dnQualifier ::= PrintableString.
+    (
+        "2.5.4.46",
+        Syntax::Printable {
+            lower: 0,
+            exact: None,
+        },
+    ),
+    // X520countryName ::= PrintableString (SIZE (2)).
+    (
+        "2.5.4.6",
+        Syntax::Printable {
+            lower: 2,
+            exact: Some(2),
+        },
+    ),
+    // X520SerialNumber ::= PrintableString (SIZE (1..ub-serial-number)).
+    (
+        "2.5.4.5",
+        Syntax::Printable {
+            lower: 1,
+            exact: None,
+        },
+    ),
+    // DomainComponent ::= IA5String.
+    ("0.9.2342.19200300.100.1.25", Syntax::Ia5 { lower: 0 }),
+    // EmailAddress ::= IA5String (SIZE (1..ub-emailaddress-length)).
+    ("1.2.840.113549.1.9.1", Syntax::Ia5 { lower: 1 }),
+];
+
+/// Checks the value of an attribute of `attribute_type`, as its DER
+/// `value`, against its syntax in RFC 5280, Appendix A.1: the type, a
+/// choice of DirectoryString, PrintableString or IA5String, and the lower
+/// bound, or the fixed size of countryName. The upper bounds `ub-*` are
+/// not applied, and an attribute type that Appendix A does not define is
+/// left to the checks of DER (ADR-0028, decision 1). A breach is a rule on
+/// the encoding, malformed.
+fn check_syntax(attribute_type: &ObjectIdentifier, value: &[u8]) -> Result<(), Error> {
+    let Some(syntax) = SYNTAXES
+        .iter()
+        .find(|(text, _)| ObjectIdentifier::known(text).as_ref() == Some(attribute_type))
+        .map(|&(_, syntax)| syntax)
+    else {
+        return Ok(());
+    };
+    let Ok(Some(read)) = Values::new(value).next_value() else {
+        return Err(Error::new(ErrorKind::Malformed, ATTRIBUTE_SYNTAX));
+    };
+    let len = read.contents.len();
+    let valid = match syntax {
+        Syntax::Directory => matches!(read.tag, 0x14 | 0x13 | 0x1c | 0x0c | 0x1e) && len >= 1,
+        Syntax::Printable { lower, exact } => {
+            read.tag == 0x13 && len >= lower && exact.is_none_or(|exact| len == exact)
+        }
+        Syntax::Ia5 { lower } => read.tag == 0x16 && len >= lower,
+    };
+    if valid {
+        Ok(())
+    } else {
+        Err(Error::new(ErrorKind::Malformed, ATTRIBUTE_SYNTAX))
+    }
+}
 
 /// Holds a distinguished name, the `Name` of RFC 5280, section 4.1.2.4: a
 /// sequence of relative distinguished names, from the most significant.
@@ -138,26 +238,25 @@ pub enum GeneralName {
 ///
 /// Errors have no location; the caller locates them.
 pub(super) fn name(decoded: &X509Name, der: Vec<u8>) -> Result<Name, Error> {
-    let rdns = decoded.iter_rdn().map(rdn).collect::<Result<Vec<_>, _>>()?;
+    let rdns = collect_all(decoded.iter_rdn().map(rdn))?;
     Ok(Name { der, rdns })
 }
 
 /// Converts a relative distinguished name that `x509-cert` decoded. It
 /// holds at least one attribute.
 pub(super) fn rdn(decoded: &X509Rdn) -> Result<RelativeDistinguishedName, Error> {
-    let attributes = decoded
-        .as_ref()
-        .iter()
-        .map(|attribute| {
-            Ok(AttributeTypeAndValue {
-                attribute_type: ObjectIdentifier::from_contents(attribute.oid.as_bytes())?,
-                value: attribute.value.to_der().map_err(not_encoded)?,
-            })
-        })
-        .collect::<Result<Vec<_>, Error>>()?;
-    if attributes.is_empty() {
+    if decoded.as_ref().is_empty() {
         return Err(Error::new(ErrorKind::Malformed, EMPTY_RDN));
     }
+    let attributes = collect_all(decoded.as_ref().iter().map(|attribute| {
+        let value = attribute.value.to_der().map_err(not_encoded)?;
+        let attribute_type = ObjectIdentifier::from_contents(attribute.oid.as_bytes())?;
+        check_syntax(&attribute_type, &value)?;
+        Ok(AttributeTypeAndValue {
+            attribute_type,
+            value,
+        })
+    }))?;
     Ok(RelativeDistinguishedName { attributes })
 }
 
@@ -168,7 +267,7 @@ pub(super) fn general_names(decoded: &[X509GeneralName]) -> Result<Vec<GeneralNa
     if decoded.is_empty() {
         return Err(Error::new(ErrorKind::Malformed, EMPTY_GENERAL_NAMES));
     }
-    decoded.iter().map(general_name).collect()
+    collect_all(decoded.iter().map(general_name))
 }
 
 /// Converts a general name that `x509-cert` decoded.
@@ -179,16 +278,25 @@ pub(super) fn general_names(decoded: &[X509GeneralName]) -> Result<Vec<GeneralNa
 /// (ADR-0024, rule 4.4).
 pub(super) fn general_name(decoded: &X509GeneralName) -> Result<GeneralName, Error> {
     Ok(match decoded {
-        X509GeneralName::OtherName(other) => GeneralName::OtherName {
-            type_id: ObjectIdentifier::from_contents(other.type_id.as_bytes())?,
-            value: other.value.to_der().map_err(not_encoded)?,
-        },
+        X509GeneralName::OtherName(other) => {
+            let value = other.value.to_der().map_err(not_encoded)?;
+            GeneralName::OtherName {
+                type_id: ObjectIdentifier::from_contents(other.type_id.as_bytes())?,
+                value,
+            }
+        }
         X509GeneralName::Rfc822Name(text) => GeneralName::Rfc822Name(text.as_str().to_owned()),
         X509GeneralName::DnsName(text) => GeneralName::DnsName(text.as_str().to_owned()),
         X509GeneralName::DirectoryName(directory) => {
             GeneralName::DirectoryName(name(directory, directory.to_der().map_err(not_encoded)?)?)
         }
-        X509GeneralName::EdiPartyName(_) => {
+        // Every choice of DirectoryString has SIZE (1..MAX) (RFC 5280,
+        // section 4.1.2.4), for nameAssigner and partyName (section
+        // 4.2.1.6), a rule on the encoding (ADR-0028, decision 1).
+        X509GeneralName::EdiPartyName(edi) => {
+            if edi.name_assigner.iter().chain([&edi.party_name]).any(empty) {
+                return Err(Error::new(ErrorKind::Malformed, EMPTY_DIRECTORY_STRING));
+            }
             GeneralName::EdiPartyName(decoded.to_der().map_err(not_encoded)?)
         }
         X509GeneralName::UniformResourceIdentifier(text) => {
@@ -206,4 +314,9 @@ pub(super) fn general_name(decoded: &X509GeneralName) -> Result<GeneralName, Err
 /// not expected.
 fn not_encoded(_: der::Error) -> Error {
     Error::new(ErrorKind::Malformed, NOT_ENCODED)
+}
+
+/// Whether a DirectoryString holds no character.
+fn empty(string: &DirectoryString) -> bool {
+    string.value().is_empty()
 }

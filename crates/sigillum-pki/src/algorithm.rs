@@ -463,6 +463,14 @@ impl SignatureAlgorithm {
         identifier::decode_signature(der, limits)
     }
 
+    /// Decodes a signature `AlgorithmIdentifier` as [`Self::from_der`]
+    /// does, without its size limit: for a value with stand-ins in place
+    /// of encodings that cannot be decoded, which can make it longer than
+    /// the original, whose size the caller has checked against the limit.
+    pub(crate) fn from_substituted_der(der: &[u8], limits: &Limits) -> Result<Self, Error> {
+        identifier::decode_signature(der, limits)
+    }
+
     /// Encodes the DER `AlgorithmIdentifier` of the signature algorithm,
     /// with the parameters of the module documentation. For RSASSA-PSS,
     /// fields with their default values are left out, as DER requires
