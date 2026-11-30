@@ -3,8 +3,7 @@
 //! This crate will provide, in phase 1 of the roadmap:
 //!
 //! - the cryptographic policy for digests and signatures;
-//! - X.509 certificate parsing and path building to a caller-supplied trust anchor
-//!   (RFC 5280);
+//! - X.509 path building to a caller-supplied trust anchor (RFC 5280);
 //! - OCSP (RFC 6960) and CRL (RFC 5280) processing for embedding revocation data;
 //! - RFC 3161 timestamp requests and responses;
 //! - the `Signer` interface, through which private-key operations are delegated to a
@@ -53,6 +52,18 @@
 //!   computed only for lookup identifiers, by
 //!   [`DigestAlgorithm::lookup_digest`].
 //!
+//! It decodes certificates from untrusted DER (RFC 5280, sections 4.1 and
+//! 4.2):
+//!
+//! - [`Certificate`], decoded by `x509-cert` under the size limit of
+//!   [`InputKind::Certificate`] and the length walk, encoded again to the
+//!   octets it was read from, and checked by the structural rules of
+//!   RFC 5280, with its names as [`Name`], its validity as [`Validity`] of
+//!   [`X509Time`], which covers 1950 to 9999, its public key as the DER of
+//!   its `SubjectPublicKeyInfo`, and the extensions that path validation
+//!   and revocation need. The critical extensions it does not recognise
+//!   are recorded for path validation (threat K8).
+//!
 //! It provides what `prepare`, `assemble` and `resume` share across the
 //! format crates (ADR-0026, decisions 5 and 6):
 //!
@@ -82,6 +93,7 @@
 #![forbid(unsafe_code)]
 
 mod algorithm;
+mod certificate;
 mod context;
 pub mod der_walk;
 mod error;
@@ -96,6 +108,11 @@ mod time;
 pub use algorithm::{
     DigestAlgorithm, EllipticCurve, ExcludedDigest, ExcludedSignature, Hasher, SignatureAlgorithm,
 };
+pub use certificate::{
+    AccessDescription, AttributeTypeAndValue, AuthorityKeyIdentifier, BasicConstraints,
+    Certificate, CertificateVersion, DistributionPoint, DistributionPointName, GeneralName,
+    KeyUsage, KeyUsageBit, Name, ReasonFlag, ReasonFlags, RelativeDistinguishedName, Validity,
+};
 pub use context::Context;
 pub use error::{Error, ErrorKind, JsonPointer, JsonPointerToken, Location};
 pub use key::{PublicKey, PublicKeyType};
@@ -103,4 +120,4 @@ pub use limits::{EncodingKind, InputKind, Limits};
 pub use oid::ObjectIdentifier;
 pub use signature_value::{SignatureEncoding, SignatureValue};
 pub use state::{StateField, StateLayout, StateStep, StateValue};
-pub use time::UnixTime;
+pub use time::{UnixTime, X509Time};

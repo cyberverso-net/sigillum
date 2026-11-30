@@ -66,3 +66,4 @@ When the lead maintainer accepts an ADR directly, without a *Proposed* stage, th
 | [0025](0025-build-phase-1-on-der-0-8.md) | Build phase 1 on the der 0.8 generation | Accepted |
 | [0026](0026-public-api-conventions.md) | Set the conventions of the public signing API | Accepted |
 | [0027](0027-jades-alongside-cades.md) | Develop JAdES alongside CAdES and PAdES | Accepted |
+| [0028](0028-classify-refused-certificate-encodings.md) | Classify refused certificate encodings as malformed or not supported | Proposed |

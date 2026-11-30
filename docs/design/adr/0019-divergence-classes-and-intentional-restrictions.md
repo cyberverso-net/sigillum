@@ -44,3 +44,7 @@ This ADR also decides one restriction of the third class. An Ed25519 public key 
 ## Consequences
 
 conformance.md lists the three classes and links this ADR. Each entry in divergences.md names its class: the clause for the first, the report for the second, the deciding ADR for the third. The differential harness needs a way to mark a fixture's DSS result as an expected divergence. Phase 1 stories for Ed25519 include a fixture with a small-order public key.
+
+## Notes
+
+- **2026-11-29.** On condition 3.2: [ADR-0028](0028-classify-refused-certificate-encodings.md) (Proposed), decision 3, makes an exception for certificates. A certificate with valid encodings that `x509-cert` 0.3.0 or `der` 0.8.3 refuses, of two or more kinds, two or more of a kind off its closed list, one together with any other refusal as not supported, or one inside the parameters of a signature algorithm whose stand-in causes a refusal of the lookup of the algorithm, is malformed rather than not supported, for the cost and risk of a combined classification. This note does not change the record above.

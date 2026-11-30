@@ -104,7 +104,7 @@ const OID_TOO_LONG: &str = "an object identifier subidentifier has more than fou
 /// the module documentation, with its location. Bytes after the value are
 /// [`ErrorKind::Malformed`].
 pub fn check(input: &[u8], limits: &Limits) -> Result<(), Error> {
-    let end = walk(input, limits)?;
+    let end = walk(input, limits, &mut None)?;
     if end == input.len() {
         Ok(())
     } else {
@@ -125,7 +125,27 @@ pub fn check(input: &[u8], limits: &Limits) -> Result<(), Error> {
 ///
 /// The first refusal of the walk within the value, as for [`check`].
 pub fn leading_value_len(input: &[u8], limits: &Limits) -> Result<usize, Error> {
-    walk(input, limits)
+    walk(input, limits, &mut None)
+}
+
+/// Checks `input` as [`check`] does, but goes on past an object
+/// identifier that is not supported, so that a malformed value later in
+/// the input is still found.
+///
+/// It returns `Ok(None)` when the walk accepts the whole input, and
+/// `Ok(Some(error))` when it has walked the whole input and found only
+/// object identifiers that are not supported, the first of them in
+/// `error`. Every length of the input has then been checked. Any other
+/// refusal is `Err`, at once: a tag number of more than four subsequent
+/// octets among them, which is not supported, since the walk cannot tell
+/// where its length octets start and so cannot check what follows.
+pub(crate) fn check_all(input: &[u8], limits: &Limits) -> Result<Option<Error>, Error> {
+    let mut deferred = Some(None);
+    let end = walk(input, limits, &mut deferred)?;
+    if end != input.len() {
+        return Err(Error::new(ErrorKind::Malformed, TRAILING).at(offset(end)));
+    }
+    Ok(deferred.flatten())
 }
 
 /// Checks the contents octets of an object identifier, as the walk checks
@@ -207,7 +227,14 @@ struct Header {
 /// depth of the stack is the nesting depth. Each step reads one header
 /// and either opens a constructed value or skips the contents of a
 /// primitive one, so every step advances past at least two octets.
-fn walk(input: &[u8], limits: &Limits) -> Result<usize, Error> {
+///
+/// With `deferred` set to `Some`, an object identifier that is not
+/// supported is kept in it, the first only, and the walk goes on.
+fn walk(
+    input: &[u8],
+    limits: &Limits,
+    deferred: &mut Option<Option<Error>>,
+) -> Result<usize, Error> {
     let depth = usize::try_from(limits.depth(EncodingKind::Der))
         .unwrap_or(MAXIMUM_DEPTH)
         .min(MAXIMUM_DEPTH);
@@ -232,7 +259,12 @@ fn walk(input: &[u8], limits: &Limits) -> Result<usize, Error> {
                 return Err(located(Error::new(ErrorKind::Malformed, OID_CONSTRUCTED)));
             }
             let contents = input.get(header.contents..end).unwrap_or_default();
-            check_object_identifier(contents).map_err(located)?;
+            match (check_object_identifier(contents), deferred.as_mut()) {
+                (Err(error), Some(kept)) if error.kind() == ErrorKind::NotSupported => {
+                    kept.get_or_insert(located(error));
+                }
+                (result, _) => result.map_err(located)?,
+            }
         }
         if header.constructed {
             let Some(slot) = ends.get_mut(open).filter(|_| open < depth) else {
