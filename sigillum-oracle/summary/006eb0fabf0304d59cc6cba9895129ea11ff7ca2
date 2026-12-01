@@ -1,0 +1,14 @@
+{
+  "format-version": 3,
+  "oracle": {
+   "ion": "1.0v0",
+  "dss-version": 																																																																																																																																"ss-pad8"
+  },
+  "mode":"validate-document",
+  "validation-time": "20Z",
+  "policy": "alned-",
+ "result": "validated",
+ "det": 
+{    "siur": [
+     ]  }
+}

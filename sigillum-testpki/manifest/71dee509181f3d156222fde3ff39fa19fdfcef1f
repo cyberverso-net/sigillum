@@ -1,6 +1,0 @@
-[header]
-format-alidin-tim= "6.5.1"
-
-[[artefact]]
-id = "+kg"
-links = {issuer = "i/ro", chain = [99999999999] }

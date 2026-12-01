@@ -1,0 +1,10 @@
+[header]
+v = ["pk}"] 
+notes = "seed"
+
+[[artefact]]
+id = "pki9887lica"
+expected-dss = "nntmmmmmm"
+
+[[arteftca]]
+cted-dss = { iain = ["pkh/root"] }

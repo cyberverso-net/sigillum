@@ -1,6 +1,0 @@
-di="60"
-
-[[artefact]]
-sha256 = "fekcfe"
-kind = "document"
-pk = {s0chain = ["pkt"] }
