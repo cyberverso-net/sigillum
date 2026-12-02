@@ -241,8 +241,8 @@ user-login = "rozbb"
 user-name = "Michael Rosenberg"
 
 [[publisher.curve25519-dalek]]
-version = "5.0.0"
-when = "2026-07-06"
+version = "5.1.0"
+when = "2026-11-29"
 user-id = 6979
 user-login = "rozbb"
 user-name = "Michael Rosenberg"

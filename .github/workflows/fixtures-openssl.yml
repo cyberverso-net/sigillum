@@ -75,13 +75,18 @@ jobs:
           make -j"$(nproc)" build_programs
           ./apps/openssl version
           echo "OPENSSL=$PWD/apps/openssl" >> "$GITHUB_ENV"
-      - name: Build sigillum-testpki and its OpenSSL tests
+      - name: Build sigillum-testpki and the OpenSSL tests
         run: |
           cargo build --locked -p sigillum-testpki
           tests=$(cargo test --locked -p sigillum-testpki --test openssl --no-run --message-format=json \
             | jq -r 'select(.reason == "compiler-artifact" and .target.name == "openssl" and .profile.test) | .executable')
           test -x "$tests"
           echo "OPENSSL_TESTS=$tests" >> "$GITHUB_ENV"
+          # The cross-check of the certificates that sigillum-pki decodes.
+          certificates=$(cargo test --locked -p sigillum-pki --test certificate --no-run --message-format=json \
+            | jq -r 'select(.reason == "compiler-artifact" and .target.name == "certificate" and .profile.test) | .executable')
+          test -x "$certificates"
+          echo "CERTIFICATE_TESTS=$certificates" >> "$GITHUB_ENV"
       # The checks are built with network access and run in a network
       # namespace without it.
       - name: Verify the corpus with OpenSSL, without network
@@ -89,7 +94,7 @@ jobs:
           OTHER: ${{ matrix.version }}
         run: |
           offline() {
-            sudo unshare --net -- runuser -u "$(id -un)" -- env "PATH=$PATH" "SIGILLUM_TESTPKI_OPENSSL=$OPENSSL" SIGILLUM_TESTPKI_OPENSSL_REQUIRED=1 "$@"
+            sudo unshare --net -- runuser -u "$(id -un)" -- env "PATH=$PATH" "SIGILLUM_TESTPKI_OPENSSL=$OPENSSL" SIGILLUM_TESTPKI_OPENSSL_REQUIRED=1 "SIGILLUM_PKI_OPENSSL=$OPENSSL" SIGILLUM_PKI_OPENSSL_REQUIRED=1 "$@"
           }
           offline true
           for url in https://github.com https://1.1.1.1; do
@@ -103,4 +108,7 @@ jobs:
           else
             offline target/debug/sigillum-testpki verify --openssl --openssl-program "$OPENSSL"
             offline "$OPENSSL_TESTS"
+            # Exactly the one test, and it must run, not be filtered out.
+            offline "$CERTIFICATE_TESTS" --exact the_fields_are_those_that_openssl_reads | tee "$RUNNER_TEMP/certificate-tests.log"
+            grep -q " 1 passed" "$RUNNER_TEMP/certificate-tests.log"
           fi

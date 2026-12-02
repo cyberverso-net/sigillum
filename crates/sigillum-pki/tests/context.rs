@@ -114,3 +114,36 @@ fn limits_and_relaxations_are_set_explicitly() -> TestResult {
     assert!(context.allows_lower_level_on_unknown_revocation());
     Ok(())
 }
+
+#[test]
+fn certificate_times_cover_1950_to_9999() -> TestResult {
+    use sigillum_pki::X509Time;
+    assert_eq!(X509Time::MIN_SECONDS, -631_152_000);
+    assert_eq!(X509Time::MAX_SECONDS, 253_402_300_799);
+    for seconds in [X509Time::MIN_SECONDS, -1, 0, X509Time::MAX_SECONDS] {
+        assert_eq!(
+            X509Time::from_unix_seconds(seconds)?.unix_seconds(),
+            seconds
+        );
+    }
+    for seconds in [
+        X509Time::MIN_SECONDS - 1,
+        X509Time::MAX_SECONDS + 1,
+        i64::MIN,
+        i64::MAX,
+    ] {
+        let refused = X509Time::from_unix_seconds(seconds).err();
+        assert_eq!(
+            refused.as_ref().map(|e| e.kind()),
+            Some(ErrorKind::InvalidInput)
+        );
+        assert_eq!(refused.and_then(|e| e.location().cloned()), None);
+    }
+    // Before 1970 orders before every caller time.
+    assert!(X509Time::from_unix_seconds(-1)? < X509Time::from(UnixTime::from_seconds(0)?));
+    for seconds in [0, SIGNING, UnixTime::MAX_SECONDS] {
+        let time = X509Time::from(UnixTime::from_seconds(seconds)?);
+        assert_eq!(time.unix_seconds(), i64::try_from(seconds)?);
+    }
+    Ok(())
+}
