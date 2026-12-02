@@ -4,6 +4,7 @@
 //! The rules that decoding applies are listed in the documentation of
 //! [`Certificate`].
 
+mod deviation;
 mod extension;
 mod name;
 mod reader;
@@ -14,6 +15,7 @@ use der::{Decode as _, Encode as _};
 use x509_cert::Certificate as X509Certificate;
 use x509_cert::certificate::Version as X509Version;
 
+pub use deviation::{Deviation, DeviationKind};
 pub use extension::{
     AccessDescription, AuthorityKeyIdentifier, BasicConstraints, DistributionPoint,
     DistributionPointName, KeyUsage, KeyUsageBit, ReasonFlag, ReasonFlags,
@@ -21,7 +23,7 @@ pub use extension::{
 pub use name::{AttributeTypeAndValue, GeneralName, Name, RelativeDistinguishedName};
 
 use self::extension::{Encoded, Extensions};
-use self::reader::{Gap, Slot, Value, Values};
+use self::reader::{FreshOid, Gap, Slot, Substituted, Value, Values};
 use crate::algorithm::SignatureAlgorithm;
 use crate::der_walk;
 use crate::error::{Error, ErrorKind, Location};
@@ -120,12 +122,12 @@ impl Validity {
 /// | 1 | The size limit of [`InputKind::Certificate`] (ADR-0024, rule 1) | [`LimitExceeded`](ErrorKind::LimitExceeded) |
 /// | 2 | The length walk of [`der_walk`], at the DER depth of the limits (ADR-0024, rule 2) | As the walk refuses |
 /// | 3 | At most [`MAXIMUM_VALUES`](Certificate::MAXIMUM_VALUES) DER values in the certificate and in the values of all its extensions | [`NotSupported`](ErrorKind::NotSupported) |
-/// | 4 | Decoding by `x509-cert` 0.3, and encoding again to the octets read, which refuses what `x509-cert` accepts but DER forbids, such as a default value written out (ITU-T X.690 (02/2021), clause 11.5) or a relative distinguished name out of order (clause 11.6) | [`NotSupported`](ErrorKind::NotSupported) when the valid encodings listed below are the cause, by the rule given there, [`Malformed`](ErrorKind::Malformed) otherwise |
-/// | 5 | The contents of every value that `x509-cert` keeps as it is, such as attribute values and the parameters of algorithms, by the rules of DER for its universal type, listed below | [`Malformed`](ErrorKind::Malformed), or [`NotSupported`](ErrorKind::NotSupported) for a type that sigillum does not check |
-/// | 6 | The structural rules of RFC 5280, section 4.1, listed below | [`Malformed`](ErrorKind::Malformed), or [`NotSupported`](ErrorKind::NotSupported) for a rule for CAs |
-/// | 7 | The signature algorithm, through [`SignatureAlgorithm::from_der`] | As it refuses |
+/// | 4 | Decoding by `x509-cert` 0.3, and encoding again to the octets read, which refuses what `x509-cert` accepts but DER forbids, such as a default value written out (ITU-T X.690 (02/2021), clause 11.5) or a relative distinguished name out of order (clause 11.6), except the deviations accepted with a record, listed below | [`NotSupported`](ErrorKind::NotSupported) when the valid encodings listed below are the cause, by the rule given there, [`Malformed`](ErrorKind::Malformed) otherwise |
+/// | 5 | The contents of every value that `x509-cert` keeps as it is, such as attribute values and the parameters of algorithms, by the rules of DER for its universal type, listed below | [`Malformed`](ErrorKind::Malformed), or [`NotSupported`](ErrorKind::NotSupported) for a type that sigillum does not check; a character outside the set of its type is recorded |
+/// | 6 | The structural rules of RFC 5280, section 4.1, listed below | [`Malformed`](ErrorKind::Malformed), or [`NotSupported`](ErrorKind::NotSupported) for a rule for CAs; a breach of the syntax of an attribute is recorded |
+/// | 7 | The signature algorithm, through [`SignatureAlgorithm::from_der`], with the two differences for certificates of its module documentation | As it refuses |
 /// | 8 | The names, with every attribute type through [`ObjectIdentifier::from_contents`] | As it refuses, or [`Malformed`](ErrorKind::Malformed) |
-/// | 9 | Each extension, with each `extnValue` walked before it is decoded and its contents checked as in step 5, as listed below | As listed |
+/// | 9 | Each extension, with each `extnValue` walked before it is decoded, and, when it is recognised, its contents checked as in step 5, as listed below | As listed |
 ///
 /// # Structure
 ///
@@ -136,7 +138,7 @@ impl Validity {
 /// | The serial number is of at most 20 octets, 21 with a leading zero octet; otherwise not supported, a rule for CAs (DIV-15). Zero and negative values are accepted and kept as encoded | RFC 5280, section 4.1.2.2 |
 /// | The issuer is not empty | RFC 5280, section 4.1.2.4 |
 /// | Every relative distinguished name holds at least one attribute | RFC 5280, section 4.1.2.4 (`SET SIZE (1..MAX)`) |
-/// | In every name, the issuer, the subject, a `directoryName` and a `nameRelativeToCRLIssuer`, an attribute value of a standard attribute type has the type and the lower or fixed size of its syntax: a choice of `DirectoryString`, not empty, for the common name and the other `X520` names; PrintableString for countryName (exactly 2 characters), serialNumber (not empty) and dnQualifier; IA5String for domainComponent and emailAddress (not empty). The upper bounds `ub-*` are not applied, and other attribute types are not checked (DIV-19) | RFC 5280, Appendix A.1; ADR-0028, decision 1 |
+/// | In every name, the issuer, the subject, a `directoryName` and a `nameRelativeToCRLIssuer`, an attribute value of a standard attribute type has the type and the lower or fixed size of its syntax: a choice of `DirectoryString`, not empty, for the common name and the other `X520` names; PrintableString for countryName (exactly 2 characters), serialNumber (not empty) and dnQualifier; IA5String for domainComponent and emailAddress (not empty). A value that breaks it is accepted with a record (ADR-0028, decision 1). The upper bounds `ub-*` are not applied, and other attribute types are not checked | RFC 5280, Appendix A.1; ADR-0028, decision 1 |
 /// | The unique identifiers, BIT STRINGs under implicit tags, have their unused bits set to zero | ITU-T X.690 (02/2021), clause 11.2.1 |
 /// | The signature value states no unused bit: every signature algorithm in scope gives an octet string, which fills the BIT STRING | RFC 3279, sections 2.2.1 and 2.2.3; RFC 4055, section 3.2; RFC 5480, Appendix A; RFC 8410, section 6 |
 /// | `extensions` holds at least one extension, and no extension appears twice | RFC 5280, sections 4.1 (`SIZE (1..MAX)`) and 4.2 |
@@ -144,28 +146,40 @@ impl Validity {
 /// # Contents
 ///
 /// `x509-cert` keeps some values as they are: the attribute values of
-/// names, the parameters of algorithms, the values of `otherName`, and
-/// the values of the extensions it does not decode. Their contents, and
-/// those of every other value of the certificate and of each extension
-/// value, are checked by the rules of DER: identifier and length octets
-/// in the fewest octets, and, for their universal type, a BOOLEAN of `00`
-/// or `FF`, INTEGERs in the fewest octets, BIT STRINGs with their unused
-/// bits zero, empty NULLs, object identifiers through
-/// [`ObjectIdentifier::from_contents`], UTF-8, the character sets of
-/// NumericString, PrintableString, IA5String and VisibleString, BMPStrings
-/// of cells of the Basic Multilingual Plane, UTCTime and GeneralizedTime
-/// in their DER forms, and a SET in ascending order of its elements, as
-/// a SET OF, or, when the tags of its elements differ, in the canonical
-/// order of its tags, as a SET (ITU-T X.690 (02/2021), clauses 8, 10.3
-/// and 11; ITU-T X.680 (02/2021), clauses 8.6, 41 and 47). A universal type that sigillum does not check, such as REAL,
-/// is not supported; RELATIVE-OID, VideotexString and GeneralString are
-/// among them (DIV-17). The character sets refuse strings that some
-/// certificates carry, such as `*.example` as a PrintableString (DIV-18).
+/// names, the parameters of algorithms and the values of `otherName`.
+/// Their contents, and those of every other value of the certificate and
+/// of each recognised extension value, are checked by the rules of DER:
+/// identifier and length octets in the fewest octets, and, for their
+/// universal type, a BOOLEAN of `00` or `FF`, INTEGERs in the fewest
+/// octets, BIT STRINGs with their unused bits zero, empty NULLs, object
+/// identifiers through [`ObjectIdentifier::from_contents`], UTF-8, the
+/// character sets of NumericString, PrintableString, IA5String and
+/// VisibleString, BMPStrings of cells of the Basic Multilingual Plane,
+/// UTCTime and GeneralizedTime in their DER forms, and a SET in ascending
+/// order of its elements, as a SET OF, or, when the tags of its elements
+/// differ, in the canonical order of its tags, as a SET (ITU-T X.690
+/// (02/2021), clauses 8, 10.3 and 11; ITU-T X.680 (02/2021), clauses 8.6,
+/// 41 and 47). A universal type that sigillum does not check, such as
+/// REAL, is not supported; RELATIVE-OID, VideotexString and GeneralString
+/// are among them (DIV-17). A character outside the set of its type, such
+/// as `*.example` as a PrintableString, is accepted with a record
+/// (DIV-18), and so are, in a BMPString, a surrogate, FFFE, FFFF, a
+/// signature FEFF in first place, and the control functions that ITU-T
+/// X.690 (02/2021), clause 8.23.9, names: ESCAPE, SHIFT OUT, SHIFT IN and
+/// SS3. No other control function is refused or recorded. A BMPString of
+/// an odd number of octets, a length impossible for the type, is
+/// malformed. Where `x509-cert` decodes a string itself, as in the
+/// IA5String general names and the `DirectoryString` of an
+/// `ediPartyName`, its own check of the character set still refuses it as
+/// malformed. None of this applies inside the value of an extension that
+/// sigillum does not recognise, which only the length walk, the count of
+/// values and the limits check.
 ///
 /// # Extensions
 ///
-/// Every `extnValue` passes the length walk before anything reads it,
-/// whether the extension is recognised or not (ADR-0024, rule 2). An
+/// Every `extnValue` passes the length walk, and counts towards
+/// [`MAXIMUM_VALUES`](Certificate::MAXIMUM_VALUES), before anything reads
+/// it, whether the extension is recognised or not (ADR-0024, rule 2). An
 /// object identifier in it with an arc of 2^28 or more is therefore not
 /// supported (DIV-2), even in an extension that this module does not
 /// decode, such as the certificate policies of
@@ -186,15 +200,15 @@ impl Validity {
 /// SEQUENCE SIZE (1..MAX) OF GeneralName`, RFC 5280, section 4.2.1.6),
 /// and the `nameAssigner` and `partyName` of an `ediPartyName` are not
 /// empty, as every choice of `DirectoryString` has `SIZE (1..MAX)`
-/// (section 4.1.2.4).
-/// The value of each recognised extension encodes again to the octets it
-/// was read from. An extension that is not recognised is not decoded, but
-/// its contents are checked. When it is critical, its identifier is
-/// recorded in
+/// (section 4.1.2.4). The value of each recognised extension encodes
+/// again to the octets it was read from. The value of an extension that
+/// is not recognised is checked by the length walk, the count of values
+/// and the limits only: its contents are not checked, and it holds no
+/// gap. When it is critical, its identifier is recorded in
 /// [`unrecognised_critical_extensions`](Certificate::unrecognised_critical_extensions),
 /// for path validation to refuse (RFC 5280, section 4.2; threat K8). The
-/// policy and name extensions and the subject alternative name are not yet
-/// recognised.
+/// policy and name extensions and the subject alternative name are not
+/// yet recognised.
 ///
 /// # Rules for CAs
 ///
@@ -250,10 +264,10 @@ impl Validity {
 ///   section 4.1.2.4; DIV-10);
 /// - a validity `UTCTime` of 1950 to 1969 (RFC 5280, section 4.1.2.5.1),
 ///   which the date type of `der` cannot hold (DIV-9);
-/// - a validity `GeneralizedTime` of a year before 2050, which RFC 5280,
-///   section 4.1.2.5, requires applications to process, and which
-///   `x509-cert` encodes again as a `UTCTime`, or refuses before 1970
-///   (DIV-14).
+/// - a validity `GeneralizedTime` of a year before 1970, which RFC 5280,
+///   section 4.1.2.5, requires applications to process, and which the
+///   date type of `der` cannot hold (DIV-14); from 1970 to 2049 it is
+///   accepted with a record, as below.
 ///
 /// The kinds off the list are:
 ///
@@ -288,6 +302,46 @@ impl Validity {
 /// checked, outside a place where it is a gap (DIV-17), are not gaps: the
 /// decoder refuses them itself as not supported, and with a gap the
 /// certificate is malformed.
+///
+/// # Deviations accepted with a record
+///
+/// Some certificates in use carry encodings that DER or RFC 5280 forbid,
+/// each with one possible reading. The decoder accepts them under
+/// ADR-0028, decision 1, keeps the octets as given, and records each in
+/// [`deviations`](Certificate::deviations), named by [`DeviationKind`]:
+///
+/// | Deviation | Kind |
+/// | --- | --- |
+/// | A character outside the set of a string type, in a value the check of contents reads (DIV-18) | [`CharacterSet`](DeviationKind::CharacterSet) |
+/// | An attribute value that breaks the syntax of its standard type (ADR-0028, decision 1) | [`AttributeSyntax`](DeviationKind::AttributeSyntax) |
+/// | `ecdsa-with-SHA256`, `-SHA384` or `-SHA512` with NULL parameters (RFC 5758, section 3.2), recorded once for both signature algorithms | [`AlgorithmNullParameters`](DeviationKind::AlgorithmNullParameters) |
+/// | `cA` FALSE in the basic constraints, or `critical` FALSE in an extension, written out (ITU-T X.690 (02/2021), clause 11.5) | [`ExplicitDefault`](DeviationKind::ExplicitDefault) |
+/// | Trailing zero bits in a key usage (clause 11.2.2) | [`TrailingZeroBits`](DeviationKind::TrailingZeroBits) |
+/// | A validity `GeneralizedTime` of 1970 to 2049 without a fraction (RFC 5280, section 4.1.2.5; DIV-14) | [`EarlyGeneralizedTime`](DeviationKind::EarlyGeneralizedTime) |
+///
+/// Those that `x509-cert` cannot decode or encode again to the same
+/// octets, the last three, are decoded from a copy with each replaced by
+/// its canonical form; every check runs on that copy, an error is located
+/// in the input, and the certificate keeps the input. Each is detected
+/// only where the schema places it, in a value that follows the schema
+/// around it, and when it is otherwise valid DER, with the identifier and
+/// length octets of the value and of every value that encloses it in the
+/// fewest octets. A truncated value is refused as before everywhere.
+/// Outside the value of an extension that sigillum does not recognise, a
+/// BOOLEAN TRUE other than `FF`, a default value written out elsewhere in
+/// the schema of RFC 5280, other faults of a BIT STRING, a
+/// GeneralizedTime with a fraction and any header not in the fewest
+/// octets are refused as before, and so are parameters of
+/// `ecdsa-with-SHA256`, `-SHA384` and `-SHA512` other than absent or
+/// NULL. Three behaviours of the decoding of algorithms are unchanged and
+/// give no record: the `hashAlgorithm`, `maskGenAlgorithm` and
+/// `trailerField` of RSASSA-PSS parameters with their default values
+/// written out are accepted, as RFC 4055, section 3.1, requires of a
+/// verifier; a `saltLength` of 20 written out is accepted too; and the
+/// parameters of an excluded algorithm, such as `ecdsa-with-SHA224`, are
+/// not interpreted. A deviation never changes
+/// whether the certificate is accepted: with another fault, it is refused
+/// as it would be without the deviation.
 ///
 /// # Errors
 ///
@@ -326,6 +380,7 @@ pub struct Certificate {
     subject_public_key_info: Range<usize>,
     signature: Range<usize>,
     extensions: Extensions,
+    deviations: Vec<Deviation>,
 }
 
 /// Compares the octets of the certificates.
@@ -379,8 +434,56 @@ impl Certificate {
     ///   than [`MAXIMUM_VALUES`](Self::MAXIMUM_VALUES) values.
     pub fn from_der(der: &[u8], limits: &Limits) -> Result<Self, Error> {
         limits.check_input_size(InputKind::Certificate, der.len())?;
-        Self::decode(der, limits, Input::Original)
-            .map_err(|refusal| Self::classify(der, limits, refusal))
+        // The refusals given at once, the length walk, the depth and the
+        // count of values, of the certificate and of each extension value,
+        // run on the input as given before anything is allocated for its
+        // values. They hold for a canonical form too, which is never
+        // longer, deeper or of more values.
+        Self::exceptions(der, limits)?;
+        let rewrites = deviation::rewrites(der);
+        if rewrites.is_empty() {
+            return Self::decode(der, limits, Input::Original)
+                .map_err(|refusal| Self::classify(der, limits, refusal));
+        }
+        let gaps: Vec<Gap> = rewrites.iter().map(|rewrite| rewrite.gap.clone()).collect();
+        let canonical = Substituted::new(der, &gaps, &[])?;
+        match Self::decode(&canonical.bytes, limits, Input::Original) {
+            Ok(decoded) => decoded.restored(der, &canonical, &rewrites),
+            Err(refusal) => {
+                Err(canonical.locate(&Self::classify(&canonical.bytes, limits, refusal)))
+            }
+        }
+    }
+
+    /// The certificate decoded from `canonical`, the canonical form of
+    /// `der` with each of `rewrites` in place, with the octets of `der`:
+    /// its DER, the ranges of `tbsCertificate`, the serial number, the
+    /// public key and the signature value, and the DER of the issuer and
+    /// the subject. The rewrites change none of the values that the
+    /// decoder keeps or compares, other than these. The deviations found
+    /// in `canonical` are located in `der`, and those of the rewrites are
+    /// added, in order of offset.
+    fn restored(
+        mut self,
+        der: &[u8],
+        canonical: &Substituted,
+        rewrites: &[deviation::Rewrite],
+    ) -> Result<Self, Error> {
+        let parts = Parts::read(der)?;
+        self.der = der.to_vec();
+        self.tbs = range(&parts.tbs);
+        self.serial = contents_range(&parts.serial);
+        self.subject_public_key_info = range(&parts.subject_public_key_info);
+        self.signature = signature_range(&parts.signature);
+        self.issuer = self.issuer.with_der(parts.issuer.encoding.to_vec());
+        self.subject = self.subject.with_der(parts.subject.encoding.to_vec());
+        for found in &mut self.deviations {
+            *found = Deviation::new(found.kind(), canonical.original_offset(found.offset()));
+        }
+        self.deviations
+            .extend(rewrites.iter().map(|rewrite| rewrite.deviation));
+        self.deviations.sort_by_key(Deviation::offset);
+        Ok(self)
     }
 
     /// Decodes a certificate whose size the caller has checked, with no
@@ -417,9 +520,16 @@ impl Certificate {
             Err(error) => return Err(x509(&error)),
         };
         let mut deferred = Deferred::default();
+        let mut deviations = Vec::new();
         // x509-cert keeps attribute values, the parameters of algorithms
         // and other values as they are, so their contents are checked.
-        deferred.take(reader::check_contents(der))?;
+        if let Some(strings) = deferred.take(reader::check_contents(der))? {
+            deviations.extend(
+                strings
+                    .into_iter()
+                    .map(|at| Deviation::new(DeviationKind::CharacterSet, at)),
+            );
+        }
         let parts = Parts::read(der)?;
         let tbs = decoded.tbs_certificate();
 
@@ -429,16 +539,36 @@ impl Certificate {
         if parts.inner_algorithm.encoding != parts.outer_algorithm.encoding {
             return Err(malformed_at(ALGORITHMS_DIFFER, &parts.inner_algorithm));
         }
-        let signature_algorithm = match match input {
-            Input::Original => SignatureAlgorithm::from_der(parts.outer_algorithm.encoding, limits),
-            Input::Substituted | Input::AlgorithmStandIn => {
-                SignatureAlgorithm::from_substituted_der(parts.outer_algorithm.encoding, limits)
-            }
-        } {
+        // The outer algorithm equals the inner one octet for octet, so a
+        // deviation inside it is recorded once, at the inner one.
+        let outer = range(&parts.outer_algorithm);
+        deviations.retain(|found| {
+            usize::try_from(found.offset()).map_or(true, |at| !outer.contains(&at))
+        });
+        let substituted = !matches!(input, Input::Original);
+        let signature_algorithm = match SignatureAlgorithm::from_certificate_der(
+            parts.outer_algorithm.encoding,
+            limits,
+            substituted,
+        ) {
             Err(error) if algorithm_stand_in && error.kind() == ErrorKind::NotSupported => None,
-            result => deferred.take(
-                result.map_err(|error| error.offset_by(reader::offset(&parts.outer_algorithm))),
-            )?,
+            result => deferred
+                .take(
+                    result.map_err(|error| error.offset_by(reader::offset(&parts.outer_algorithm))),
+                )?
+                .map(|(algorithm, null_parameters)| {
+                    // Recorded once, at the parameters of the inner
+                    // algorithm, which the outer one equals.
+                    if null_parameters
+                        && let Ok(parameters) = Values::of(&parts.inner_algorithm).nth_value(1)
+                    {
+                        deviations.push(Deviation::new(
+                            DeviationKind::AlgorithmNullParameters,
+                            reader::offset(&parameters),
+                        ));
+                    }
+                    algorithm
+                }),
         };
 
         let version = match tbs.version() {
@@ -468,6 +598,10 @@ impl Certificate {
             name::name(tbs.subject(), parts.subject.encoding.to_vec())
                 .map_err(|error| error.offset_by(reader::offset(&parts.subject))),
         )?;
+        let mut name_slots = Vec::new();
+        reader::name_slots(&parts.issuer, &mut name_slots);
+        reader::name_slots(&parts.subject, &mut name_slots);
+        name::syntax_deviations(der, &name_slots, 0, &mut deviations);
 
         let validity = Validity {
             not_before: time(&tbs.validity().not_before, &parts.validity)?,
@@ -490,7 +624,13 @@ impl Certificate {
                 if encoded.is_empty() {
                     return Err(malformed_at(NO_EXTENSION, list));
                 }
-                extension::decode(&encoded, limits, &mut budget, &mut deferred)?
+                extension::decode(
+                    &encoded,
+                    limits,
+                    &mut budget,
+                    &mut deferred,
+                    &mut deviations,
+                )?
             }
             None => Extensions::default(),
         };
@@ -504,6 +644,7 @@ impl Certificate {
             }
             return Err(Error::new(ErrorKind::Malformed, STRUCTURE));
         };
+        deviations.sort_by_key(Deviation::offset);
         Ok(Self {
             der: der.to_vec(),
             tbs: range(&parts.tbs),
@@ -514,9 +655,9 @@ impl Certificate {
             validity,
             subject,
             subject_public_key_info: range(&parts.subject_public_key_info),
-            signature: contents_range(&parts.signature).start + 1
-                ..parts.signature.offset + parts.signature.encoding.len(),
+            signature: signature_range(&parts.signature),
             extensions,
+            deviations,
         })
     }
 
@@ -558,13 +699,18 @@ impl Certificate {
             .unwrap_or_default();
         let mut found = Vec::new();
         let mut sets = Vec::new();
+        // One stand-in for every unparsed object identifier, computed once
+        // for the whole classification.
+        let mut fresh = FreshOid::new(der);
         for extension in &encoded {
-            if let Err(error) = extension::certificate_gaps(extension, der, &mut found, &mut sets) {
+            if let Err(error) =
+                extension::certificate_gaps(extension, &mut fresh, &mut found, &mut sets)
+            {
                 return error;
             }
         }
         let slots = parts.as_ref().map(Parts::slots).unwrap_or_default();
-        match reader::gaps(der, &slots, der) {
+        match reader::gaps(der, &slots, &mut fresh) {
             Ok(gaps) => found.extend(gaps),
             Err(error) => return error,
         }
@@ -806,6 +952,21 @@ impl Certificate {
     pub fn unrecognised_critical_extensions(&self) -> &[ObjectIdentifier] {
         &self.extensions.unrecognised_critical
     }
+
+    /// Returns the deviations from DER and from RFC 5280 that the
+    /// certificate carries and that decoding accepted, in order of offset.
+    /// They are listed in the documentation of [`Certificate`], under
+    /// "Deviations accepted with a record", and named by [`DeviationKind`].
+    ///
+    /// This is the record of the decoder. Path validation (#136) is to turn
+    /// each into a conformance finding for the certificate, under
+    /// ADR-0017, decision 4, which never changes the indication. A
+    /// deviation never changes whether the certificate is accepted: a
+    /// certificate is refused or accepted as it would be without it.
+    #[must_use]
+    pub fn deviations(&self) -> &[Deviation] {
+        &self.deviations
+    }
 }
 
 /// The values of a certificate that the decoder locates.
@@ -904,8 +1065,11 @@ fn encoded_extensions<'a>(der: &'a [u8], list: &Value<'a>) -> Result<Vec<Encoded
         let mut fields = reader.within(&item);
         let id = fields.expect()?;
         let mut value = fields.expect()?;
-        let critical = value.tag == 0x01;
-        if critical {
+        // critical BOOLEAN DEFAULT FALSE (RFC 5280, section 4.1): TRUE only
+        // as FF, which the check of contents requires of a BOOLEAN.
+        let mut critical = false;
+        if value.tag == 0x01 {
+            critical = value.contents == [0xff];
             value = fields.expect()?;
         }
         encoded.push(Encoded {
@@ -1066,6 +1230,12 @@ const fn range(value: &Value<'_>) -> Range<usize> {
 /// The range of the contents of `value`.
 const fn contents_range(value: &Value<'_>) -> Range<usize> {
     value.contents_offset..value.contents_offset + value.contents.len()
+}
+
+/// The range of the octets of the signature value, a BIT STRING, after
+/// its initial octet.
+const fn signature_range(signature: &Value<'_>) -> Range<usize> {
+    contents_range(signature).start + 1..signature.offset + signature.encoding.len()
 }
 
 /// The octets of `range` in `der`.

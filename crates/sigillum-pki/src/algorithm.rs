@@ -60,6 +60,22 @@
 //! trailer field other than 1 is `Malformed`: RFC 4055, section 3.1, says
 //! "The value MUST be 1".
 //!
+//! The signature algorithm of a certificate is decoded with two
+//! differences, through [`Certificate::from_der`](crate::Certificate::from_der)
+//! only (ADR-0028, decision 1). RSASSA-PSS with a supported digest and
+//! valid parameters outside the closed list decodes to
+//! [`ExcludedSignature::RsaPssParameters`], refused where it is used, so
+//! that a certificate whose signature is never checked can be read: MGF1
+//! over any other digest that sigillum recognises, excluded ones such as
+//! SHA-1 or MD5 included, or a salt length other than the digest output
+//! length, absent (20) included. A mask generation function other than
+//! MGF1, or a digest that sigillum does not recognise, stays
+//! `NotSupported`, and a digest of the hash field that is excluded gives
+//! [`SignatureAlgorithm::RsaPss`] with it, as for every caller. ECDSA
+//! with SHA-256, SHA-384 or SHA-512 and NULL parameters decodes to its
+//! value, and the certificate records the deviation
+//! ([`DeviationKind::AlgorithmNullParameters`](crate::DeviationKind::AlgorithmNullParameters)).
+//!
 //! Decoding is an entry point for untrusted input, so it takes the
 //! [`Limits`] and refuses an identifier longer than the size limit of
 //! [`InputKind::AlgorithmIdentifier`] with [`ErrorKind::LimitExceeded`]
@@ -413,6 +429,20 @@ pub enum ExcludedSignature {
     /// SLH-DSA and HashSLH-DSA, 2.16.840.1.101.3.4.3.20 to .31 and .35 to
     /// .46 (NIST Computer Security Objects Register).
     SlhDsa,
+    /// RSASSA-PSS (RFC 4055, section 3.1) with a supported digest and valid
+    /// parameters outside the closed list of
+    /// [`SignatureAlgorithm::RsaPss`]: MGF1 over any other digest that
+    /// sigillum recognises, excluded ones such as SHA-1 or MD5 included, or
+    /// a salt length other than the digest output length, such as SHA-256
+    /// with a salt of 222 octets, or with the salt length absent, 20 by
+    /// default.
+    ///
+    /// Only the signature algorithm of a certificate decodes to it, through
+    /// [`Certificate::from_der`](crate::Certificate::from_der), so that a
+    /// certificate whose signature is never checked, such as a trust
+    /// anchor, can be read. [`SignatureAlgorithm::from_der`] refuses these
+    /// parameters as not supported.
+    RsaPssParameters,
 }
 
 /// Names an elliptic curve on which sigillum supports ECDSA, as the public
@@ -463,12 +493,32 @@ impl SignatureAlgorithm {
         identifier::decode_signature(der, limits)
     }
 
-    /// Decodes a signature `AlgorithmIdentifier` as [`Self::from_der`]
-    /// does, without its size limit: for a value with stand-ins in place
-    /// of encodings that cannot be decoded, which can make it longer than
-    /// the original, whose size the caller has checked against the limit.
-    pub(crate) fn from_substituted_der(der: &[u8], limits: &Limits) -> Result<Self, Error> {
-        identifier::decode_signature(der, limits)
+    /// Decodes the signature `AlgorithmIdentifier` of a certificate, as
+    /// [`Self::from_der`] does, with two differences that hold for
+    /// certificates only (ADR-0028, decision 1):
+    ///
+    /// - `ecdsa-with-SHA256`, `-SHA384` and `-SHA512` with NULL parameters,
+    ///   where RFC 5758, section 3.2, says "the encoding MUST omit the
+    ///   parameters field", decode to
+    ///   their value, and the second value returned is `true`, for the
+    ///   record of the deviation;
+    /// - RSASSA-PSS with parameters outside the closed list decodes to
+    ///   [`ExcludedSignature::RsaPssParameters`], which every operation
+    ///   refuses as not supported.
+    ///
+    /// With `substituted`, the size limit is not checked: the value holds
+    /// stand-ins in place of encodings that cannot be decoded, which can
+    /// make it longer than the original, whose size the caller has checked
+    /// against the limit.
+    pub(crate) fn from_certificate_der(
+        der: &[u8],
+        limits: &Limits,
+        substituted: bool,
+    ) -> Result<(Self, bool), Error> {
+        if !substituted {
+            limits.check_input_size(InputKind::AlgorithmIdentifier, der.len())?;
+        }
+        identifier::decode_certificate_signature(der, limits)
     }
 
     /// Encodes the DER `AlgorithmIdentifier` of the signature algorithm,

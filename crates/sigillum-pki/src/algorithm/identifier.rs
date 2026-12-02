@@ -502,6 +502,43 @@ pub(super) fn decode_signature(der: &[u8], limits: &Limits) -> Result<SignatureA
     Ok(algorithm)
 }
 
+/// Decodes the signature `AlgorithmIdentifier` of a certificate, as
+/// [`decode_signature`] does, and also, with `true`, ECDSA with SHA-2 and
+/// NULL parameters, and RSASSA-PSS with parameters outside the closed list
+/// as [`ExcludedSignature::RsaPssParameters`]. See
+/// [`SignatureAlgorithm::from_certificate_der`].
+pub(super) fn decode_certificate_signature(
+    der: &[u8],
+    limits: &Limits,
+) -> Result<(SignatureAlgorithm, bool), Error> {
+    walk(der, limits)?;
+    let identifier = read_identifier(der)?;
+    let (algorithm, form) = SIGNATURES
+        .iter()
+        .find(|(text, _, _)| is(&identifier.algorithm, text))
+        .map(|&(_, algorithm, form)| (algorithm, form))
+        .ok_or_else(|| not_supported(UNKNOWN_SIGNATURE))?;
+    match (algorithm, form, identifier.parameters) {
+        (S::RsaPss(_), Parameters::Pss, parameters) => match decode_pss(parameters) {
+            Err(error) if error.message() == OUTSIDE_LIST => {
+                Ok((S::Excluded(ExcludedSignature::RsaPssParameters), false))
+            }
+            result => result.map(|algorithm| (algorithm, false)),
+        },
+        // RFC 5758, section 3.2: "the encoding MUST omit the parameters
+        // field". NULL is the one other form that certificates in use carry.
+        (S::Ecdsa(D::Sha256 | D::Sha384 | D::Sha512), Parameters::Absent, Some(value))
+            if is_null(value) =>
+        {
+            Ok((algorithm, true))
+        }
+        (_, _, parameters) => {
+            check_parameters(parameters, form)?;
+            Ok((algorithm, false))
+        }
+    }
+}
+
 /// Encodes the `AlgorithmIdentifier` of a digest algorithm, with absent
 /// parameters.
 pub(super) fn encode_digest(algorithm: DigestAlgorithm) -> Result<Vec<u8>, Error> {

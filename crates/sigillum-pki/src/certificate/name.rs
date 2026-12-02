@@ -12,7 +12,8 @@ use x509_cert::ext::pkix::name::{DirectoryString, GeneralName as X509GeneralName
 use x509_cert::name::{Name as X509Name, RelativeDistinguishedName as X509Rdn};
 
 use super::collect_all;
-use super::reader::Values;
+use super::reader::{Slot, SlotKind, Values};
+use super::{Deviation, DeviationKind};
 use crate::error::{Error, ErrorKind};
 use crate::oid::ObjectIdentifier;
 
@@ -20,8 +21,6 @@ const EMPTY_RDN: &str = "a relative distinguished name has no attribute";
 const EMPTY_GENERAL_NAMES: &str = "a GeneralNames has no general name";
 const NOT_ENCODED: &str = "x509-cert does not encode a decoded name again";
 const EMPTY_DIRECTORY_STRING: &str = "a DirectoryString of an ediPartyName is empty";
-const ATTRIBUTE_SYNTAX: &str =
-    "an attribute value does not have the type or the size that RFC 5280 gives its attribute type";
 
 /// The syntax of an attribute value, by the ASN.1 module of RFC 5280,
 /// Appendix A.1.
@@ -85,36 +84,63 @@ const SYNTAXES: [(&str, Syntax); 17] = [
     ("1.2.840.113549.1.9.1", Syntax::Ia5 { lower: 1 }),
 ];
 
-/// Checks the value of an attribute of `attribute_type`, as its DER
-/// `value`, against its syntax in RFC 5280, Appendix A.1: the type, a
-/// choice of DirectoryString, PrintableString or IA5String, and the lower
-/// bound, or the fixed size of countryName. The upper bounds `ub-*` are
-/// not applied, and an attribute type that Appendix A does not define is
-/// left to the checks of DER (ADR-0028, decision 1). A breach is a rule on
-/// the encoding, malformed.
-fn check_syntax(attribute_type: &ObjectIdentifier, value: &[u8]) -> Result<(), Error> {
+/// Whether the value of an attribute whose type has the contents octets
+/// `attribute_type`, as the DER at the start of `value`, breaks its syntax
+/// in RFC 5280, Appendix A.1: the type, a choice of DirectoryString,
+/// PrintableString or IA5String, and the lower bound, or the fixed size of
+/// countryName. The upper bounds `ub-*` are not applied, and an attribute
+/// type that Appendix A does not define has no syntax here (ADR-0028,
+/// decision 1). A breach is a deviation that the decoder accepts with a
+/// record (ADR-0028, decision 1).
+fn breaks_syntax(attribute_type: &[u8], value: &[u8]) -> bool {
     let Some(syntax) = SYNTAXES
         .iter()
-        .find(|(text, _)| ObjectIdentifier::known(text).as_ref() == Some(attribute_type))
+        .find(|(text, _)| {
+            ObjectIdentifier::known(text).is_some_and(|known| known.as_contents() == attribute_type)
+        })
         .map(|&(_, syntax)| syntax)
     else {
-        return Ok(());
+        return false;
     };
     let Ok(Some(read)) = Values::new(value).next_value() else {
-        return Err(Error::new(ErrorKind::Malformed, ATTRIBUTE_SYNTAX));
+        return true;
     };
     let len = read.contents.len();
-    let valid = match syntax {
+    !match syntax {
         Syntax::Directory => matches!(read.tag, 0x14 | 0x13 | 0x1c | 0x0c | 0x1e) && len >= 1,
         Syntax::Printable { lower, exact } => {
             read.tag == 0x13 && len >= lower && exact.is_none_or(|exact| len == exact)
         }
         Syntax::Ia5 { lower } => read.tag == 0x16 && len >= lower,
-    };
-    if valid {
-        Ok(())
-    } else {
-        Err(Error::new(ErrorKind::Malformed, ATTRIBUTE_SYNTAX))
+    }
+}
+
+/// Adds to `found` a deviation of kind
+/// [`AttributeSyntax`](DeviationKind::AttributeSyntax) for each attribute
+/// value of a name among `slots`, in `input`, that breaks the syntax of its
+/// attribute type ([`breaks_syntax`]), at the offset of the value moved by
+/// `shift`, so that it counts from the input of the certificate.
+pub(super) fn syntax_deviations(
+    input: &[u8],
+    slots: &[Slot],
+    shift: usize,
+    found: &mut Vec<Deviation>,
+) {
+    for slot in slots.iter().filter(|slot| slot.kind == SlotKind::Name) {
+        let first = |at: usize| {
+            input
+                .get(at..)
+                .and_then(|rest| Values::new(rest).next_value().ok().flatten())
+        };
+        let (Some(attribute_type), Some(value)) =
+            (slot.attribute_type.and_then(first), first(slot.offset))
+        else {
+            continue;
+        };
+        if attribute_type.tag == 0x06 && breaks_syntax(attribute_type.contents, value.encoding) {
+            let at = u64::try_from(slot.offset.saturating_add(shift)).unwrap_or(u64::MAX);
+            found.push(Deviation::new(DeviationKind::AttributeSyntax, at));
+        }
     }
 }
 
@@ -137,6 +163,11 @@ impl Name {
     #[must_use]
     pub fn as_der(&self) -> &[u8] {
         &self.der
+    }
+
+    /// The name, with `der` as its DER.
+    pub(super) fn with_der(self, der: Vec<u8>) -> Self {
+        Self { der, ..self }
     }
 
     /// Returns the relative distinguished names, in the order of the
@@ -187,13 +218,17 @@ impl AttributeTypeAndValue {
     /// Returns the DER of the value, identifier and length octets
     /// included, such as a UTF8String or a PrintableString.
     ///
-    /// `x509-cert` keeps the value as it is. Its contents have been checked
-    /// by the rules of DER for its universal type, at every level of
-    /// nesting, as the documentation of [`Certificate`](super::Certificate)
-    /// lists under "Contents": for example valid UTF-8 in a UTF8String and
-    /// the character set of a PrintableString. Its meaning for the
-    /// attribute type, such as the length bounds of a `DirectoryString`, is
-    /// not checked.
+    /// `x509-cert` keeps the value as it is, and these are its octets as
+    /// encoded in the certificate. Its contents have been checked by the
+    /// rules of DER for its universal type, at every level of nesting, as
+    /// the documentation of [`Certificate`](super::Certificate) lists under
+    /// "Contents". For a standard attribute type of RFC 5280, Appendix A.1,
+    /// its type and its lower or fixed size have been checked against the
+    /// syntax of the attribute type, without the upper bounds `ub-*`. A
+    /// character outside the set of the string type (DIV-18), or a breach
+    /// of the syntax (ADR-0028, decision 1), is accepted and recorded in
+    /// [`Certificate::deviations`](super::Certificate::deviations), at the
+    /// offset of the value.
     #[must_use]
     pub fn value_der(&self) -> &[u8] {
         &self.value
@@ -251,7 +286,6 @@ pub(super) fn rdn(decoded: &X509Rdn) -> Result<RelativeDistinguishedName, Error>
     let attributes = collect_all(decoded.as_ref().iter().map(|attribute| {
         let value = attribute.value.to_der().map_err(not_encoded)?;
         let attribute_type = ObjectIdentifier::from_contents(attribute.oid.as_bytes())?;
-        check_syntax(&attribute_type, &value)?;
         Ok(AttributeTypeAndValue {
             attribute_type,
             value,

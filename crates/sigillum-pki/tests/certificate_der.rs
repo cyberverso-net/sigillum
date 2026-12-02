@@ -3,7 +3,7 @@
 //! supported, and the rules for CAs, through the public API of
 //! [`Certificate::from_der`].
 
-use sigillum_pki::{Certificate, Error, ErrorKind, Limits, ObjectIdentifier};
+use sigillum_pki::{Certificate, DeviationKind, Error, ErrorKind, Limits, ObjectIdentifier};
 
 /// The value of `tag` with `contents`, its length in the fewest octets.
 fn tlv(tag: u8, contents: &[u8]) -> Vec<u8> {
@@ -121,22 +121,20 @@ fn the_reference_certificate_decodes() {
 #[test]
 fn attribute_values_follow_der_for_their_type() {
     for (value, expected) in [
-        // UTF-8 (ITU-T X.680 (02/2021), clause 41.16).
-        (tlv(0x0c, &[0xff]), Some(ErrorKind::Malformed)),
-        (tlv(0x0c, &[0xc3, 0x28, 0xff]), Some(ErrorKind::Malformed)),
+        // UTF-8 (ITU-T X.680 (02/2021), clause 41.16), and the character
+        // sets of Tables 8 to 10: a character outside the set is accepted
+        // with a record (DIV-18), as tests/certificate_deviation.rs checks.
+        (tlv(0x0c, &[0xff]), None),
+        (tlv(0x0c, &[0xc3, 0x28, 0xff]), None),
         (tlv(0x0c, "é".as_bytes()), None),
-        // PrintableString, Table 10.
-        (tlv(0x13, b"a@b*"), Some(ErrorKind::Malformed)),
-        // A wildcard common name as a PrintableString (DIV-18).
-        (tlv(0x13, b"*.example"), Some(ErrorKind::Malformed)),
+        (tlv(0x13, b"a@b*"), None),
+        (tlv(0x13, b"*.example"), None),
         (tlv(0x13, b"A b'()+,-./:=?"), None),
-        // NumericString, Table 9.
-        (tlv(0x12, b"12 a"), Some(ErrorKind::Malformed)),
+        (tlv(0x12, b"12 a"), None),
         (tlv(0x12, b"12 3"), None),
-        // IA5String and VisibleString, Table 8.
-        (tlv(0x16, &[0x80]), Some(ErrorKind::Malformed)),
+        (tlv(0x16, &[0x80]), None),
         (tlv(0x16, &[0x00, 0x7f]), None),
-        (tlv(0x1a, &[0x7f]), Some(ErrorKind::Malformed)),
+        (tlv(0x1a, &[0x7f]), None),
         (tlv(0x1a, b"visible ~"), None),
         // BMPString of an odd length.
         (tlv(0x1e, &[0x00, 0x41, 0x00]), Some(ErrorKind::Malformed)),
@@ -204,7 +202,8 @@ fn attribute_values_follow_der_for_their_type() {
         (tlv(0x2c, &tlv(0x0c, b"a")), Some(ErrorKind::Malformed)),
         // Values of other classes have no rule of their own.
         (tlv(0x80, &[0xff]), None),
-        (tlv(0xa0, &tlv(0x0c, &[0xff])), Some(ErrorKind::Malformed)),
+        (tlv(0xa0, &[0x01, 0x01, 0x01]), Some(ErrorKind::Malformed)),
+        (tlv(0xa0, &tlv(0x0c, &[0xff])), None),
     ] {
         assert_eq!(kind(&with_subject(value.clone())), expected, "{value:02x?}");
     }
@@ -212,7 +211,7 @@ fn attribute_values_follow_der_for_their_type() {
 
 #[test]
 fn the_check_of_contents_is_located_at_the_value() -> Result<(), Box<dyn std::error::Error>> {
-    let value = tlv(0x0c, &[0xff]);
+    let value = vec![0x01, 0x01, 0x01];
     let parts = with_subject(value.clone());
     let der = parts.der();
     let error = parts.decode().err().ok_or("accepted")?;
@@ -231,8 +230,25 @@ fn the_check_of_contents_is_located_at_the_value() -> Result<(), Box<dyn std::er
     Ok(())
 }
 
+/// The kind of the refusal of a certificate with one more extension, the
+/// authority information access, whose location is an `otherName` of
+/// value `value`, which `x509-cert` keeps as it is, so that its contents
+/// are checked.
+fn in_extension(value: &[u8]) -> Option<ErrorKind> {
+    let other = tlv(
+        0xa0,
+        &[oid("1.3.6.1.4.1.32473.2"), tlv(0xa0, value)].concat(),
+    );
+    let mut parts = Parts::valid();
+    parts.extensions.push(extension(
+        "1.3.6.1.5.5.7.1.1",
+        &seq(&[&seq(&[&oid("1.3.6.1.5.5.7.48.2"), &other])]),
+    ));
+    kind(&parts)
+}
+
 #[test]
-fn algorithm_parameters_and_unrecognised_extensions_are_checked() {
+fn algorithm_parameters_and_recognised_extension_values_are_checked() {
     let parts = Parts {
         key_parameters: vec![0x01, 0x01, 0x01],
         ..Parts::valid()
@@ -252,16 +268,15 @@ fn algorithm_parameters_and_unrecognised_extensions_are_checked() {
         (tlv(0x09, &[0x00]), Some(ErrorKind::NotSupported)),
         (seq(&[&[0x01, 0x01, 0xff], &tlv(0x0c, b"ok")]), None),
     ] {
-        let mut parts = Parts::valid();
-        parts
-            .extensions
-            .push(extension("1.3.6.1.4.1.32473.9", &value));
-        assert_eq!(kind(&parts), expected, "{value:02x?}");
+        assert_eq!(in_extension(&value), expected, "{value:02x?}");
+        // The value of an extension that sigillum does not recognise is
+        // checked by the length walk only.
+        assert_eq!(with_unrecognised(&value), None, "{value:02x?}");
     }
     // The value of an otherName in a recognised extension.
     let other = tlv(
         0xa0,
-        &[oid("1.3.6.1.4.1.32473.2"), tlv(0xa0, &tlv(0x0c, &[0xff]))].concat(),
+        &[oid("1.3.6.1.4.1.32473.2"), tlv(0xa0, &[0x01, 0x01, 0x01])].concat(),
     );
     let points = seq(&[&seq(&[&tlv(0xa0, &tlv(0xa0, &other))])]);
     let mut parts = Parts::valid();
@@ -433,6 +448,7 @@ fn every_check_runs_on_the_input_with_its_stand_ins() {
     assert_eq!(kind(&universal()), Some(ErrorKind::NotSupported));
     let duplicate = || extension("2.5.29.14", &tlv(0x04, &[0xd7; 20]));
     let generalized = || seq(&[&tlv(0x18, b"20290115100000Z"), &tlv(0x17, b"320115100000Z")]);
+    let early = || seq(&[&tlv(0x18, b"19600115100000Z"), &tlv(0x17, b"320115100000Z")]);
     let mut cases = Vec::new();
     let mut parts = universal();
     parts.extensions.push(duplicate());
@@ -450,46 +466,64 @@ fn every_check_runs_on_the_input_with_its_stand_ins() {
     parts.validity = generalized();
     parts.extensions.push(duplicate());
     cases.push(("a GeneralizedTime of 2029 and a duplicate extension", parts));
+    let mut parts = Parts::valid();
+    parts.validity = early();
+    parts.extensions.push(duplicate());
+    cases.push(("a GeneralizedTime of 1960 and a duplicate extension", parts));
     for (name, parts) in &cases {
         assert_eq!(kind(parts), Some(ErrorKind::Malformed), "{name}");
     }
-    // The GeneralizedTime alone is not supported.
+    // The GeneralizedTime of 2029 alone is accepted with a record, and
+    // that of 1960 is not supported.
     let mut parts = Parts::valid();
     parts.validity = generalized();
+    assert_eq!(kind(&parts), None);
+    parts.validity = early();
     assert_eq!(kind(&parts), Some(ErrorKind::NotSupported));
 }
 
 #[test]
 fn a_malformed_value_is_found_after_a_value_that_is_not_supported() {
-    // A GeneralString issuer value, not supported, and a PrintableString
-    // subject value that is malformed.
-    let mut parts = with_subject(tlv(0x13, b"a@b"));
+    // A GeneralString issuer value, not supported, and a BOOLEAN subject
+    // value that is malformed.
+    let mut parts = with_subject(vec![0x01, 0x01, 0x01]);
     parts.issuer = described(&tlv(0x1b, b"general"));
     assert_eq!(kind(&parts), Some(ErrorKind::Malformed));
     parts.subject = described(&tlv(0x13, b"ab"));
     assert_eq!(kind(&parts), Some(ErrorKind::NotSupported));
     // A negative serial number, not supported, and a malformed value.
-    let mut parts = with_subject(tlv(0x13, b"a@b"));
+    let mut parts = with_subject(vec![0x01, 0x01, 0x01]);
     parts.serial = tlv(0x02, &[0x80, 0x01]);
     assert_eq!(kind(&parts), Some(ErrorKind::Malformed));
     // A signature algorithm that sigillum does not recognise, inside and
     // outside, and a malformed value.
     let unknown = seq(&[&oid("1.3.6.1.4.1.32473.1.2")]);
-    let mut parts = with_subject(tlv(0x0c, &[0xff]));
+    let mut parts = with_subject(vec![0x01, 0x01, 0x01]);
     parts.inner_algorithm = unknown.clone();
     parts.outer_algorithm = unknown;
     assert_eq!(kind(&parts), Some(ErrorKind::Malformed));
     parts.subject = described(&tlv(0x0c, b"ok"));
     assert_eq!(kind(&parts), Some(ErrorKind::NotSupported));
     // In the extensions: a value of a type that is not checked, then a
-    // malformed value in a later extension.
+    // malformed value in a later extension, each the value of an
+    // otherName.
+    let other = |value: &[u8]| {
+        tlv(
+            0xa0,
+            &[oid("1.3.6.1.4.1.32473.2"), tlv(0xa0, value)].concat(),
+        )
+    };
     let mut parts = Parts::valid();
+    parts.extensions.push(extension(
+        "1.3.6.1.5.5.7.1.1",
+        &seq(&[&seq(&[
+            &oid("1.3.6.1.5.5.7.48.2"),
+            &other(&tlv(0x09, &[0x00])),
+        ])]),
+    ));
     parts
         .extensions
-        .push(extension("1.3.6.1.4.1.32473.9", &tlv(0x09, &[0x00])));
-    parts
-        .extensions
-        .push(extension("1.3.6.1.4.1.32473.10", &[0x01, 0x01, 0x01]));
+        .push(point_with(&other(&[0x01, 0x01, 0x01])));
     assert_eq!(kind(&parts), Some(ErrorKind::Malformed));
     // A pathLenConstraint without cA, then a duplicate extension.
     let mut parts = Parts::valid();
@@ -565,25 +599,23 @@ fn universal_tags_follow_x680_table_1() {
         (vec![0x1f, 0x81, 0x00, 0x00], ErrorKind::Malformed),
         (vec![0x3f, 0x1f, 0x00], ErrorKind::Malformed),
     ] {
-        let mut parts = Parts::valid();
-        parts
-            .extensions
-            .push(extension("1.3.6.1.4.1.32473.9", &seq(&[&value])));
-        assert_eq!(kind(&parts), Some(expected), "{value:02x?}");
+        assert_eq!(
+            in_extension(&seq(&[&value])),
+            Some(expected),
+            "{value:02x?}"
+        );
     }
-    let mut parts = Parts::valid();
-    parts.extensions.push(extension(
-        "1.3.6.1.4.1.32473.9",
-        &seq(&[&[0x1f, 0x25, 0x00]]),
-    ));
     assert_eq!(
-        parts.decode().err().map(|e| e.message()),
+        with_subject(seq(&[&[0x1f, 0x25, 0x00]]))
+            .decode()
+            .err()
+            .map(|e| e.message()),
         Some("a universal tag number of 37 or more is reserved")
     );
 }
 
 /// The kind of the refusal of a certificate with one more unrecognised
-/// extension, of value `value`.
+/// extension, of value `value`, which only the length walk checks.
 fn with_unrecognised(value: &[u8]) -> Option<ErrorKind> {
     let mut parts = Parts::valid();
     parts
@@ -608,10 +640,13 @@ fn lengths_and_tag_numbers_use_the_fewest_octets() {
         vec![0x9f, 0x01, 0x00],
     ] {
         assert_eq!(
-            with_unrecognised(&value),
+            in_extension(&value),
             Some(ErrorKind::Malformed),
             "{value:02x?}"
         );
+        // The length walk leaves them to the check of contents, which does
+        // not run on the value of an unrecognised extension.
+        assert_eq!(with_unrecognised(&value), None, "{value:02x?}");
     }
     // The same nested in an attribute value, which x509-cert keeps as it
     // is.
@@ -629,15 +664,15 @@ fn lengths_and_tag_numbers_use_the_fewest_octets() {
     // In the fewest octets, they are accepted.
     let mut fewest = vec![0x04, 0x81, 0x80];
     fewest.extend([0x00; 128]);
-    assert_eq!(with_unrecognised(&fewest), None);
-    assert_eq!(with_unrecognised(&[0x9f, 0x1f, 0x00]), None);
+    assert_eq!(in_extension(&fewest), None);
+    assert_eq!(in_extension(&[0x9f, 0x1f, 0x00]), None);
 }
 
 #[test]
 fn end_of_contents_is_malformed_everywhere() {
-    assert_eq!(with_unrecognised(&[0x00, 0x00]), Some(ErrorKind::Malformed));
+    assert_eq!(in_extension(&[0x00, 0x00]), Some(ErrorKind::Malformed));
     assert_eq!(
-        with_unrecognised(&seq(&[&[0x00, 0x00]])),
+        in_extension(&seq(&[&[0x00, 0x00]])),
         Some(ErrorKind::Malformed)
     );
     assert_eq!(
@@ -650,14 +685,17 @@ fn end_of_contents_is_malformed_everywhere() {
 fn bmp_strings_hold_characters_of_the_bmp() {
     // ITU-T X.680 (02/2021), clause 41.15: the first 64K-2 cells, less the
     // surrogates; X.690 (02/2021), clause 8.23.8: no signature.
+    // A cell outside them is accepted with a record (DIV-18); a length
+    // that is not even is impossible for the type.
     for (octets, expected) in [
         (vec![0x00, 0x41], None),
         (vec![0x00, 0x41, 0xfe, 0xff], None),
-        (vec![0xd8, 0x00], Some(ErrorKind::Malformed)),
-        (vec![0x00, 0x41, 0xdf, 0xff], Some(ErrorKind::Malformed)),
-        (vec![0xff, 0xfe], Some(ErrorKind::Malformed)),
-        (vec![0xff, 0xff], Some(ErrorKind::Malformed)),
-        (vec![0xfe, 0xff, 0x00, 0x41], Some(ErrorKind::Malformed)),
+        (vec![0xd8, 0x00], None),
+        (vec![0x00, 0x41, 0xdf, 0xff], None),
+        (vec![0xff, 0xfe], None),
+        (vec![0xff, 0xff], None),
+        (vec![0xfe, 0xff, 0x00, 0x41], None),
+        (vec![0x00, 0x41, 0x00], Some(ErrorKind::Malformed)),
     ] {
         assert_eq!(
             kind(&with_subject(tlv(0x1e, &octets))),
@@ -680,10 +718,10 @@ fn the_original_is_checked_before_a_refusal_is_not_supported() {
         ..universal()
     };
     assert_eq!(kind(&parts), Some(ErrorKind::Malformed));
-    // An early validity time, of DIV-9 or DIV-14, with invalid UTF-8 in
-    // an attribute.
-    for not_before in [tlv(0x17, b"600101000000Z"), tlv(0x18, b"20290115100000Z")] {
-        let mut parts = with_subject(tlv(0x0c, &[0xff]));
+    // An early validity time, of DIV-9 or DIV-14, with a BOOLEAN of 01 as
+    // an attribute value.
+    for not_before in [tlv(0x17, b"600101000000Z"), tlv(0x18, b"19600115100000Z")] {
+        let mut parts = with_subject(vec![0x01, 0x01, 0x01]);
         parts.validity = seq(&[&not_before, &tlv(0x17, b"320115100000Z")]);
         assert_eq!(
             kind(&parts),
@@ -713,21 +751,27 @@ fn unparsed(last: u8) -> Vec<u8> {
 
 #[test]
 fn an_identifier_the_walk_does_not_support_hides_no_malformed_value() {
-    // In an unrecognised extension value, before or after a malformed
-    // BOOLEAN.
+    // In the value of an otherName, before or after a malformed BOOLEAN.
     for value in [
         seq(&[&large_arc(), &[0x01, 0x01, 0x01]]),
         seq(&[&[0x01, 0x01, 0x01], &large_arc()]),
         seq(&[&large_arc(), &[0x05, 0x81, 0x00]]),
     ] {
         assert_eq!(
-            with_unrecognised(&value),
+            in_extension(&value),
             Some(ErrorKind::Malformed),
+            "{value:02x?}"
+        );
+        // In an unrecognised extension, only the walk runs, and its
+        // refusal stands.
+        assert_eq!(
+            with_unrecognised(&value),
+            Some(ErrorKind::NotSupported),
             "{value:02x?}"
         );
     }
     assert_eq!(
-        with_unrecognised(&seq(&[&large_arc(), &[0x01, 0x01, 0xff]])),
+        in_extension(&seq(&[&large_arc(), &[0x01, 0x01, 0xff]])),
         Some(ErrorKind::NotSupported)
     );
     // As an attribute type of the subject, with a duplicate extension.
@@ -988,11 +1032,11 @@ fn a_tag_number_too_long_ends_the_walk_at_once() -> Result<(), Box<dyn std::erro
 fn a_tag_number_with_a_leading_zero_group_is_malformed() {
     // ITU-T X.690 (02/2021), clause 8.1.2.4.2 c.
     assert_eq!(
-        with_unrecognised(&[0x9f, 0x80, 0x1f, 0x00]),
+        in_extension(&[0x9f, 0x80, 0x1f, 0x00]),
         Some(ErrorKind::Malformed)
     );
     assert_eq!(
-        with_unrecognised(&seq(&[&[0x9f, 0x80, 0x1f, 0x00]])),
+        in_extension(&seq(&[&[0x9f, 0x80, 0x1f, 0x00]])),
         Some(ErrorKind::Malformed)
     );
     assert_eq!(
@@ -1006,14 +1050,14 @@ fn the_original_extension_value_is_checked_before_its_stand_ins() {
     // An identifier the walk does not support, with a length in the long
     // form below 128.
     assert_eq!(
-        with_unrecognised(&[
+        in_extension(&[
             0x30, 0x09, 0x06, 0x81, 0x06, 0x2a, 0x81, 0x80, 0x80, 0x80, 0x00
         ]),
         Some(ErrorKind::Malformed)
     );
     // A UniversalString of three octets outside any gap.
     assert_eq!(
-        with_unrecognised(&[0x30, 0x05, 0x1c, 0x03, 0x00, 0x00, 0x41]),
+        in_extension(&[0x30, 0x05, 0x1c, 0x03, 0x00, 0x00, 0x41]),
         Some(ErrorKind::Malformed)
     );
 }
@@ -1157,7 +1201,7 @@ fn the_order_of_a_set_compares_whole_tags() {
             Some(ErrorKind::Malformed),
         ),
     ] {
-        assert_eq!(with_unrecognised(&value), expected, "{value:02x?}");
+        assert_eq!(in_extension(&value), expected, "{value:02x?}");
     }
 }
 
@@ -1324,18 +1368,15 @@ fn a_gap_with_a_rule_for_cas_is_malformed() {
     usage
         .extensions
         .push(extension("2.5.29.15", &[0x03, 0x03, 0x06, 0x00, 0x40]));
-    let mut unrecognised = universal();
-    unrecognised.extensions.push(extension(
-        "1.3.6.1.4.1.32473.1.9",
-        &tlv(0x1c, &[0, 0, 0, 0x41]),
-    ));
+    let mut nested = universal();
+    nested.issuer = described(&seq(&[&tlv(0x1c, &[0, 0, 0, 0x41])]));
     for (parts, case) in [
         (serial, "serial"),
         (path_length, "pathLenConstraint"),
         (general_string, "GeneralString"),
         (wide, "pathLenConstraint above 255"),
         (usage, "key usage bit"),
-        (unrecognised, "UniversalString in an unrecognised extension"),
+        (nested, "UniversalString where no schema admits it"),
     ] {
         assert_eq!(
             parts.decode().err().map(|e| (e.kind(), e.message())),
@@ -1428,35 +1469,55 @@ fn gaps_of_several_kinds_or_off_the_list_are_malformed() {
 #[test]
 fn refusals_that_are_not_gaps_are_not_supported_alone() {
     // A pathLenConstraint above 255 (DIV-12), a bit of a key usage that is
-    // not named (DIV-13), and a UniversalString in an extension that
-    // sigillum does not recognise, where no schema admits it, so that it
-    // falls under decision 2 (DIV-17).
+    // not named (DIV-13), and a UniversalString inside an attribute value,
+    // where no schema admits it, so that it falls under decision 2
+    // (DIV-17).
     for value in [
         extension(
             "2.5.29.19",
             &seq(&[&[0x01, 0x01, 0xff], &[0x02, 0x02, 0x01, 0x00]]),
         ),
         extension("2.5.29.15", &[0x03, 0x03, 0x06, 0x00, 0x40]),
-        extension("1.3.6.1.4.1.32473.1.9", &tlv(0x1c, &[0, 0, 0, 0x41])),
     ] {
         let mut parts = Parts::valid();
         parts.extensions.push(value);
         assert_eq!(kind(&parts), Some(ErrorKind::NotSupported));
     }
+    let nested = with_subject(seq(&[&tlv(0x1c, &[0, 0, 0, 0x41])]));
+    assert_eq!(kind(&nested), Some(ErrorKind::NotSupported));
+    // A GeneralString common name breaks the syntax of its attribute
+    // type, which is recorded, and is of a type that is not checked.
+    let general = Parts {
+        subject: single("2.5.4.3", &tlv(0x1b, b"root")),
+        ..Parts::valid()
+    };
+    assert_eq!(kind(&general), Some(ErrorKind::NotSupported));
+    // In the value of an extension that sigillum does not recognise, only
+    // the length walk runs, so it is accepted.
+    assert_eq!(with_unrecognised(&tlv(0x1c, &[0, 0, 0, 0x41])), None);
 }
 
 #[test]
-fn two_early_generalized_times_are_not_supported() {
-    // GeneralizedTime before 2050 is on the closed list (ADR-0028,
-    // decision 3; DIV-14).
+fn early_generalized_times_are_recorded_from_1970_and_gaps_before() {
+    // A GeneralizedTime of 1970 to 2049 is accepted with a record; before
+    // 1970 it is a gap of a kind on the closed list (ADR-0028, decision 3;
+    // DIV-14).
     let mut parts = Parts::valid();
     parts.validity = seq(&[
         &tlv(0x18, b"20400101000000Z"),
         &tlv(0x18, b"20451231235959Z"),
     ]);
+    assert_eq!(kind(&parts), None);
+    parts.validity = seq(&[
+        &tlv(0x18, b"19600101000000Z"),
+        &tlv(0x18, b"19651231235959Z"),
+    ]);
     assert_eq!(kind(&parts), Some(ErrorKind::NotSupported));
-    // With a UTCTime of 1960, the kinds are mixed.
+    // With a UTCTime of 1960, the GeneralizedTime of 2045 is no gap, and
+    // that of 1965 is of another kind.
     parts.validity = seq(&[&tlv(0x17, b"600101000000Z"), &tlv(0x18, b"20451231235959Z")]);
+    assert_eq!(kind(&parts), Some(ErrorKind::NotSupported));
+    parts.validity = seq(&[&tlv(0x17, b"600101000000Z"), &tlv(0x18, b"19651231235959Z")]);
     assert_eq!(kind(&parts), Some(ErrorKind::Malformed));
 }
 
@@ -1685,6 +1746,7 @@ fn attribute_values_follow_their_syntax_in_rfc_5280() {
         "2.5.4.10", "2.5.4.11", "2.5.4.12", "2.5.4.65",
     ];
     let mut accepted: Vec<(&str, Vec<u8>)> = Vec::new();
+    // Each breach is accepted with a record (ADR-0028, decision 1).
     let mut refused: Vec<(&str, Vec<u8>)> = Vec::new();
     for attribute_type in directory_types {
         accepted.extend(directory(b"a").map(|value| (attribute_type, value)));
@@ -1718,7 +1780,11 @@ fn attribute_values_follow_their_syntax_in_rfc_5280() {
             subject: single(attribute_type, value),
             ..Parts::valid()
         };
-        assert_eq!(kind(&parts), None, "{attribute_type} {value:02x?}");
+        assert_eq!(
+            recorded(&parts),
+            Some(vec![]),
+            "{attribute_type} {value:02x?}"
+        );
     }
     for (attribute_type, value) in &refused {
         let parts = Parts {
@@ -1726,15 +1792,27 @@ fn attribute_values_follow_their_syntax_in_rfc_5280() {
             ..Parts::valid()
         };
         assert_eq!(
-            kind(&parts),
-            Some(ErrorKind::Malformed),
+            recorded(&parts),
+            Some(vec![DeviationKind::AttributeSyntax]),
             "{attribute_type} {value:02x?}"
         );
     }
 }
 
+/// The kinds of the deviations of the certificate of `parts`, if it
+/// decodes.
+fn recorded(parts: &Parts) -> Option<Vec<DeviationKind>> {
+    parts.decode().ok().map(|certificate| {
+        certificate
+            .deviations()
+            .iter()
+            .map(|deviation| deviation.kind())
+            .collect()
+    })
+}
+
 #[test]
-fn the_reviewer_cases_of_attribute_syntax_are_malformed() {
+fn empty_mistyped_and_missized_attribute_values_are_recorded() {
     // An empty common name in the subject and in the issuer.
     let empty = single("2.5.4.3", &[0x0c, 0x00]);
     for parts in [
@@ -1747,7 +1825,7 @@ fn the_reviewer_cases_of_attribute_syntax_are_malformed() {
             ..Parts::valid()
         },
     ] {
-        assert_eq!(kind(&parts), Some(ErrorKind::Malformed));
+        assert_eq!(recorded(&parts), Some(vec![DeviationKind::AttributeSyntax]));
     }
     for name in [
         single("2.5.4.6", &tlv(0x13, b"ITA")),
@@ -1758,7 +1836,7 @@ fn the_reviewer_cases_of_attribute_syntax_are_malformed() {
             subject: name,
             ..Parts::valid()
         };
-        assert_eq!(kind(&parts), Some(ErrorKind::Malformed));
+        assert_eq!(recorded(&parts), Some(vec![DeviationKind::AttributeSyntax]));
     }
 }
 
@@ -1799,7 +1877,7 @@ fn the_syntax_of_names_holds_in_a_directory_name_and_a_relative_name() {
     for value in [directory, relative] {
         let mut parts = Parts::valid();
         parts.extensions.push(value);
-        assert_eq!(kind(&parts), Some(ErrorKind::Malformed));
+        assert_eq!(recorded(&parts), Some(vec![DeviationKind::AttributeSyntax]));
     }
 }
 
@@ -1833,13 +1911,15 @@ fn an_empty_universal_string_is_a_gap_only_where_it_may_be_empty() {
     parts.inner_algorithm = algorithm.clone();
     parts.outer_algorithm = algorithm;
     assert_eq!(kind(&parts), Some(ErrorKind::Malformed));
-    // A common name, whose syntax is a DirectoryString, and the partyName
-    // of an ediPartyName, a DirectoryString, are malformed when empty.
+    // In a common name, whose syntax is a DirectoryString, it is a gap,
+    // whose stand-in, empty, is a breach of the syntax accepted with a
+    // record (ADR-0028, decision 1), so the gap stays the only cause. The partyName of
+    // an ediPartyName, a DirectoryString, is malformed when empty.
     let cn = Parts {
         subject: single("2.5.4.3", &empty),
         ..Parts::valid()
     };
-    assert_eq!(kind(&cn), Some(ErrorKind::Malformed));
+    assert_eq!(kind(&cn), Some(ErrorKind::NotSupported));
     let mut party = Parts::valid();
     party
         .extensions
