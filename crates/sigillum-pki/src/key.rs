@@ -53,8 +53,9 @@
 //!
 //! RSASSA-PSS is not supported with a modulus of 8n + 1 bits, such as
 //! 2049: its encoded message is one octet shorter than the modulus (RFC
-//! 8017, section 8.1.2, step 2c), and the RSA implementation of the
-//! provider does not check that the octet left over is zero. PKCS#1 v1.5
+//! 8017, section 8.1.2, step 2c), and the octet left over must be zero.
+//! An earlier release of the RSA implementation of the provider did not
+//! check it, so these keys stay refused whatever the release. PKCS#1 v1.5
 //! is not affected. Keys in use have a multiple of 8 bits.
 //!
 //! An ECDSA value longer than any `Ecdsa-Sig-Value` of its curve, 72, 104
@@ -278,8 +279,9 @@ pub(crate) fn verify(
         }
         // RFC 8017, section 8.1.2, step 2c: with a modulus of 8n + 1 bits,
         // emLen is one octet shorter than k, and the octet left over must
-        // be zero. `rsa` 0.10.0-rc.19 drops it unchecked, so these keys
-        // fail closed for RSASSA-PSS (see the module documentation).
+        // be zero. `rsa` 0.10.0-rc.19 dropped it unchecked, so these keys
+        // fail closed for RSASSA-PSS, whatever the release of `rsa` (see
+        // the module documentation).
         ProviderKey::Rsa(_, bits)
             if bits % 8 == 1 && matches!(algorithm, SignatureAlgorithm::RsaPss(_)) =>
         {

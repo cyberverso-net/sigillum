@@ -1,9 +1,10 @@
 //! Behaviour of the `der` 0.8 generation with `cms`, checked for #21.
 //!
 //! `cms` 0.3.0-rc.0 enables the `ber` feature of `der` in every build that
-//! includes it. The finding is recorded in the dated note of 2026-11-01 in
-//! ADR-0024. A test that fails after an update means that the behaviour has
-//! changed, and the note is checked again before the update is merged.
+//! includes it, and 0.3.0-rc.2 still does (#217). The finding is recorded
+//! in the dated note of 2026-11-01 in ADR-0024. A test that fails after an
+//! update means that the behaviour has changed, and the note is checked
+//! again before the update is merged.
 
 use der::{Any, Decode, ErrorKind};
 

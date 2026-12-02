@@ -65,10 +65,10 @@ examine_globs = [
 # again.
 exclude_re = [
     # signature >= modulus in rsa_verify: with > instead, only s = n
-    # passes the check, and both schemes then refuse it anyway, RSASSA-PSS
-    # because n reduces to 0, whose encoded message is invalid, and
-    # PKCS#1 v1.5 in the rsa crate, which checks s < n itself. The check
-    # is kept as defence in depth against s + n (issue #127).
+    # passes the check, and both schemes then refuse it anyway, since rsa
+    # 0.10.0 checks s < n itself for RSASSA-PSS and for PKCS#1 v1.5. The
+    # check is kept as defence in depth for both schemes, against s + n,
+    # which 0.10.0-rc.19 accepted for RSASSA-PSS (issues #127 and #217).
     '^crates/sigillum-pki/src/provider\.rs:\d+:\d+: replace >= with > in rsa_verify$',
     # contents < 0x80 in longest_ecdsa_value: the SEQUENCE takes the
     # short form of the length below 128 contents octets (ITU-T X.690
