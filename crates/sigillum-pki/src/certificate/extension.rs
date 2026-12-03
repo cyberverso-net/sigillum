@@ -439,10 +439,10 @@ pub(super) fn decode(
 /// does not check, is not a fault of the encoding. Where the walk stops,
 /// at such a tag number or at that depth, the check of contents does not
 /// run, so a fault of the contents, or a header not in the fewest octets,
-/// before that point is not recorded either; a fault of a length is. A
-/// character outside the set of a string type is not one either: no
-/// schema places the string, so its type is not known to be the one that
-/// the extension requires.
+/// before that point is not recorded either; a fault of a length or of an
+/// object identifier, which the walk checks, is. A character outside the
+/// set of a string type is not one either: no schema places the string,
+/// so its type is not known to be the one that the extension requires.
 fn well_formed(value: &[u8]) -> bool {
     let deepest = EncodingKind::Der.maximum_depth();
     let limits = Limits::new()

@@ -121,7 +121,7 @@ impl Validity {
 /// | --- | --- | --- |
 /// | 1 | The size limit of [`InputKind::Certificate`] (ADR-0024, rule 1) | [`LimitExceeded`](ErrorKind::LimitExceeded) |
 /// | 2 | The length walk of [`der_walk`], at the DER depth of the limits (ADR-0024, rule 2) | As the walk refuses |
-/// | 3 | At most [`MAXIMUM_VALUES`](Certificate::MAXIMUM_VALUES) DER values in the certificate and in the values of all its extensions | [`NotSupported`](ErrorKind::NotSupported) |
+/// | 3 | At most [`MAXIMUM_VALUES`](Certificate::MAXIMUM_VALUES) DER values in the certificate and in the values of the extensions that sigillum recognises | [`NotSupported`](ErrorKind::NotSupported) |
 /// | 4 | Decoding by `x509-cert` 0.3, and encoding again to the octets read, which refuses what `x509-cert` accepts but DER forbids, such as a default value written out (ITU-T X.690 (02/2021), clause 11.5) or a relative distinguished name out of order (clause 11.6), except the deviations accepted with a record, listed below | [`NotSupported`](ErrorKind::NotSupported) when the valid encodings listed below are the cause, by the rule given there, [`Malformed`](ErrorKind::Malformed) otherwise |
 /// | 5 | The contents of every value that `x509-cert` keeps as it is, such as attribute values and the parameters of algorithms, by the rules of DER for its universal type, listed below | [`Malformed`](ErrorKind::Malformed), or [`NotSupported`](ErrorKind::NotSupported) for a type that sigillum does not check; a character outside the set of its type is recorded |
 /// | 6 | The structural rules of RFC 5280, section 4.1, listed below | [`Malformed`](ErrorKind::Malformed), or [`NotSupported`](ErrorKind::NotSupported) for a rule for CAs; a breach of the syntax of an attribute is recorded |

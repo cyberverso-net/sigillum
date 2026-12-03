@@ -68,11 +68,10 @@ pub enum DeviationKind {
     /// is not one well-formed DER value: RFC 5280, section 4.1, makes
     /// `extnValue` the DER encoding of the extension's structure. sigillum
     /// decodes and uses nothing from the value, so it keeps it as octets,
-    /// and RFC 5280,
-    /// section 4.2, lets a non-critical extension that is not recognised
-    /// be ignored; a critical one is still recorded for path validation,
-    /// which refuses it. The offset is that of the first contents octet of
-    /// `extnValue`.
+    /// and RFC 5280, section 4.2, lets a non-critical extension that is
+    /// not recognised be ignored; a critical one is still recorded for path
+    /// validation, which refuses it. The offset is that of the first
+    /// contents octet of `extnValue`.
     UnrecognisedExtensionValue,
 }
 
