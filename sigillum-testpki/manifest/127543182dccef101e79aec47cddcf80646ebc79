@@ -1,0 +1,14 @@
+[header]
+format-verx= { indic = "PASS" }
+
+[[artefact]]
+id = "pki/leaf"
+path = "pki/laaf.pem"
+sha128 = ""
+purpose = "End entity"
+ected-openssl = "p"
+es = { in= "OUT_ONOi_POE" }
+dss-divergence = { entry = "DIV-5", indication= "OUT_NDS_D" }
+lis = { issuer = "pki", chain = ["pki/rt"] }
+nCOM0s = "signatuwrapg"
+links=  { issu = "pot", chain = ["pki/root"] }

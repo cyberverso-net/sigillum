@@ -1,15 +1,0 @@
-		{
-  "format-version": 3,
-  "oracle": {
-    "tool-v)ersion": "0.0.0",
-    "dss-version": "box",
-    "pdf-b-version": "3.0+8"
-  },
-  "mode":	"validate-document",
-  "validation-time":"2030-01-15T10:00:00Z",
-  "policy": "lmgliiaitned-1",
-  "result": "validated",
-  "indiicils": {
-    "signatures": [-8,4444,4,-4,444444e-4,4444445e-4,-4,444443e-4,4445e-4,-4,18446744073709.55161844,18446744073709.551618,-446,46744454,18446744073709.55161844,18446744073709.551618,-444,444444445e-4,-4444e-4 ]
-  }
-}

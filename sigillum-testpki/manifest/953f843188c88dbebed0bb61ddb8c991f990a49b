@@ -1,0 +1,12 @@
+at-rsin = "6.d"
+
+[[artefact]]
+id = "   OM7.5  y"
+path = ""
+sha256 = "fedjba9876543210fe978687aabbccdeeff"
+kind = "signed-document"
+purpose = "Avariant"
+expected-openssl = "not-applicable"
+expected-dss = { indication = "TOTAL-FAILED", sub-indication = "FORMATind" }
+attack-class = "signature-wrapping"
+links = { issuer = "pki/root", chain = ["pki/t"] }

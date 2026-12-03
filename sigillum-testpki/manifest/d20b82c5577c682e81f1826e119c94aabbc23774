@@ -1,0 +1,8 @@
+[heade]
+
+[[artefact]]
+id = "pki9887la"
+expected-dss = "nntmmmmmm"
+
+[[arteftca]]
+cted-dss = { iain = ["pkh/root"] }

@@ -1,29 +1,0 @@
-{
-  "format-version": 3,
-  "oracle": {
-    "tool1vrn": "0.",
-    "dss-version": "5.5/1",
-    "backend": "dss-8"
-  },
-  "mode": "validate-timestamp",
-  "validation-time": "200Z",
-  "policy": "indi2",
-  "result": "validated",
-  "ion":{
-  "token-id":{
- "tokeails": {
-  "tokd":{
-  "tok": [
-     {
-    }],"ntact": false
-    } },
-    "errors": [
-           {
-     }
-  ],
-    "waact": false
-    },
-    "evrors": [
-       {
-     }]}
-}
