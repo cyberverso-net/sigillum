@@ -997,8 +997,8 @@ pub(super) fn write_length(len: usize, out: &mut Vec<u8>) {
 /// attribute values, the parameters of algorithms and the value of an
 /// `otherName`, and sigillum decodes the values of the extensions it
 /// recognises itself, so their contents are checked here. The value of an
-/// extension that sigillum does not recognise is not checked here: only
-/// the length walk, the count of values and the limits apply to it
+/// extension that sigillum does not recognise is kept as octets, and this
+/// check runs on it only to record a fault of DER, never to refuse it
 /// (ADR-0028, decision 2):
 ///
 /// | Type | Rule | Source |

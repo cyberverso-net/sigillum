@@ -20,7 +20,7 @@ use super::reader::{
 use super::{Deferred, Deviation, DeviationKind, collect_all};
 use crate::der_walk;
 use crate::error::{Error, ErrorKind};
-use crate::limits::Limits;
+use crate::limits::{EncodingKind, Limits};
 use crate::oid::ObjectIdentifier;
 
 const DUPLICATE: &str = "a certificate extension appears more than once";
@@ -343,14 +343,16 @@ pub(super) struct Extensions {
 /// Decodes the extensions of a certificate.
 ///
 /// `budget` is the number of DER values that may still be decoded, which
-/// each extension, recognised or not, lowers by the values of its value.
+/// each recognised extension lowers by the values of its value.
 ///
-/// The value of an extension that sigillum does not recognise is checked
-/// by the length walk, the limits and the bound on values only: no schema
-/// places its values, so the check of contents, which would refuse a
-/// universal type that sigillum does not check, such as the GeneralString
-/// of a version extension, does not run on it. The deviations found in
-/// the values of the recognised ones are added to `deviations`.
+/// The value of an extension that sigillum does not recognise is kept as
+/// octets: nothing is decoded or used from it, and it is neither refused,
+/// nor counted, nor checked for a refusal, so a universal type that
+/// sigillum does not check, such as the GeneralString of a version extension, is not
+/// refused there (ADR-0028, decision 2). When it is not one well-formed
+/// DER value, [`DeviationKind::UnrecognisedExtensionValue`] is added to
+/// `deviations`, with the deviations found in the values of the
+/// recognised ones.
 pub(super) fn decode(
     encoded: &[Encoded<'_>],
     limits: &Limits,
@@ -361,9 +363,8 @@ pub(super) fn decode(
     let mut extensions = Extensions::default();
     let mut seen = HashSet::new();
     for extension in encoded {
-        // An extnID that is not supported is kept, and its value is still
-        // walked and counted below, as that of an extension that is not
-        // recognised, whose contents are not checked.
+        // An extnID that is not supported is kept, and its value is kept
+        // as octets below, as that of an extension that is not recognised.
         let id = deferred.take(
             ObjectIdentifier::from_contents(extension.id)
                 .map_err(|error| error.offset_by(location(extension.id_offset))),
@@ -379,15 +380,28 @@ pub(super) fn decode(
                 extensions.unrecognised_critical.push(id);
             }
         }
+        // The value of an extension that sigillum does not recognise is
+        // kept as octets: nothing is decoded or used from it, so it is
+        // neither refused nor counted (ADR-0028, decision 2). It is checked
+        // only to record a value that is not one well-formed DER value.
+        let Some(kind) = kind else {
+            if !well_formed(extension.value) {
+                deviations.push(Deviation::new(
+                    DeviationKind::UnrecognisedExtensionValue,
+                    location(extension.value_offset),
+                ));
+            }
+            continue;
+        };
         let at_value = |error: Error| error.offset_by(location(extension.value_offset));
-        // ADR-0024, rule 2: the walk runs on every extnValue, recognised or
-        // not, before anything decodes it. An object identifier that it
-        // does not support is kept, the walk goes on, and the value is not
+        // ADR-0024, rule 2: the walk runs on every recognised extnValue
+        // before anything decodes it. An object identifier that it does
+        // not support is kept, the walk goes on, and the value is not
         // decoded, so that x509-cert never sees the identifier (rule 4.4).
         let walked = der_walk::check_all(extension.value, limits).map_err(at_value)?;
-        // The values of every extension count against the bound before
-        // anything is decoded or substituted, as a resource bound (threat
-        // P2), refused at once.
+        // The values of every recognised extension count against the bound
+        // before anything is decoded or substituted, as a resource bound
+        // (threat P2), refused at once.
         *budget = budget
             .checked_sub(count(extension.value).map_err(at_value)?)
             .ok_or_else(|| at_value(Error::new(ErrorKind::NotSupported, TOO_MANY_VALUES)))?;
@@ -397,9 +411,6 @@ pub(super) fn decode(
             deferred.take::<()>(Err(at_value(error)))?;
             continue;
         }
-        let Some(kind) = kind else {
-            continue;
-        };
         deferred.take(decode_one(kind, extension.value, &mut extensions).map_err(at_value))?;
         // The values that x509-cert keeps as they are, such as the value
         // of an otherName, are checked, also when the decoding was not
@@ -416,14 +427,41 @@ pub(super) fn decode(
     Ok(extensions)
 }
 
+/// Whether `value` is one well-formed DER value: the length walk, at the
+/// largest depth that a [`Limits`] can allow, and then the check of
+/// contents, which holds every header and every value of a universal type
+/// that it checks to the rules of DER (ITU-T X.690 (02/2021), clauses 10
+/// and 11).
+///
+/// Only a malformed value is not. What the two checks do not support, an
+/// object identifier or a tag number that the walk cannot read, nesting
+/// deeper than that depth, or a universal type that the check of contents
+/// does not check, is not a fault of the encoding. Where the walk stops,
+/// at such a tag number or at that depth, the check of contents does not
+/// run, so a fault of the contents, or a header not in the fewest octets,
+/// before that point is not recorded either; a fault of a length or of an
+/// object identifier, which the walk checks, is. A character outside the
+/// set of a string type is not one either: no schema places the string,
+/// so its type is not known to be the one that the extension requires.
+fn well_formed(value: &[u8]) -> bool {
+    let deepest = EncodingKind::Der.maximum_depth();
+    let limits = Limits::new()
+        .with_depth(EncodingKind::Der, deepest)
+        .unwrap_or_else(|_| Limits::new());
+    let malformed = |error: &Error| error.kind() == ErrorKind::Malformed;
+    match der_walk::check_all(value, &limits) {
+        Err(error) => !malformed(&error),
+        Ok(_) => !check_contents(value).is_err_and(|error| malformed(&error)),
+    }
+}
+
 /// Adds the gaps of the value of `extension` to `found`, and the SET OF
 /// values under an implicit tag that it holds to `sets`, both at their
 /// offsets in the certificate, for the classification of the certificate
 /// as a whole (ADR-0028, decision 3).
 ///
 /// The value of an extension that sigillum does not recognise has none:
-/// it is checked by the length walk only, whose refusal of an object
-/// identifier that it does not support stands as it is.
+/// it is kept as octets, and nothing is decoded or used from it.
 pub(super) fn certificate_gaps(
     extension: &Encoded<'_>,
     fresh: &mut FreshOid<'_>,
@@ -446,8 +484,8 @@ pub(super) fn certificate_gaps(
 /// Checks the original value of a recognised `extension` as no stand-in
 /// may hide: the contents of every value, and the DER order of each SET OF
 /// under an implicit tag. The refusal is located in the certificate. The
-/// value of an extension that sigillum does not recognise is checked by
-/// the length walk only.
+/// value of an extension that sigillum does not recognise is kept as
+/// octets, and nothing is decoded or used from it.
 pub(super) fn check_original(extension: &Encoded<'_>) -> Result<(), Error> {
     let Some(kind) = recognised(extension) else {
         return Ok(());
@@ -463,6 +501,13 @@ pub(super) fn check_original(extension: &Encoded<'_>) -> Result<(), Error> {
         check_set_of(value, offset).map_err(at_value)?;
     }
     Ok(())
+}
+
+/// Whether sigillum recognises `extension`, so that its value is walked,
+/// counted and decoded; the value of any other extension is kept as
+/// octets.
+pub(super) fn is_recognised(extension: &Encoded<'_>) -> bool {
+    recognised(extension).is_some()
 }
 
 /// The recognised extension that `extension` is, if any.

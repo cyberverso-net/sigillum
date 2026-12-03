@@ -172,18 +172,21 @@ impl Validity {
 /// IA5String general names and the `DirectoryString` of an
 /// `ediPartyName`, its own check of the character set still refuses it as
 /// malformed. None of this applies inside the value of an extension that
-/// sigillum does not recognise, which only the length walk, the count of
-/// values and the limits check.
+/// sigillum does not recognise, which is kept as octets, with a record
+/// when it is not well-formed DER.
 ///
 /// # Extensions
 ///
-/// Every `extnValue` passes the length walk, and counts towards
-/// [`MAXIMUM_VALUES`](Certificate::MAXIMUM_VALUES), before anything reads
-/// it, whether the extension is recognised or not (ADR-0024, rule 2). An
-/// object identifier in it with an arc of 2^28 or more is therefore not
-/// supported (DIV-2), even in an extension that this module does not
-/// decode, such as the certificate policies of
-/// `pki/signer-large-policy-arc` in the corpus.
+/// The `extnValue` of a recognised extension passes the length walk, and
+/// counts towards [`MAXIMUM_VALUES`](Certificate::MAXIMUM_VALUES), before
+/// anything reads it (ADR-0024, rule 2), so an object identifier in it
+/// with an arc of 2^28 or more is not supported (DIV-2). The `extnValue`
+/// of an extension that this module does not recognise, such as the
+/// certificate policies of `pki/signer-large-policy-arc` in the corpus, is
+/// kept as octets: nothing is decoded or used from it, it is neither
+/// refused nor counted, and it is checked only to decide whether to
+/// record [`DeviationKind::UnrecognisedExtensionValue`], when it is not
+/// one well-formed DER value (ADR-0028, decision 2).
 ///
 /// | Extension | Rules |
 /// | --- | --- |
@@ -202,9 +205,9 @@ impl Validity {
 /// empty, as every choice of `DirectoryString` has `SIZE (1..MAX)`
 /// (section 4.1.2.4). The value of each recognised extension encodes
 /// again to the octets it was read from. The value of an extension that
-/// is not recognised is checked by the length walk, the count of values
-/// and the limits only: its contents are not checked, and it holds no
-/// gap. When it is critical, its identifier is recorded in
+/// is not recognised is kept as octets: nothing is decoded or used from
+/// it, it is not refused, counted or classified, and it holds no gap.
+/// When it is critical, its identifier is recorded in
 /// [`unrecognised_critical_extensions`](Certificate::unrecognised_critical_extensions),
 /// for path validation to refuse (RFC 5280, section 4.2; threat K8). The
 /// policy and name extensions and the subject alternative name are not
@@ -229,7 +232,8 @@ impl Validity {
 /// `x509-cert` 0.3.0 and `der` 0.8.3 refuse some valid encodings, as the
 /// note of 2026-11-29 in ADR-0011 records. Each is a gap, of one kind,
 /// also when it breaks a rule for CAs as well. The certificate is
-/// classified once, as a whole, its extension values included, by
+/// classified once, as a whole, the values of the extensions that
+/// sigillum recognises included, by
 /// ADR-0028, decision 3. It is not supported only when it holds exactly
 /// one gap, or two or more gaps all of one kind on the closed list below,
 /// and the certificate with all of them replaced in one pass, each by the
@@ -318,15 +322,18 @@ impl Validity {
 /// | `cA` FALSE in the basic constraints, or `critical` FALSE in an extension, written out (ITU-T X.690 (02/2021), clause 11.5) | [`ExplicitDefault`](DeviationKind::ExplicitDefault) |
 /// | Trailing zero bits in a key usage (clause 11.2.2) | [`TrailingZeroBits`](DeviationKind::TrailingZeroBits) |
 /// | A validity `GeneralizedTime` of 1970 to 2049 without a fraction (RFC 5280, section 4.1.2.5; DIV-14) | [`EarlyGeneralizedTime`](DeviationKind::EarlyGeneralizedTime) |
+/// | The value of an extension that sigillum does not recognise, which is not one well-formed DER value (RFC 5280, section 4.2; ADR-0028, decision 2) | [`UnrecognisedExtensionValue`](DeviationKind::UnrecognisedExtensionValue) |
 ///
 /// Those that `x509-cert` cannot decode or encode again to the same
-/// octets, the last three, are decoded from a copy with each replaced by
+/// octets, `ExplicitDefault`, `TrailingZeroBits` and
+/// `EarlyGeneralizedTime`, are decoded from a copy with each replaced by
 /// its canonical form; every check runs on that copy, an error is located
 /// in the input, and the certificate keeps the input. Each is detected
 /// only where the schema places it, in a value that follows the schema
 /// around it, and when it is otherwise valid DER, with the identifier and
 /// length octets of the value and of every value that encloses it in the
-/// fewest octets. A truncated value is refused as before everywhere.
+/// fewest octets. A truncated value is refused as before everywhere
+/// outside the value of an extension that sigillum does not recognise.
 /// Outside the value of an extension that sigillum does not recognise, a
 /// BOOLEAN TRUE other than `FF`, a default value written out elsewhere in
 /// the schema of RFC 5280, other faults of a BIT STRING, a
@@ -394,8 +401,9 @@ impl Eq for Certificate {}
 
 impl Certificate {
     /// The most DER values that a certificate may hold, counted at every
-    /// level of nesting, with those of the value of every extension,
-    /// recognised or not: 4096.
+    /// level of nesting, with those of the value of every extension that
+    /// sigillum recognises: 4096. The value of any other extension is kept
+    /// as octets, never decoded, and is not counted.
     ///
     /// It is a fixed stopgap, not a limit of [`Limits`]: whether it should
     /// become one, configurable within a documented maximum, is open. As
@@ -435,10 +443,11 @@ impl Certificate {
     pub fn from_der(der: &[u8], limits: &Limits) -> Result<Self, Error> {
         limits.check_input_size(InputKind::Certificate, der.len())?;
         // The refusals given at once, the length walk, the depth and the
-        // count of values, of the certificate and of each extension value,
-        // run on the input as given before anything is allocated for its
-        // values. They hold for a canonical form too, which is never
-        // longer, deeper or of more values.
+        // count of values, of the certificate and of the value of each
+        // extension that sigillum recognises, run on the input as given
+        // before anything is allocated for its values. They hold for a
+        // canonical form too, which is never longer, deeper or of more
+        // values.
         Self::exceptions(der, limits)?;
         let rewrites = deviation::rewrites(der);
         if rewrites.is_empty() {
@@ -662,8 +671,8 @@ impl Certificate {
     }
 
     /// Classifies `refusal`, the refusal of the decoding of `der`, by the
-    /// rule of ADR-0028, decision 3, once, over the whole certificate, its
-    /// extension values included.
+    /// rule of ADR-0028, decision 3, once, over the whole certificate, the
+    /// values of the extensions that sigillum recognises included.
     ///
     /// The exceptions of the errors of [`Certificate`] are found first and
     /// returned as they are, and then a value of the certificate whose
@@ -786,8 +795,10 @@ impl Certificate {
 
     /// Finds the refusals that are given at once, whatever the gaps: the
     /// depth limit and a tag number of more than four octets in the walk
-    /// of the certificate and of each extension value, and more than
-    /// [`MAXIMUM_VALUES`](Self::MAXIMUM_VALUES) values in all.
+    /// of the certificate and of the value of each extension that sigillum
+    /// recognises, and more than [`MAXIMUM_VALUES`](Self::MAXIMUM_VALUES)
+    /// values in all. The value of an extension that sigillum does not
+    /// recognise is kept as octets, neither walked nor counted.
     fn exceptions(der: &[u8], limits: &Limits) -> Result<(), Error> {
         der_walk::check_all(der, limits)?;
         let mut budget = Self::MAXIMUM_VALUES
@@ -797,6 +808,9 @@ impl Certificate {
             return Ok(());
         };
         for extension in encoded_extensions(der, &list).unwrap_or_default() {
+            if !extension::is_recognised(&extension) {
+                continue;
+            }
             let at_value = |error: Error| {
                 error.offset_by(u64::try_from(extension.value_offset).unwrap_or(u64::MAX))
             };

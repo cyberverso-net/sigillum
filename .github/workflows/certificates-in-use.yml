@@ -1,0 +1,122 @@
+name: Certificates in use
+
+# Runs the certificate decoder of sigillum-pki over the certificates of
+# the EU trusted lists and of the Mozilla root store, and reports every
+# refusal and every record, so that the classification of ADR-0028 stays
+# checked against certificates in use as the lists and the decoder change.
+#
+# The job "Decode the certificates in use" is the only one of the
+# repository that fetches third-party certificates, and only on a schedule
+# or on demand; the decoder and its tests run offline. It is
+# informational: refusals do not fail it, only a broken run does.
+# The certificates exist only on the runner and in the report artefact;
+# none is committed.
+#
+# The job "Test the scripts" runs the tests of certificates-in-use.sh and
+# of the decoder offline, on pull requests and pushes to main that change
+# them or what they use. Not a required check: it has a paths filter.
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/scripts/*certificates-in-use*
+      - .github/workflows/certificates-in-use.yml
+      - crates/sigillum-pki/**
+      - testdata/pki/**
+      - Cargo.lock
+  pull_request:
+    paths:
+      - .github/scripts/*certificates-in-use*
+      - .github/workflows/certificates-in-use.yml
+      - crates/sigillum-pki/**
+      - testdata/pki/**
+      - Cargo.lock
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# bash with -o pipefail, so that a command that fails before a pipe fails the step.
+defaults:
+  run:
+    shell: bash
+
+env:
+  LOTL: https://ec.europa.eu/tools/lotl/eu-lotl.xml
+  ROOT_STORE: https://curl.se/ca/cacert.pem
+
+jobs:
+  test:
+    name: Test the scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+      - name: Build the decoder
+        run: cargo build --locked --release -p sigillum-pki --example decode_certificates
+      - name: Test certificates-in-use.sh and the decoder
+        run: .github/scripts/test-certificates-in-use.sh target/release/examples/decode_certificates
+
+  decode:
+    name: Decode the certificates in use
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    # The downloads take at most 60 seconds each, 102 at most.
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+      - name: Build the decoder
+        run: cargo build --locked --release -p sigillum-pki --example decode_certificates
+      - name: Fetch the lists and the root store
+        run: .github/scripts/certificates-in-use.sh fetch "$RUNNER_TEMP/run" "$LOTL" "$ROOT_STORE"
+      - name: Extract the certificates
+        run: .github/scripts/certificates-in-use.sh extract "$RUNNER_TEMP/run"
+      - name: Decode the certificates
+        run: |
+          find "$RUNNER_TEMP/run/certificates" -name '*.der' |
+            target/release/examples/decode_certificates > "$RUNNER_TEMP/run/decoded.tsv"
+      - name: Write the report
+        run: |
+          {
+            .github/scripts/certificates-in-use.sh report "$RUNNER_TEMP/run" "$RUNNER_TEMP/run/decoded.tsv"
+            echo
+            echo "Commit $GITHUB_SHA, run of $(date -u +%Y-%m-%d)."
+          } > "$RUNNER_TEMP/run/report.md"
+          # A job summary holds at most 1 MiB.
+          if [ "$(wc -c < "$RUNNER_TEMP/run/report.md")" -le 1000000 ]; then
+            cat "$RUNNER_TEMP/run/report.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              # Cut at the end of the last whole line.
+              head -c 1000000 "$RUNNER_TEMP/run/report.md" | sed '$d'
+              echo
+              echo
+              echo "The report is cut here: the whole report is in the artefact certificates-in-use."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: certificates-in-use
+          path: |
+            ${{ runner.temp }}/run/report.md
+            ${{ runner.temp }}/run/sources.tsv
+            ${{ runner.temp }}/run/decoded.tsv
+            ${{ runner.temp }}/run/membership.tsv
+            ${{ runner.temp }}/run/unreadable.tsv
+            ${{ runner.temp }}/run/malformed.tsv
+            ${{ runner.temp }}/run/certificates/
+          if-no-files-found: warn
+          retention-days: 30

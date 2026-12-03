@@ -121,6 +121,11 @@ fuzz_target!(|data: &[u8]| {
             DeviationKind::ExplicitDefault => assert!(value.starts_with(&[0x01, 0x01, 0x00])),
             DeviationKind::TrailingZeroBits => assert_eq!(tag, Some(0x03)),
             DeviationKind::EarlyGeneralizedTime => assert_eq!(tag, Some(0x18)),
+            // The contents of an extnValue: an OCTET STRING header ends at
+            // the offset, and its contents fit in the input.
+            DeviationKind::UnrecognisedExtensionValue => {
+                assert!(octet_string_contents(data, at).is_some_and(|len| at + len <= data.len()));
+            }
             _ => {}
         }
     }
@@ -308,4 +313,28 @@ fn contents(value: &[u8]) -> &[u8] {
 /// The offset of `part`, a slice of `data`, in `data`.
 fn offset_in(data: &[u8], part: &[u8]) -> usize {
     part.as_ptr() as usize - data.as_ptr() as usize
+}
+
+/// The length of the OCTET STRING whose header ends at `at` in `data`, if
+/// one does, in the short or the long form of up to four length octets.
+fn octet_string_contents(data: &[u8], at: usize) -> Option<usize> {
+    (2..=6).find_map(|header: usize| {
+        let start = at.checked_sub(header)?;
+        let octets = data.get(start..at)?;
+        if octets[0] != 0x04 {
+            return None;
+        }
+        match octets[1..] {
+            [short] if short < 0x80 => Some(usize::from(short)),
+            [first, ref rest @ ..]
+                if usize::from(first) == 0x80 + rest.len() && !rest.is_empty() =>
+            {
+                Some(
+                    rest.iter()
+                        .fold(0, |len, &octet| len << 8 | usize::from(octet)),
+                )
+            }
+            _ => None,
+        }
+    })
 }

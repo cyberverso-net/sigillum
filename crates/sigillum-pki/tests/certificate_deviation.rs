@@ -858,50 +858,217 @@ fn deviations_with_a_gap_are_not_supported_and_with_a_fault_malformed() {
     assert_eq!(kind(&parts), Some(ErrorKind::Malformed));
 }
 
+/// The offset of the contents of the `extnValue` of the only extension
+/// of `parts` with the value `value`.
+fn value_offset(parts: &Parts, value: &[u8]) -> Result<u64, Box<dyn std::error::Error>> {
+    let mut wrapped = tlv(0x04, value);
+    let header = wrapped.len() - value.len();
+    wrapped.truncate(header);
+    wrapped.extend_from_slice(value);
+    Ok(unique(&parts.der(), &wrapped)? + u64::try_from(header)?)
+}
+
 #[test]
-fn a_truncated_value_stays_malformed() {
-    // An IA5String of stated length 26 inside an OCTET STRING of 16 octets,
-    // in an unrecognised extension, as the run found it.
+fn a_malformed_unrecognised_extension_value_is_recorded() -> TestResult {
+    // An IA5String of stated length 26 inside an OCTET STRING of 16
+    // octets, in an unrecognised extension, as the run found it in a
+    // certificate of the Spanish trusted list.
+    let mut truncated = vec![0x16, 0x1a];
+    truncated.extend(b"AC Subordinada");
+    // A length past the value, a non-minimal length, an indefinite
+    // length, a constructed form of a primitive type, octets after the
+    // value, and no value at all.
+    let faults = [
+        truncated,
+        vec![0x30, 0x05, 0x05],
+        vec![0x04, 0x81, 0x01, 0x00],
+        vec![0x30, 0x80, 0x05, 0x00, 0x00, 0x00],
+        vec![0x24, 0x03, 0x04, 0x01, 0x00],
+        vec![0x05, 0x00, 0x05, 0x00],
+        vec![],
+        // Contents that DER forbids: a BOOLEAN TRUE other than FF, an
+        // INTEGER that is not in the fewest octets, and a NULL with a
+        // length in the long form.
+        vec![0x01, 0x01, 0x01],
+        seq(&[&[0x02, 0x02, 0x00, 0x01]]),
+        vec![0x05, 0x81, 0x00],
+    ];
+    for value in faults {
+        for critical in [None, Some(&[0x01, 0x01, 0xff][..])] {
+            let parts = Parts::valid().with_extension(extension(UNRECOGNISED, critical, &value));
+            let certificate = accepted(&parts)?;
+            assert_eq!(
+                record(certificate.deviations()),
+                [(
+                    DeviationKind::UnrecognisedExtensionValue,
+                    value_offset(&parts, &value)?
+                )],
+                "{value:02x?}"
+            );
+            // A critical extension that sigillum does not recognise is
+            // still recorded for path validation, which refuses it.
+            let expected: Vec<ObjectIdentifier> = critical
+                .map(|_| ObjectIdentifier::known(UNRECOGNISED))
+                .into_iter()
+                .flatten()
+                .collect();
+            assert_eq!(
+                certificate.unrecognised_critical_extensions(),
+                expected.as_slice(),
+                "{value:02x?}"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// The truncated IA5String of the certificate of the Spanish list.
+fn truncated() -> Vec<u8> {
     let mut value = vec![0x16, 0x1a];
-    value.extend([0x41; 14]);
-    let parts = Parts::valid().with_extension(extension(UNRECOGNISED, None, &value));
+    value.extend(b"AC Subordinada");
+    value
+}
+
+#[test]
+fn an_opaque_value_is_located_in_the_input_around_rewrites() -> TestResult {
+    // critical FALSE and trailing zero bits change lengths in the decoded
+    // copy, before and after the opaque value.
+    let opaque = extension(UNRECOGNISED, None, &truncated());
+    let rewritten = [
+        extension(SKI, Some(&[0x01, 0x01, 0x00]), &tlv(0x04, &[0xd6; 20])),
+        extension(
+            KU,
+            Some(&[0x01, 0x01, 0xff]),
+            &[0x03, 0x03, 0x00, 0xc0, 0x00],
+        ),
+    ];
+    for extensions in [
+        vec![rewritten[0].clone(), rewritten[1].clone(), opaque.clone()],
+        vec![opaque.clone(), rewritten[0].clone(), rewritten[1].clone()],
+        vec![rewritten[0].clone(), opaque.clone(), rewritten[1].clone()],
+    ] {
+        let parts = Parts {
+            extensions,
+            ..Parts::valid()
+        };
+        let certificate = accepted(&parts)?;
+        let found = record(certificate.deviations());
+        assert!(
+            found.contains(&(
+                DeviationKind::UnrecognisedExtensionValue,
+                value_offset(&parts, &truncated())?
+            )),
+            "{found:?}"
+        );
+        assert_eq!(found.len(), 3, "{found:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn an_opaque_value_does_not_change_the_classification() {
+    // One gap elsewhere, a notBefore in 1960 (DIV-9), stays not supported.
+    let parts = Parts {
+        validity: seq(&[&tlv(0x17, b"600115100000Z"), &tlv(0x17, b"320115100000Z")]),
+        ..Parts::valid()
+    }
+    .with_extension(extension(UNRECOGNISED, None, &truncated()));
+    assert_eq!(kind(&parts), Some(ErrorKind::NotSupported));
+    // A fault elsewhere, a serial number not in the fewest octets, stays
+    // malformed.
+    let parts = Parts {
+        serial: tlv(0x02, &[0x00, 0x12]),
+        ..Parts::valid()
+    }
+    .with_extension(extension(UNRECOGNISED, None, &truncated()));
     assert_eq!(kind(&parts), Some(ErrorKind::Malformed));
 }
 
 #[test]
-fn an_unrecognised_extension_value_is_checked_by_the_walk_only() -> TestResult {
+fn a_fault_deeper_than_the_default_depth_is_recorded() -> TestResult {
+    // The value is checked at the largest depth that Limits allow, 64, not
+    // at the default of 32.
+    let value = (0..40).fold(truncated(), |inner, _| seq(&[&inner]));
+    let parts = Parts::valid().with_extension(extension(UNRECOGNISED, None, &value));
+    let certificate = accepted(&parts)?;
+    assert_eq!(
+        record(certificate.deviations()),
+        [(
+            DeviationKind::UnrecognisedExtensionValue,
+            value_offset(&parts, &value)?
+        )]
+    );
+    Ok(())
+}
+
+#[test]
+fn the_seed_with_a_truncated_value_is_recorded() -> TestResult {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/fuzz/seeds/certificate/truncated-extension-value.der"
+    );
+    let der = std::fs::read(path)?;
+    let certificate = Certificate::from_der(&der, &Limits::new())?;
+    assert_eq!(certificate.as_der(), der.as_slice());
+    let at = unique(&der, &[&[0x04, 0x10][..], &truncated()].concat())? + 2;
+    assert_eq!(
+        record(certificate.deviations()),
+        [(DeviationKind::UnrecognisedExtensionValue, at)]
+    );
+    Ok(())
+}
+
+#[test]
+fn an_unrecognised_extension_value_is_kept_opaque() -> TestResult {
     // The Entrust version extension: a GeneralString (DIV-17).
     let entrust = seq(&[&tlv(0x1b, b"V8.1"), &[0x03, 0x02, 0x04, 0x90]]);
-    for value in [
-        entrust,
-        // Contents that the check of contents would refuse.
-        vec![0x01, 0x01, 0x01],
-        seq(&[&[0x02, 0x02, 0x00, 0x01]]),
-        tlv(0x09, &[0x00]),
-        tlv(0x13, b"*"),
-        vec![0x05, 0x81, 0x00],
-    ] {
-        let parts = Parts::valid().with_extension(extension("1.2.840.113533.7.65.0", None, &value));
-        let certificate = accepted(&parts)?;
-        assert!(certificate.deviations().is_empty(), "{value:02x?}");
-    }
-    // The walk still runs: a length past the value, nesting beyond the
-    // depth limit, and an identifier with an arc of 2^28 (DIV-2).
-    let parts = Parts::valid().with_extension(extension(UNRECOGNISED, None, &[0x30, 0x05, 0x05]));
-    assert_eq!(kind(&parts), Some(ErrorKind::Malformed));
     let mut deep = vec![0x05, 0x00];
     for _ in 0..80 {
         deep = tlv(0x30, &deep);
     }
-    let parts = Parts::valid().with_extension(extension(UNRECOGNISED, None, &deep));
-    assert_eq!(kind(&parts), Some(ErrorKind::LimitExceeded));
-    let parts = Parts::valid().with_extension(extension(
-        UNRECOGNISED,
-        None,
-        &tlv(0x06, &[0x2a, 0x81, 0x80, 0x80, 0x80, 0x00]),
-    ));
-    assert_eq!(kind(&parts), Some(ErrorKind::NotSupported));
+    for value in [
+        entrust,
+        // A character outside the set of a PrintableString, a REAL, which
+        // the check of contents does not check, and a VideotexString
+        // (DIV-17).
+        tlv(0x13, b"*"),
+        tlv(0x09, &[0x00]),
+        tlv(0x15, b"abc"),
+        // Nesting beyond the depth limit, and an identifier with an arc
+        // of 2^28 (DIV-2): neither is read, so neither is refused.
+        deep,
+        tlv(0x06, &[0x2a, 0x81, 0x80, 0x80, 0x80, 0x00]),
+        // More values than a certificate may hold: they are not decoded,
+        // so they do not count.
+        tlv(0x30, &[0x05, 0x00].repeat(Certificate::MAXIMUM_VALUES)),
+    ] {
+        let parts = Parts::valid().with_extension(extension(UNRECOGNISED, None, &value));
+        let certificate = accepted(&parts)?;
+        assert!(certificate.deviations().is_empty(), "{value:02x?}");
+    }
     Ok(())
+}
+
+#[test]
+fn the_extension_around_an_opaque_value_keeps_its_rules() {
+    // A truncated extnValue OCTET STRING, a non-minimal length of the
+    // OCTET STRING or of the extension, and an OCTET STRING in the
+    // constructed form stay malformed: only the contents are opaque.
+    let id = oid(UNRECOGNISED);
+    let truncated = tlv(0x30, &[&id[..], &[0x04, 0x05, 0x05, 0x00]].concat());
+    let long_value = tlv(0x30, &[&id[..], &[0x04, 0x81, 0x02, 0x05, 0x00]].concat());
+    let mut long_extension = vec![0x30, 0x81];
+    long_extension.push(u8::try_from(id.len() + 4).unwrap_or_default());
+    long_extension.extend(&id);
+    long_extension.extend([0x04, 0x02, 0x05, 0x00]);
+    let constructed = tlv(
+        0x30,
+        &[&id[..], &tlv(0x24, &tlv(0x04, &[0x05, 0x00]))].concat(),
+    );
+    for encoded in [truncated, long_value, long_extension, constructed] {
+        let parts = Parts::valid().with_extension(encoded.clone());
+        assert_eq!(kind(&parts), Some(ErrorKind::Malformed), "{encoded:02x?}");
+    }
 }
 
 #[test]

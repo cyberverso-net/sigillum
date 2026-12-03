@@ -17,7 +17,7 @@ use base64ct::{Base64, Encoding};
 use proptest::prelude::*;
 use sigillum_pki::{
     AccessDescription, Certificate, DigestAlgorithm, DistributionPointName, ErrorKind, GeneralName,
-    KeyUsageBit, Limits, Location, Name, ObjectIdentifier, SignatureAlgorithm,
+    KeyUsageBit, Limits, Name, ObjectIdentifier, SignatureAlgorithm,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -99,13 +99,10 @@ fn der_of(path: &Path) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     blocks.pop().ok_or_else(|| "no PEM block".into())
 }
 
-/// Every certificate of the manifest, decoded, except the DIV-2 fixture.
+/// Every certificate of the manifest, decoded.
 fn decoded() -> Result<BTreeMap<String, (Entry, Certificate)>, Box<dyn std::error::Error>> {
     let mut certificates = BTreeMap::new();
     for entry in manifest()? {
-        if entry.id == LARGE_POLICY_ARC {
-            continue;
-        }
         let der = der_of(&entry.path)?;
         let certificate = Certificate::from_der(&der, &Limits::new())
             .map_err(|error| format!("{}: {error}", entry.id))?;
@@ -119,11 +116,11 @@ fn known(text: &str) -> Result<ObjectIdentifier, String> {
 }
 
 #[test]
-fn every_certificate_of_the_corpus_decodes_but_the_div_2_fixture() -> TestResult {
+fn every_certificate_of_the_corpus_decodes() -> TestResult {
     let entries = manifest()?;
     assert_eq!(entries.len(), 34);
     let certificates = decoded()?;
-    assert_eq!(certificates.len(), 33);
+    assert_eq!(certificates.len(), 34);
     for (entry, certificate) in certificates.values() {
         let der = der_of(&entry.path)?;
         assert_eq!(certificate.as_der(), der.as_slice(), "{}", entry.id);
@@ -136,34 +133,19 @@ fn every_certificate_of_the_corpus_decodes_but_the_div_2_fixture() -> TestResult
 }
 
 #[test]
-fn the_div_2_fixture_is_not_supported() -> TestResult {
+fn the_div_2_fixture_is_accepted_with_its_policies_unread() -> TestResult {
+    // Its identifier with an arc of 2^28 lies in the certificate policies,
+    // which sigillum does not recognise: their value is kept as octets,
+    // and is well-formed, so nothing is recorded.
     let entry = manifest()?
         .into_iter()
         .find(|entry| entry.id == LARGE_POLICY_ARC)
         .ok_or("no DIV-2 fixture")?;
     let der = der_of(&entry.path)?;
-    let error = Certificate::from_der(&der, &Limits::new())
-        .err()
-        .ok_or("the DIV-2 fixture decoded")?;
-    assert_eq!(error.kind(), ErrorKind::NotSupported);
-    assert_eq!(
-        error.message(),
-        "an object identifier subidentifier has more than four octets"
-    );
-    // Located at the identifier, inside the value of the certificate
-    // policies, from the start of the certificate.
-    let identifier = [
-        0x06, 0x0f, 0x2b, 0x06, 0x01, 0x04, 0x01, 0x81, 0xfd, 0x59, 0x01, 0x03, 0x81, 0x80, 0x80,
-        0x80, 0x00,
-    ];
-    let at = der
-        .windows(identifier.len())
-        .position(|window| window == identifier)
-        .ok_or("the identifier is not in the fixture")?;
-    assert_eq!(
-        error.location(),
-        Some(&Location::Offset(u64::try_from(at)?))
-    );
+    let certificate = Certificate::from_der(&der, &Limits::new())?;
+    assert_eq!(certificate.as_der(), der.as_slice());
+    assert!(certificate.deviations().is_empty());
+    assert!(certificate.unrecognised_critical_extensions().is_empty());
     Ok(())
 }
 
@@ -190,9 +172,7 @@ fn each_issuer_is_the_subject_of_the_linked_issuer() -> TestResult {
             entry.id
         );
     }
-    assert_eq!(linked, 32);
-    // The DIV-2 fixture is linked too: its issuer is decoded.
-    assert!(certificates.contains_key("pki/ca-ecdsa"));
+    assert_eq!(linked, 33);
     // The Ed25519 key of small order of DIV-8 is refused when it is used
     // to verify, not when the certificate is decoded.
     assert!(certificates.contains_key("pki/signer-ed25519-small-order"));
@@ -580,7 +560,7 @@ fn the_fields_are_those_that_openssl_reads() -> TestResult {
         );
         checked += 1;
     }
-    assert_eq!(checked, 33);
+    assert_eq!(checked, 34);
     Ok(())
 }
 

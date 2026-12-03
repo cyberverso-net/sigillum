@@ -1085,7 +1085,8 @@ fn a_revocation_counts_from_this_update() -> TestResult {
 
 /// The response for the DIV-2 fixture has no large arc of its own. It
 /// takes the prediction of DSS for the certificate it covers, PASSED, as
-/// every regular response does, and its notes name DIV-2.
+/// every regular response does, and its notes name DIV-2 and say why
+/// sigillum does not refuse the identifier.
 #[test]
 fn the_response_for_the_large_policy_arc_case_names_div_2() -> TestResult {
     let spec = spec("signer-large-policy-arc")?;
@@ -1094,10 +1095,7 @@ fn the_response_for_the_large_policy_arc_case_names_div_2() -> TestResult {
     assert_eq!(spec.dss_divergence, None);
     let notes = spec.notes.as_deref().ok_or("no notes")?;
     assert!(notes.contains("DIV-2"), "{notes}");
-    assert!(
-        notes.contains("INDETERMINATE with \"not supported\""),
-        "{notes}"
-    );
+    assert!(notes.contains("ADR-0028, decision 2"), "{notes}");
     Ok(())
 }
 

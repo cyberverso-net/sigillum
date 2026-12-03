@@ -1,0 +1,345 @@
+#!/usr/bin/env bash
+# Gathers the certificates of the EU trusted lists and of a root store,
+# and reports how the certificate decoder of sigillum-pki treats them.
+# certificates-in-use.yml runs it on a schedule; only the step fetch uses
+# the network.
+#
+# Usage:
+#   certificates-in-use.sh pointers <list of trusted lists>
+#     Prints the pointers of a list of trusted lists (ETSI TS 119 612),
+#     one per line: territory, location and MIME type, separated by tabs,
+#     each "none" when the pointer does not give it, and stops after one
+#     more than CERTIFICATES_IN_USE_MAX_LISTS, 100 by default. Fails when
+#     the list is not read as XML.
+#   certificates-in-use.sh fetch <directory> <LOTL location> <root store location>
+#     Downloads the list of trusted lists, every trusted list in XML that
+#     it points to, and the root store in PEM, into <directory>/sources,
+#     and writes <directory>/sources.tsv: the name of each source, its
+#     location and whether it was fetched. A source that cannot be
+#     fetched is named there, and does not stop the others. Fails, after
+#     fetching the root store, when the list of trusted lists is fetched
+#     but is not read as XML, points to no list, or holds more pointers
+#     than CERTIFICATES_IN_USE_MAX_LISTS, in which case no list is
+#     fetched.
+#   certificates-in-use.sh extract <directory>
+#     Writes each distinct certificate of the sources that were fetched,
+#     every X509Certificate of a trusted list and every certificate of the
+#     root store, to <directory>/certificates/<SHA-256>.der, the sources
+#     of each to <directory>/membership.tsv, the count of values that are
+#     not base64, per source, to <directory>/unreadable.tsv, and the
+#     sources that are not read, with the reason, to
+#     <directory>/malformed.tsv: a trusted list that is not read as XML,
+#     and a source that holds more values than CERTIFICATES_IN_USE_MAX_VALUES,
+#     5000 by default, none of which is then kept. Fails when no
+#     certificate is found at all.
+#   certificates-in-use.sh report <directory> <decoded>
+#     Prints the report in Markdown, from <decoded>, the output of the
+#     example decode_certificates of sigillum-pki over the certificates.
+#     Fails when a certificate is missing from <decoded>.
+#
+# A trusted list is read as XML by certificates-in-use-xml.py, with the
+# expat parser of Python: one that is not well-formed or that declares a
+# document type is not read.
+#
+# Exits with 2 on a usage error. Requires python3 for pointers, fetch and
+# extract, curl for fetch, and openssl for report, which reads the
+# subject and the issuer of refused certificates.
+set -euo pipefail
+# sort, uniq, comm and join compare octets alike.
+export LC_ALL=C
+
+usage() {
+  sed -n '/^# Usage:/,/^# Exits/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+  exit 2
+}
+
+sha256() {
+  if command -v sha256sum > /dev/null; then sha256sum; else shasum -a 256; fi
+}
+
+# xml <arguments>: runs certificates-in-use-xml.py, isolated from the
+# environment and from the current directory.
+xml() {
+  if ! command -v python3 > /dev/null; then
+    echo "certificates-in-use.sh: python3 is required" >&2
+    exit 2
+  fi
+  python3 -I "$(dirname "${BASH_SOURCE[0]}")/certificates-in-use-xml.py" "$@"
+}
+
+# limit <variable> <default>: the limit set by the variable, or the
+# default: on the pointers of a list of trusted lists, or on the values of
+# a source.
+limit() {
+  local limit=${!1:-$2}
+  [[ $limit =~ ^[0-9]{1,9}$ ]] || usage
+  echo "$limit"
+}
+
+# download <location> <file>: prints the status of the source. The
+# location is given to curl as one URL, never as an option nor as a
+# pattern of several, with the protocols of CERTIFICATES_IN_USE_PROTOCOLS
+# only, HTTPS and HTTP by default, a limit of 100 MiB, and at most 60
+# seconds, without a retry, so that the 102 sources allowed at most stay
+# within the limit of the job even when none answers.
+download() {
+  local status=0 protocols=${CERTIFICATES_IN_USE_PROTOCOLS:-=https,http}
+  curl --silent --show-error --fail --location --connect-timeout 20 --max-time 60 \
+    --proto "$protocols" --proto-redir "$protocols" --max-filesize 104857600 \
+    --globoff --output "$2" --url "$1" 2> /dev/null || status=$?
+  if [ "$status" -eq 0 ]; then
+    echo fetched
+  else
+    rm -f "$2"
+    echo "not fetched: curl exit $status"
+  fi
+}
+
+fetch() {
+  local dir=$1 lotl=$2 roots=$3 status territory location mime name broken=0 limit
+  limit=$(limit CERTIFICATES_IN_USE_MAX_LISTS 100)
+  mkdir -p "$dir/sources"
+  : > "$dir/sources.tsv"
+  status=$(download "$lotl" "$dir/sources/EU.xml")
+  if [ "$status" = fetched ]; then
+    if ! xml pointers "$dir/sources/EU.xml" "$limit" > "$dir/pointers.tsv"; then
+      status="fetched, not read as XML"
+      broken=1
+    elif [ ! -s "$dir/pointers.tsv" ]; then
+      status="fetched, no pointer found"
+      broken=1
+    elif [ "$(wc -l < "$dir/pointers.tsv")" -gt "$limit" ]; then
+      status="fetched, more than $limit pointers"
+      broken=1
+    fi
+  fi
+  printf 'EU\t%s\t%s\n' "$lotl" "$status" >> "$dir/sources.tsv"
+  if [ "$status" = fetched ]; then
+    while IFS=$'\t' read -r territory location mime; do
+      # The list of trusted lists points to itself.
+      [ "$location" = "$lotl" ] && continue
+      # The name of a source is a file name: letters, digits, _ and -.
+      name=${territory//[^A-Za-z0-9_-]/_}
+      name=${name:-none}
+      case $mime in
+        none)
+          name="$name (none)"
+          status="not fetched: no MIME type"
+          ;;
+        *xml*)
+          # A second list in XML of one territory, or a territory that
+          # names the root store.
+          while [ "$name" = Mozilla ] || grep -qx -- "$name" < <(cut -f1 "$dir/sources.tsv"); do
+            name=$name-2
+          done
+          if [ "$location" = none ]; then
+            status="not fetched: no location"
+          else
+            status=$(download "$location" "$dir/sources/$name.xml")
+          fi
+          ;;
+        *)
+          name="$name ($mime)"
+          status="not fetched: not an XML list"
+          ;;
+      esac
+      printf '%s\t%s\t%s\n' "$name" "$location" "$status" >> "$dir/sources.tsv"
+    done < "$dir/pointers.tsv"
+  fi
+  status=$(download "$roots" "$dir/sources/Mozilla.pem")
+  printf 'Mozilla\t%s\t%s\n' "$roots" "$status" >> "$dir/sources.tsv"
+  if [ "$broken" -eq 1 ]; then
+    echo "certificates-in-use.sh: the list of trusted lists is not usable: $(sed -n 1p "$dir/sources.tsv" | cut -f3)" >&2
+    exit 1
+  fi
+}
+
+# keep <directory> <source> <base64>: writes the certificate, or returns 1
+# when the value is empty or not base64.
+keep() {
+  local dir=$1 source=$2 der hash
+  der=$(mktemp)
+  if ! printf '%s' "$3" | base64 -d > "$der" 2> /dev/null || [ ! -s "$der" ]; then
+    rm -f "$der"
+    return 1
+  fi
+  hash=$(sha256 < "$der" | cut -c1-64)
+  mv "$der" "$dir/certificates/$hash.der"
+  printf '%s\t%s\n' "$hash" "$source" >> "$dir/membership.tsv"
+}
+
+extract() {
+  local dir=$1 name location status value unreadable file most code
+  [ -f "$dir/sources.tsv" ] || usage
+  most=$(limit CERTIFICATES_IN_USE_MAX_VALUES 5000)
+  rm -rf "$dir/certificates"
+  mkdir -p "$dir/certificates"
+  : > "$dir/membership.tsv"
+  : > "$dir/unreadable.tsv"
+  : > "$dir/malformed.tsv"
+  rm -f "$dir/values"
+  while IFS=$'\t' read -r name location status; do
+    [ "$status" = fetched ] || continue
+    unreadable=0
+    file=$dir/sources/$name.xml
+    if [ -f "$file" ]; then
+      code=0
+      xml certificates "$file" "$most" > "$dir/values" || code=$?
+      case $code in
+        0) ;;
+        3) printf '%s\tmore than %s values\n' "$name" "$most" >> "$dir/malformed.tsv" ;;
+        *) printf '%s\tnot read as XML\n' "$name" >> "$dir/malformed.tsv" ;;
+      esac
+    fi
+    file=$dir/sources/$name.pem
+    if [ -f "$file" ]; then
+      # A block without its end line counts as a value not in base64.
+      awk '/-----BEGIN CERTIFICATE-----/ { if (inside) print ""; body = ""; inside = 1; next }
+           /-----END CERTIFICATE-----/ { if (inside) print body; inside = 0; next }
+           inside { gsub(/[ \t\r]/, ""); body = body $0 }
+           END { if (inside) print "" }' "$file" > "$dir/values"
+      if [ "$(wc -l < "$dir/values")" -gt "$most" ]; then
+        printf '%s\tmore than %s values\n' "$name" "$most" >> "$dir/malformed.tsv"
+        : > "$dir/values"
+      fi
+    fi
+    if [ -f "$dir/values" ]; then
+      while IFS= read -r value; do
+        keep "$dir" "$name" "$value" || unreadable=$((unreadable + 1))
+      done < "$dir/values"
+      rm -f "$dir/values"
+    fi
+    if [ "$unreadable" -gt 0 ]; then
+      printf '%s\t%s\n' "$name" "$unreadable" >> "$dir/unreadable.tsv"
+    fi
+  done < "$dir/sources.tsv"
+  sort -u -o "$dir/membership.tsv" "$dir/membership.tsv"
+  if [ ! -s "$dir/membership.tsv" ]; then
+    echo "certificates-in-use.sh: no certificate was found in any source" >&2
+    exit 1
+  fi
+}
+
+# cell <text>: the text as the cell of a Markdown table, with backslashes
+# and vertical bars escaped.
+cell() {
+  local text=${1//\\/\\\\}
+  printf '%s' "${text//|/\\|}"
+}
+
+# name <field> <file>: the subject or the issuer of a certificate in DER,
+# as a cell: "empty" for an empty name, "not read by OpenSSL" when OpenSSL
+# does not read the certificate.
+name() {
+  local text
+  if ! text=$(openssl x509 -inform DER -in "$2" -noout "-$1" -nameopt RFC2253 2> /dev/null); then
+    cell "not read by OpenSSL"
+    return
+  fi
+  # LibreSSL writes a space after the equals sign.
+  text=${text#"$1="}
+  text=${text# }
+  cell "${text:-empty}"
+}
+
+report() {
+  local dir=$1 decoded=$2 table name location status count refused extra unreadable reason
+  [ -f "$dir/malformed.tsv" ] || usage
+  local hash source kind message sources
+  table=$(mktemp -d)
+  # One line per certificate: SHA-256, result, kind and message, or the
+  # records of an accepted certificate.
+  awk -F '\t' '{ n = split($1, part, "/"); hash = part[n]; sub(/\.der$/, "", hash)
+                 if ($2 == "accepted") print hash "\taccepted\t" $3
+                 else print hash "\trefused\t" $3 "\t" $4 }' "$decoded" | sort -u > "$table/results"
+  cut -f1 "$dir/membership.tsv" | sort -u > "$table/certificates"
+  if [ -n "$(cut -f1 "$table/results" | sort -u | comm -23 "$table/certificates" -)" ]; then
+    echo "certificates-in-use.sh: a certificate is missing from $decoded" >&2
+    rm -rf "$table"
+    exit 1
+  fi
+  # SHA-256, source, result, kind and message: one line per certificate
+  # and source.
+  join -t $'\t' <(sort "$dir/membership.tsv") "$table/results" > "$table/joined"
+
+  echo "# Certificates in use"
+  echo
+  echo "Each distinct certificate of the EU trusted lists and of the Mozilla root store, decoded with \`Certificate::from_der\` and \`Limits::default()\` of sigillum-pki."
+  echo
+  echo "## Sources"
+  echo
+  echo "| Source | Location | Status | Certificates | Refused |"
+  echo "| --- | --- | --- | --- | --- |"
+  while IFS=$'\t' read -r name location status; do
+    count=$(SOURCE=$name awk -F '\t' '$2 == ENVIRON["SOURCE"]' "$table/joined" | wc -l | tr -d ' ')
+    refused=$(SOURCE=$name awk -F '\t' '$2 == ENVIRON["SOURCE"] && $3 == "refused"' "$table/joined" | wc -l | tr -d ' ')
+    unreadable=$(SOURCE=$name awk -F '\t' '$1 == ENVIRON["SOURCE"] { print $2 }' "$dir/unreadable.tsv")
+    extra=""
+    reason=$(SOURCE=$name awk -F '\t' '$1 == ENVIRON["SOURCE"] { print $2 }' "$dir/malformed.tsv")
+    if [ -n "$reason" ]; then
+      extra=", $reason"
+    fi
+    if [ -n "$unreadable" ]; then
+      if [ "$unreadable" -eq 1 ]; then extra=", 1 value not in base64"; else extra=", $unreadable values not in base64"; fi
+    fi
+    echo "| $(cell "$name") | $(cell "$location") | $(cell "$status$extra") | $count | $refused |"
+  done < "$dir/sources.tsv"
+  count=$(wc -l < "$table/results" | tr -d ' ')
+  refused=$(awk -F '\t' '$2 == "refused"' "$table/results" | wc -l | tr -d ' ')
+  echo "| All sources, distinct | | | $count | $refused |"
+  echo
+  echo "## Refusals"
+  echo
+  echo "Distinct certificates refused, per kind and message, and the certificates refused in each source."
+  echo
+  echo "| Kind | Message | Certificates | Per source |"
+  echo "| --- | --- | --- | --- |"
+  awk -F '\t' '$2 == "refused" { print $3 "\t" $4 }' "$table/results" | sort | uniq -c |
+    sed -E 's/^ *([0-9]+) (.*)$/\2\t\1/' | while IFS=$'\t' read -r kind message count; do
+      sources=$(KIND=$kind MESSAGE=$message awk -F '\t' \
+        '$3 == "refused" && $4 == ENVIRON["KIND"] && $5 == ENVIRON["MESSAGE"] { print $2 }' "$table/joined" |
+        sort | uniq -c | awk '{ count = $1; sub(/^ *[0-9]+ /, ""); printf "%s%s %s", (NR > 1 ? ", " : ""), $0, count }')
+      echo "| $(cell "$kind") | $(cell "$message") | $count | $(cell "$sources") |"
+    done
+  echo
+  echo "## Records"
+  echo
+  echo "Accepted with a record: $(awk -F '\t' '$2 == "accepted" && $3 != ""' "$table/results" | wc -l | tr -d ' ')."
+  echo
+  echo "| Kind | Records |"
+  echo "| --- | --- |"
+  awk -F '\t' '$2 == "accepted" && $3 != "" { n = split($3, r, ","); for (i = 1; i <= n; i++) { sub(/@.*/, "", r[i]); print r[i] } }' \
+    "$table/results" | sort | uniq -c | while read -r count kind; do
+      echo "| $(cell "$kind") | $count |"
+    done
+  echo
+  echo "## Refused certificates"
+  awk -F '\t' '$3 == "refused" { print $4 "\t" $5 }' "$table/joined" | sort -u | while IFS=$'\t' read -r kind message; do
+    echo
+    echo "### $kind: $message"
+    echo
+    echo "| Source | SHA-256 | Subject | Issuer |"
+    echo "| --- | --- | --- | --- |"
+    KIND=$kind MESSAGE=$message awk -F '\t' \
+      '$3 == "refused" && $4 == ENVIRON["KIND"] && $5 == ENVIRON["MESSAGE"] { print $2 "\t" $1 }' "$table/joined" |
+      sort | while IFS=$'\t' read -r source hash; do
+        echo "| $(cell "$source") | $hash | $(name subject "$dir/certificates/$hash.der") | $(name issuer "$dir/certificates/$hash.der") |"
+      done
+  done
+  rm -rf "$table"
+}
+
+[ $# -ge 1 ] || usage
+command=$1
+shift
+case $command in
+  pointers)
+    [ $# -eq 1 ] || usage
+    most=$(limit CERTIFICATES_IN_USE_MAX_LISTS 100)
+    xml pointers "$1" "$most"
+    ;;
+  fetch) [ $# -eq 3 ] || usage; fetch "$1" "$2" "$3" ;;
+  extract) [ $# -eq 1 ] || usage; extract "$1" ;;
+  report) [ $# -eq 2 ] || usage; report "$1" "$2" ;;
+  *) usage ;;
+esac
