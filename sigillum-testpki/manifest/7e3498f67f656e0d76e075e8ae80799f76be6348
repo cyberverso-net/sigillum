@@ -1,5 +1,0 @@
-tim= "6.5.1"
-
-[[artefact]]
-id = "+kg"
-links = {issuer ="i/", chain = [9999] }

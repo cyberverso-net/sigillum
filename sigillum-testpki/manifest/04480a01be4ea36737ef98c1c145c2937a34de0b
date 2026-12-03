@@ -1,0 +1,5 @@
+rsio = "6"
+
+[[artefact]]
+i55op = { ind.ic= "IE"}
+dss-divergence= { entry = "KED" }
