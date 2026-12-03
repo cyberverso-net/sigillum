@@ -1681,8 +1681,9 @@ fn a_key_usage_of_trailing_zero_bits_only_stays_malformed() {
 
 #[test]
 fn a_critical_false_on_an_unrecognised_extension_is_recorded() -> TestResult {
-    // The value, a GeneralString that sigillum does not check, is not
-    // read; the BOOLEAN written out is recorded.
+    // The value, a GeneralString that sigillum does not check, is kept as
+    // octets, and nothing is decoded or used from it; the BOOLEAN written
+    // out is recorded.
     let value = seq(&[&tlv(0x1b, b"V8.1"), &[0x03, 0x02, 0x04, 0x90]]);
     let parts = Parts::valid().with_extension(extension(
         "1.2.840.113533.7.65.0",
