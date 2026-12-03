@@ -1185,13 +1185,25 @@ fn basic_constraints_follow_rfc_5280() -> TestResult {
             .map(|c| (c.is_ca(), c.path_len_constraint())),
         Some((true, None))
     );
-    // pathLenConstraint without cA, a rule for CAs (DIV-16), also above
-    // 255, where the rule on cA applies first.
-    for len in [vec![0x00], vec![0x01, 0x00]] {
+    // pathLenConstraint without cA breaks a rule for CAs that RFC 5280,
+    // section 4.2.1.9, tells certificate users how to read: it is kept as
+    // encoded, for path validation to ignore and report.
+    for (len, expected) in [(vec![0x00], 0), (vec![0x01], 1), (vec![0x00, 0xff], 255)] {
+        let certificate = with(seq(&[&tlv(0x02, &len)])).decode()?;
+        assert_eq!(
+            certificate
+                .basic_constraints()
+                .map(|c| (c.is_ca(), c.path_len_constraint())),
+            Some((false, Some(expected)))
+        );
+        assert!(certificate.deviations().is_empty());
+    }
+    // Above 255 without cA is not supported as with cA (DIV-12).
+    for len in [vec![0x01, 0x00], vec![0x7f, 0xff, 0xff, 0xff]] {
         assert_refused(
             &with(seq(&[&tlv(0x02, &len)])),
             ErrorKind::NotSupported,
-            "a pathLenConstraint without cA is not supported",
+            "a pathLenConstraint above 255 is not supported",
         );
     }
     // Negative.

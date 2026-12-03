@@ -440,6 +440,17 @@ fn zero_and_negative_serial_numbers_are_accepted_as_encoded()
     Ok(())
 }
 
+/// An authority key identifier whose `authorityCertSerialNumber` has 21
+/// contents octets: valid DER that breaks a rule for CAs, which the
+/// decoder checks itself and refuses as not supported (RFC 5280,
+/// section 4.1.2.2; DIV-15).
+fn long_authority_serial() -> Vec<u8> {
+    let mut long = vec![0x01];
+    long.extend([0xff; 20]);
+    let issuer = tlv(0xa1, &tlv(0xa4, &described(&tlv(0x0c, b"root"))));
+    extension("2.5.29.35", &seq(&[&issuer, &tlv(0x82, &long)]))
+}
+
 /// A certificate whose subject is a UniversalString, a valid encoding that
 /// `x509-cert` does not decode, so that a refusal is not supported only
 /// when nothing else is wrong.
@@ -529,11 +540,11 @@ fn a_malformed_value_is_found_after_a_value_that_is_not_supported() {
         .extensions
         .push(point_with(&other(&[0x01, 0x01, 0x01])));
     assert_eq!(kind(&parts), Some(ErrorKind::Malformed));
-    // A pathLenConstraint without cA, then a duplicate extension.
+    // An authority serial number of 21 octets, a rule for CAs, then a
+    // duplicate extension.
     let mut parts = Parts::valid();
-    parts
-        .extensions
-        .push(extension("2.5.29.19", &seq(&[&[0x02, 0x01, 0x00]])));
+    parts.extensions.push(long_authority_serial());
+    assert_eq!(kind(&parts), Some(ErrorKind::NotSupported));
     parts
         .extensions
         .push(extension("2.5.29.14", &tlv(0x04, &[0xd7; 20])));
@@ -1354,8 +1365,9 @@ fn a_value_of_the_wrong_type_is_malformed_even_if_der_does_not_decode_it() {
 #[test]
 fn a_gap_with_a_rule_for_cas_is_malformed() {
     // A UniversalString subject is not supported alone, and so are a
-    // serial number of 21 octets (DIV-15), a pathLenConstraint without cA
-    // (DIV-16) and a GeneralString attribute value (DIV-17). With any of
+    // serial number of 21 octets (DIV-15), in the certificate or in the
+    // authority key identifier, and a GeneralString attribute value
+    // (DIV-17). With any of
     // them, the decoding with the stand-in is refused as not supported, so
     // the gap is not the only fault (ADR-0028, decision 3).
     let not_alone = Some((
@@ -1366,10 +1378,8 @@ fn a_gap_with_a_rule_for_cas_is_malformed() {
     long.extend([0xff; 20]);
     let mut serial = universal();
     serial.serial = tlv(0x02, &long);
-    let mut path_length = universal();
-    path_length
-        .extensions
-        .push(extension("2.5.29.19", &seq(&[&[0x02, 0x01, 0x00]])));
+    let mut authority_serial = universal();
+    authority_serial.extensions.push(long_authority_serial());
     let mut general_string = universal();
     general_string.issuer = described(&tlv(0x1b, b"root"));
     let mut wide = universal();
@@ -1385,7 +1395,7 @@ fn a_gap_with_a_rule_for_cas_is_malformed() {
     nested.issuer = described(&seq(&[&tlv(0x1c, &[0, 0, 0, 0x41])]));
     for (parts, case) in [
         (serial, "serial"),
-        (path_length, "pathLenConstraint"),
+        (authority_serial, "authority serial"),
         (general_string, "GeneralString"),
         (wide, "pathLenConstraint above 255"),
         (usage, "key usage bit"),
@@ -1397,6 +1407,33 @@ fn a_gap_with_a_rule_for_cas_is_malformed() {
             "{case}"
         );
     }
+}
+
+#[test]
+fn a_path_length_without_ca_is_no_refusal_beside_a_gap() -> Result<(), Box<dyn std::error::Error>> {
+    // "The pathLenConstraint field is meaningful only if the cA boolean is
+    // asserted" (RFC 5280, section 4.2.1.9). Alone, with a key usage of
+    // digitalSignature only, it is accepted and kept as encoded.
+    let path_length = || extension("2.5.29.19", &seq(&[&[0x02, 0x01, 0x00]]));
+    let mut parts = Parts::valid();
+    parts.extensions.push(path_length());
+    parts
+        .extensions
+        .push(extension("2.5.29.15", &[0x03, 0x02, 0x07, 0x80]));
+    let certificate = parts.decode()?;
+    assert_eq!(
+        certificate
+            .basic_constraints()
+            .map(|c| (c.is_ca(), c.path_len_constraint())),
+        Some((false, Some(0)))
+    );
+    assert!(certificate.deviations().is_empty());
+    // It is no refusal, so a gap beside it is the only cause, and the
+    // certificate is not supported (ADR-0028, decision 3).
+    let mut parts = universal();
+    parts.extensions.push(path_length());
+    assert_eq!(kind(&parts), Some(ErrorKind::NotSupported));
+    Ok(())
 }
 
 /// A name of one relative distinguished name for each of `values`, each
@@ -1582,17 +1619,15 @@ fn general_names_inside_an_other_name_are_not_gaps() {
     assert!(base().decode().is_ok());
     // With a rule for CAs, an unknown signature algorithm or one gap, the
     // certificate is not supported.
-    let mut path_length = base();
-    path_length
-        .extensions
-        .push(extension("2.5.29.19", &seq(&[&[0x02, 0x01, 0x00]])));
+    let mut authority_serial = base();
+    authority_serial.extensions.push(long_authority_serial());
     let mut algorithm = base();
     algorithm.inner_algorithm = seq(&[&oid("1.3.6.1.4.1.32473.1.2")]);
     algorithm.outer_algorithm = seq(&[&oid("1.3.6.1.4.1.32473.1.2")]);
     let mut subject = base();
     subject.subject = described(&tlv(0x1c, &[0, 0, 0, 0x41]));
     for (parts, case) in [
-        (path_length, "pathLenConstraint"),
+        (authority_serial, "authority serial"),
         (algorithm, "algorithm"),
         (subject, "UniversalString"),
     ] {
@@ -1602,8 +1637,8 @@ fn general_names_inside_an_other_name_are_not_gaps() {
     // octets so that const-oid refuses them for their length, is no
     // registeredID outside the place of a GeneralName: in an otherName
     // value, in an unrecognised extension and as an attribute value of
-    // the subject. Each decodes alone, and with a pathLenConstraint
-    // without cA it is not supported.
+    // the subject. Each decodes alone, and with an authority serial number
+    // of 21 octets it is not supported.
     let mut opaque = vec![0x2a];
     opaque.extend([0x81; 40]);
     let opaque = tlv(0x88, &opaque);
@@ -1628,9 +1663,7 @@ fn general_names_inside_an_other_name_are_not_gaps() {
             parts.subject = subject;
         }
         assert!(parts.decode().is_ok(), "{case}");
-        parts
-            .extensions
-            .push(extension("2.5.29.19", &seq(&[&[0x02, 0x01, 0x00]])));
+        parts.extensions.push(long_authority_serial());
         assert_eq!(kind(&parts), Some(ErrorKind::NotSupported), "{case}");
     }
 }

@@ -190,7 +190,7 @@ impl Validity {
 ///
 /// | Extension | Rules |
 /// | --- | --- |
-/// | Basic constraints (RFC 5280, section 4.2.1.9) | A `pathLenConstraint` without `cA` is not supported, a rule for CAs (DIV-16), checked first; a `pathLenConstraint` above 255 is not supported (DIV-12) |
+/// | Basic constraints (RFC 5280, section 4.2.1.9) | A `pathLenConstraint` above 255 is not supported, with or without `cA` (DIV-12); one without `cA` is kept as encoded, see [`path_len_constraint`](BasicConstraints::path_len_constraint) |
 /// | Key usage (section 4.2.1.3) | At least one bit; a bit that is not named is not supported (DIV-13) |
 /// | Extended key usage (section 4.2.1.12) | At least one purpose |
 /// | Authority key identifier (section 4.2.1.1) | `authorityCertIssuer` and `authorityCertSerialNumber` both present or both absent (ITU-T X.509 (10/2019), clause 9.2.2.1); the serial number as for the certificate (DIV-15) |
@@ -218,13 +218,17 @@ impl Validity {
 /// Where the decoder checks a rule that RFC 5280 sets for CAs and the
 /// input is valid DER, the certificate is not supported rather than
 /// malformed, an intentional restriction under ADR-0019, proposed in
-/// ADR-0028, decision 1: a serial number longer than 20 octets (DIV-15)
-/// and a `pathLenConstraint` without `cA` (DIV-16). A serial number that
-/// is zero or negative is accepted, as RFC 5280, section 4.1.2.2, asks of
-/// certificate users, and kept as encoded; see
-/// [`serial_number`](Certificate::serial_number). The other rules for
-/// CAs, such as the criticality of each extension, are left to path
-/// validation. A universal type that the check of contents does not
+/// ADR-0028, decision 1: a serial number longer than 20 octets (DIV-15).
+/// Where RFC 5280 tells certificate users how to handle the breach, the
+/// certificate is accepted and the value kept as encoded, a conformance
+/// finding for path validation: a serial number that is zero or negative,
+/// as section 4.1.2.2 asks of certificate users, see
+/// [`serial_number`](Certificate::serial_number), and a
+/// `pathLenConstraint` without `cA`, which section 4.2.1.9 makes
+/// meaningful only with `cA`, see
+/// [`path_len_constraint`](BasicConstraints::path_len_constraint). The
+/// other rules for CAs, such as the criticality of each extension, are
+/// left to path validation. A universal type that the check of contents does not
 /// check is not supported under the same record, decision 2 (DIV-17).
 ///
 /// # Valid encodings that are not supported

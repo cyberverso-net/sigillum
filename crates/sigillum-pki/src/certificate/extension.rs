@@ -28,7 +28,6 @@ const NOT_DECODED: &str = "x509-cert does not decode a certificate extension";
 const ROUND_TRIP: &str = "a certificate extension does not encode again to the same octets";
 const TOO_MANY_VALUES: &str = "the certificate holds more DER values than sigillum decodes";
 const PATH_LEN_TOO_LARGE: &str = "a pathLenConstraint above 255 is not supported";
-const PATH_LEN_WITHOUT_CA: &str = "a pathLenConstraint without cA is not supported";
 const NO_KEY_USAGE: &str = "a key usage extension sets no bit";
 const EMPTY_LIST: &str = "a certificate extension holds an empty SEQUENCE OF";
 const ISSUER_WITHOUT_SERIAL: &str =
@@ -90,8 +89,19 @@ impl BasicConstraints {
     }
 
     /// Returns `pathLenConstraint`: the largest number of intermediate
-    /// certificates that may follow this one in a path, if stated. It is
-    /// present only with `cA` (RFC 5280, section 4.2.1.9), and at most 255.
+    /// certificates that may follow this one in a path, if stated, and at
+    /// most 255 (DIV-12).
+    ///
+    /// The value is kept as encoded also when [`is_ca`](Self::is_ca) is
+    /// false. "CAs MUST NOT include the pathLenConstraint field unless the
+    /// cA boolean is asserted", and "The pathLenConstraint field is
+    /// meaningful only if the cA boolean is asserted" (RFC 5280,
+    /// section 4.2.1.9), so such a certificate is accepted (ADR-0028,
+    /// decision 1). It breaks a rule for CAs, a conformance finding under
+    /// ADR-0017, decision 4. The type of findings is not yet defined: path
+    /// validation is to report it, by the test that this method returns a
+    /// value while `is_ca` is false, for each certificate of a path, to
+    /// ignore the value, and never to accept the certificate as an issuer.
     #[must_use]
     pub const fn path_len_constraint(&self) -> Option<u32> {
         self.path_len_constraint
@@ -662,20 +672,18 @@ fn basic_constraints(value: &[u8]) -> Result<BasicConstraints, Error> {
                         .path_len_constraint
                         .is_some_and(|len| len.as_bytes().len() > 1)
             });
-            // The rule on cA applies first, as for a smaller value.
+            // The bound applies with or without cA (DIV-12).
             return Err(match wide {
-                Some(wide) if !wide.ca => Error::new(ErrorKind::NotSupported, PATH_LEN_WITHOUT_CA),
                 Some(_) => Error::new(ErrorKind::NotSupported, PATH_LEN_TOO_LARGE),
                 None => error,
             });
         }
     };
     // "CAs MUST NOT include the pathLenConstraint field unless the cA
-    // boolean is asserted" (RFC 5280, section 4.2.1.9). The input is valid
-    // DER, so a rule for CAs gives not supported (DIV-16).
-    if decoded.path_len_constraint.is_some() && !decoded.ca {
-        return Err(Error::new(ErrorKind::NotSupported, PATH_LEN_WITHOUT_CA));
-    }
+    // boolean is asserted", and "The pathLenConstraint field is meaningful
+    // only if the cA boolean is asserted" (RFC 5280, section 4.2.1.9). A
+    // breach is kept as encoded, a conformance finding for path validation
+    // (ADR-0028, decision 1).
     Ok(BasicConstraints {
         ca: decoded.ca,
         path_len_constraint: decoded.path_len_constraint.map(u32::from),
