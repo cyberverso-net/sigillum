@@ -64,6 +64,16 @@ pub enum DeviationKind {
     /// while applications "MUST be able to process" both (DIV-14). The
     /// offset is that of the time.
     EarlyGeneralizedTime,
+    /// The value of an extension that sigillum does not recognise, which
+    /// is not one well-formed DER value: RFC 5280, section 4.1, makes
+    /// `extnValue` the DER encoding of the extension's structure. sigillum
+    /// decodes and uses nothing from the value, so it keeps it as octets,
+    /// and RFC 5280,
+    /// section 4.2, lets a non-critical extension that is not recognised
+    /// be ignored; a critical one is still recorded for path validation,
+    /// which refuses it. The offset is that of the first contents octet of
+    /// `extnValue`.
+    UnrecognisedExtensionValue,
 }
 
 /// Records one deviation that

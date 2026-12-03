@@ -42,6 +42,10 @@ fn described(value: &[u8]) -> Vec<u8> {
     seq(&[&tlv(0x31, &seq(&[&oid("2.5.4.13"), value]))])
 }
 
+/// The extension `id-pkix-ocsp-nocheck` (RFC 6960, section 4.2.2.2.1),
+/// which sigillum recognises, so that its value is walked and counted.
+const NOCHECK: &str = "1.3.6.1.5.5.7.48.1.5";
+
 fn extension(id: &str, value: &[u8]) -> Vec<u8> {
     seq(&[&oid(id), &tlv(0x04, value)])
 }
@@ -270,7 +274,7 @@ fn algorithm_parameters_and_recognised_extension_values_are_checked() {
     ] {
         assert_eq!(in_extension(&value), expected, "{value:02x?}");
         // The value of an extension that sigillum does not recognise is
-        // checked by the length walk only.
+        // kept as octets.
         assert_eq!(with_unrecognised(&value), None, "{value:02x?}");
     }
     // The value of an otherName in a recognised extension.
@@ -615,7 +619,8 @@ fn universal_tags_follow_x680_table_1() {
 }
 
 /// The kind of the refusal of a certificate with one more unrecognised
-/// extension, of value `value`, which only the length walk checks.
+/// extension, of value `value`, which is kept as octets and never refused
+/// for its contents.
 fn with_unrecognised(value: &[u8]) -> Option<ErrorKind> {
     let mut parts = Parts::valid();
     parts
@@ -644,8 +649,8 @@ fn lengths_and_tag_numbers_use_the_fewest_octets() {
             Some(ErrorKind::Malformed),
             "{value:02x?}"
         );
-        // The length walk leaves them to the check of contents, which does
-        // not run on the value of an unrecognised extension.
+        // The length walk leaves them to the check of contents. In the value
+        // of an unrecognised extension, its refusal only makes a record.
         assert_eq!(with_unrecognised(&value), None, "{value:02x?}");
     }
     // The same nested in an attribute value, which x509-cert keeps as it
@@ -762,13 +767,9 @@ fn an_identifier_the_walk_does_not_support_hides_no_malformed_value() {
             Some(ErrorKind::Malformed),
             "{value:02x?}"
         );
-        // In an unrecognised extension, only the walk runs, and its
-        // refusal stands.
-        assert_eq!(
-            with_unrecognised(&value),
-            Some(ErrorKind::NotSupported),
-            "{value:02x?}"
-        );
+        // The value of an unrecognised extension is kept as octets: the
+        // malformed value is recorded, not refused.
+        assert_eq!(with_unrecognised(&value), None, "{value:02x?}");
     }
     assert_eq!(
         in_extension(&seq(&[&large_arc(), &[0x01, 0x01, 0xff]])),
@@ -959,15 +960,22 @@ fn kind_with(parts: &Parts, limits: &Limits) -> Option<ErrorKind> {
 fn the_bound_on_values_comes_before_any_substitution() {
     let bound = "the certificate holds more DER values than sigillum decodes";
     // An identifier the walk does not support, then 120000 empty
-    // UniversalStrings, in an unrecognised extension.
+    // UniversalStrings, in the value of a recognised extension.
     let mut contents = large_arc();
     contents.extend([0x1c, 0x00].repeat(120_000));
     let mut parts = Parts::valid();
     parts
         .extensions
-        .push(extension("1.3.6.1.4.1.32473.9", &tlv(0x30, &contents)));
+        .push(extension(NOCHECK, &tlv(0x30, &contents)));
     let refused = Certificate::from_der(&parts.der(), &large());
     assert_eq!(refused.err().map(|e| e.message()), Some(bound));
+    // In an unrecognised extension, the values are not decoded, so they
+    // do not count.
+    let mut parts = Parts::valid();
+    parts
+        .extensions
+        .push(extension("1.3.6.1.4.1.32473.9", &tlv(0x30, &contents)));
+    assert!(Certificate::from_der(&parts.der(), &large()).is_ok());
     // Many distinct identifiers 1.2.(2^28 + n) in one shallow extension.
     let mut contents = Vec::new();
     for n in 0..5000u32 {
@@ -987,7 +995,7 @@ fn the_bound_on_values_comes_before_any_substitution() {
     let mut parts = Parts::valid();
     parts
         .extensions
-        .push(extension("1.3.6.1.4.1.32473.9", &tlv(0x30, &contents)));
+        .push(extension(NOCHECK, &tlv(0x30, &contents)));
     let refused = Certificate::from_der(&parts.der(), &large());
     assert_eq!(refused.err().map(|e| e.message()), Some(bound));
 }
@@ -1004,27 +1012,32 @@ fn a_tag_number_too_long_ends_the_walk_at_once() -> Result<(), Box<dyn std::erro
     let len = deep.len();
     tagged.extend([0x82, u8::try_from(len >> 8)?, u8::try_from(len & 0xff)?]);
     tagged.extend(deep);
-    let mut parts = Parts::valid();
-    parts
-        .extensions
-        .push(extension("1.3.6.1.4.1.32473.9", &tagged));
-    let der = parts.der();
-    let message = std::thread::Builder::new()
-        .stack_size(256 * 1024)
-        .spawn(move || {
-            Certificate::from_der(&der, &Limits::new())
-                .err()
-                .map(|error| (error.kind(), error.message()))
-        })?
-        .join()
-        .map_err(|_| "the decoding overflowed its stack")?;
+    let decode =
+        |id: &str| -> Result<Option<(ErrorKind, &'static str)>, Box<dyn std::error::Error>> {
+            let mut parts = Parts::valid();
+            parts.extensions.push(extension(id, &tagged));
+            let der = parts.der();
+            let message = std::thread::Builder::new()
+                .stack_size(256 * 1024)
+                .spawn(move || {
+                    Certificate::from_der(&der, &Limits::new())
+                        .err()
+                        .map(|error| (error.kind(), error.message()))
+                })?
+                .join()
+                .map_err(|_| "the decoding overflowed its stack")?;
+            Ok(message)
+        };
     assert_eq!(
-        message,
+        decode(NOCHECK)?,
         Some((
             ErrorKind::NotSupported,
             "a DER tag number has more than four subsequent octets"
         ))
     );
+    // The value of an unrecognised extension is not read beyond the tag,
+    // and is accepted.
+    assert_eq!(decode("1.3.6.1.4.1.32473.9")?, None);
     Ok(())
 }
 
@@ -1623,21 +1636,26 @@ fn general_names_inside_an_other_name_are_not_gaps() {
 }
 
 #[test]
-fn a_deep_extension_value_is_substituted_within_its_own_depth()
--> Result<(), Box<dyn std::error::Error>> {
+fn a_deep_extension_value_is_walked_within_its_own_depth() -> Result<(), Box<dyn std::error::Error>>
+{
     // The walk of the certificate and that of each extension value bound
     // their nesting apart, so a value nested 62 deep, within the limit of
-    // 64, is classified, not refused for its depth.
+    // 64, is not refused for its depth, but for the schema of the
+    // extension, whose value is a NULL.
     let value = (0..62).fold(large_arc(), |inner, _| seq(&[&inner]));
+    let limits = Limits::new().with_depth(sigillum_pki::EncodingKind::Der, 64)?;
+    let mut parts = Parts::valid();
+    parts.extensions.push(extension(NOCHECK, &value));
+    let error = Certificate::from_der(&parts.der(), &limits)
+        .err()
+        .ok_or("accepted")?;
+    assert_eq!(error.kind(), ErrorKind::Malformed, "{error}");
+    // In an unrecognised extension, the value is kept as octets.
     let mut parts = Parts::valid();
     parts
         .extensions
         .push(extension("1.3.6.1.4.1.32473.1.9", &value));
-    let limits = Limits::new().with_depth(sigillum_pki::EncodingKind::Der, 64)?;
-    let error = Certificate::from_der(&parts.der(), &limits)
-        .err()
-        .ok_or("accepted")?;
-    assert_eq!(error.kind(), ErrorKind::NotSupported, "{error}");
+    assert!(Certificate::from_der(&parts.der(), &limits).is_ok());
     Ok(())
 }
 

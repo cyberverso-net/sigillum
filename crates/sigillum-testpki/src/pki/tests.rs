@@ -1108,8 +1108,8 @@ fn the_subidentifiers_are_split_as_clause_8_19_2_defines() -> TestResult {
 
 /// The DIV-2 fixture follows the convention of DIV-7: `expected-dss`
 /// holds what DSS is predicted to give, PASSED, with no `dss-divergence`,
-/// and the notes give the result of sigillum, INDETERMINATE with "not
-/// supported", and name DIV-2.
+/// and the notes name DIV-2 and say why sigillum, which keeps the value of
+/// the certificate policies as octets, does not refuse the identifier.
 #[test]
 fn the_large_policy_arc_case_names_the_divergence_div_2() -> TestResult {
     let fixture = spec("signer-large-policy-arc")?;
@@ -1120,10 +1120,7 @@ fn the_large_policy_arc_case_names_the_divergence_div_2() -> TestResult {
     assert_eq!(fixture.dss_divergence, None);
     let notes = fixture.notes.ok_or("no notes")?;
     assert!(notes.contains("DIV-2"), "{notes}");
-    assert!(
-        notes.contains("INDETERMINATE with \"not supported\""),
-        "{notes}"
-    );
+    assert!(notes.contains("ADR-0028, decision 2"), "{notes}");
     assert!(notes.contains("1.3.6.1.4.1.32473.1.3.268435456"), "{notes}");
     // Only this certificate carries the policy.
     let carriers: Vec<&str> = CERTIFICATES

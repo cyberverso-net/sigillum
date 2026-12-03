@@ -502,9 +502,10 @@ fn the_walk_runs_at_the_depth_of_the_limits() -> TestResult {
     );
     let five = Limits::new().with_depth(EncodingKind::Der, 5)?;
     assert!(Certificate::from_der(&der, &five).is_ok());
-    // An extension value deeper than the limit is refused, at its place.
+    // The value of a recognised extension deeper than the limit is
+    // refused, at its place.
     let deep = (0..6).fold(vec![0x05, 0x00], |inner, _| seq(&[&inner]));
-    let parts = Parts::valid().plus_extension(extension("1.3.6.1.4.1.32473.9", false, &deep));
+    let parts = Parts::valid().with_extension(7, extension(NOCHECK, false, &deep));
     let der = parts.der();
     let error = Certificate::from_der(&der, &five).err().ok_or("accepted")?;
     assert_eq!(error.kind(), ErrorKind::LimitExceeded);
@@ -512,6 +513,10 @@ fn the_walk_runs_at_the_depth_of_the_limits() -> TestResult {
     // The walk locates the value that opens one level too many, the
     // sixth SEQUENCE, after five headers of two octets.
     assert_eq!(offset_of(&error), Some(u64::try_from(at + 10)?));
+    // That of an unrecognised extension is kept as octets.
+    let parts = Parts::valid().plus_extension(extension("1.3.6.1.4.1.32473.9", false, &deep));
+    let certificate = Certificate::from_der(&parts.der(), &five)?;
+    assert!(certificate.deviations().is_empty());
     Ok(())
 }
 
@@ -544,7 +549,7 @@ fn the_number_of_values_is_bounded() -> TestResult {
 }
 
 #[test]
-fn the_values_of_every_extension_count() -> TestResult {
+fn the_values_of_every_recognised_extension_count() -> TestResult {
     let base = Parts::valid();
     let outer = count(&base.der())?;
     let mut extension_values = 0;
@@ -572,11 +577,11 @@ fn the_values_of_every_extension_count() -> TestResult {
         ErrorKind::NotSupported,
         TOO_MANY_VALUES,
     );
-    // The values of an extension that is not recognised count too, before
-    // its contents are checked.
+    // The values of an extension that is not recognised are not decoded,
+    // so they do not count.
     let nulls = tlv(0x30, &[0x05, 0x00].repeat(Certificate::MAXIMUM_VALUES));
     let unknown = Parts::valid().plus_extension(extension("1.3.6.1.4.1.32473.9", false, &nulls));
-    assert_refused(&unknown, ErrorKind::NotSupported, TOO_MANY_VALUES);
+    assert!(unknown.decode()?.deviations().is_empty());
     Ok(())
 }
 
@@ -1063,13 +1068,10 @@ fn an_unrecognised_critical_extension_is_recorded_not_refused() -> TestResult {
 }
 
 #[test]
-fn every_extension_value_is_walked() -> TestResult {
-    // An unrecognised extension whose value is not DER.
-    let parts = Parts::valid().plus_extension(extension(
-        "1.3.6.1.4.1.32473.9",
-        false,
-        &[0x30, 0x80, 0x00, 0x00],
-    ));
+fn every_recognised_extension_value_is_walked() -> TestResult {
+    // A recognised extension whose value is not DER.
+    let parts =
+        Parts::valid().with_extension(7, extension(NOCHECK, false, &[0x30, 0x80, 0x00, 0x00]));
     let der = parts.der();
     let error = Certificate::from_der(&der, &Limits::new())
         .err()
@@ -1079,20 +1081,44 @@ fn every_extension_value_is_walked() -> TestResult {
     // (criterion 6).
     let at = find(&der, &[0x30, 0x80, 0x00, 0x00]).ok_or("at")?;
     assert_eq!(offset_of(&error), Some(u64::try_from(at)?));
+    // In an unrecognised extension, the same value is recorded at the
+    // same place, not refused.
+    let parts = Parts::valid().plus_extension(extension(
+        "1.3.6.1.4.1.32473.9",
+        false,
+        &[0x30, 0x80, 0x00, 0x00],
+    ));
+    let der = parts.der();
+    let certificate = Certificate::from_der(&der, &Limits::new())?;
+    let at = find(&der, &[0x30, 0x80, 0x00, 0x00]).ok_or("at")?;
+    assert_eq!(
+        certificate
+            .deviations()
+            .iter()
+            .map(|found| (found.kind(), found.offset()))
+            .collect::<Vec<_>>(),
+        [(
+            DeviationKind::UnrecognisedExtensionValue,
+            u64::try_from(at)?
+        )]
+    );
     // An object identifier with an arc of 2^28 in it, as in the policies
-    // of pki/signer-large-policy-arc, is not supported (DIV-2).
-    let large = seq(&[&seq(&[&tlv(
-        0x06,
-        &[0x2b, 0x06, 0x81, 0x80, 0x80, 0x80, 0x00],
-    )])]);
-    let parts = Parts::valid().plus_extension(extension("2.5.29.32", false, &large));
+    // of pki/signer-large-policy-arc, is not supported (DIV-2) in the
+    // value of a recognised extension, here a key purpose.
+    let large = seq(&[&tlv(0x06, &[0x2b, 0x06, 0x81, 0x80, 0x80, 0x80, 0x00])]);
+    let parts = Parts::valid().with_extension(4, extension(EKU, false, &large));
     let der = parts.der();
     let error = Certificate::from_der(&der, &Limits::new())
         .err()
         .ok_or("accepted")?;
     assert_eq!(error.kind(), ErrorKind::NotSupported);
     let at = find(&der, &large).ok_or("at")?;
-    assert_eq!(offset_of(&error), Some(u64::try_from(at + 4)?));
+    assert_eq!(offset_of(&error), Some(u64::try_from(at + 2)?));
+    // In the certificate policies, which sigillum does not recognise, it
+    // is not read.
+    let policies = seq(&[&large]);
+    let parts = Parts::valid().plus_extension(extension("2.5.29.32", false, &policies));
+    assert!(parts.decode()?.deviations().is_empty());
     // Bytes after the value of a recognised extension.
     let mut value = octets(&[0xd6; 20]);
     value.push(0x00);
