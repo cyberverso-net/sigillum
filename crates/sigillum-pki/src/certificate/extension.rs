@@ -94,8 +94,8 @@ impl BasicConstraints {
     ///
     /// The value is kept as encoded also when [`is_ca`](Self::is_ca) is
     /// false. "CAs MUST NOT include the pathLenConstraint field unless the
-    /// cA boolean is asserted", and "The pathLenConstraint field is
-    /// meaningful only if the cA boolean is asserted" (RFC 5280,
+    /// cA boolean is asserted ...", and "The pathLenConstraint field is
+    /// meaningful only if the cA boolean is asserted ..." (RFC 5280,
     /// section 4.2.1.9), so such a certificate is accepted (ADR-0028,
     /// decision 1). It breaks a rule for CAs, a conformance finding under
     /// ADR-0017, decision 4. The type of findings is not yet defined: path
@@ -680,10 +680,10 @@ fn basic_constraints(value: &[u8]) -> Result<BasicConstraints, Error> {
         }
     };
     // "CAs MUST NOT include the pathLenConstraint field unless the cA
-    // boolean is asserted", and "The pathLenConstraint field is meaningful
-    // only if the cA boolean is asserted" (RFC 5280, section 4.2.1.9). A
-    // breach is kept as encoded, a conformance finding for path validation
-    // (ADR-0028, decision 1).
+    // boolean is asserted ...", and "The pathLenConstraint field is
+    // meaningful only if the cA boolean is asserted ..." (RFC 5280,
+    // section 4.2.1.9). A breach is kept as encoded, a conformance finding
+    // for path validation (ADR-0028, decision 1).
     Ok(BasicConstraints {
         ca: decoded.ca,
         path_len_constraint: decoded.path_len_constraint.map(u32::from),

@@ -568,7 +568,7 @@ fn a_boolean_true_other_than_ff_stays_malformed() {
 #[test]
 fn a_path_length_without_ca_is_kept_as_encoded() -> TestResult {
     // "The pathLenConstraint field is meaningful only if the cA boolean is
-    // asserted" (RFC 5280, section 4.2.1.9): the value is kept for path
+    // asserted ..." (RFC 5280, section 4.2.1.9): the value is kept for path
     // validation to ignore and report, with cA absent, and with cA FALSE
     // written out, which is recorded only as an explicit default.
     let absent = seq(&[&[0x02, 0x01, 0x00]]);
@@ -1313,10 +1313,23 @@ fn a_ca_false_is_rewritten_only_in_basic_constraints_of_their_schema() -> TestRe
         assert_eq!(kind(&parts), Some(ErrorKind::Malformed), "{value:02x?}");
     }
     // FALSE with one pathLenConstraint follows the schema, and is
-    // accepted with the path length kept.
+    // accepted with the path length kept and the FALSE recorded.
     let value = seq(&[&[0x01, 0x01, 0x00], &[0x02, 0x01, 0x01]]);
     let parts = Parts::valid().with_extension(extension(BC, None, &value));
-    assert_eq!(kind(&parts), None);
+    let certificate = accepted(&parts)?;
+    assert_eq!(
+        certificate
+            .basic_constraints()
+            .map(|c| (c.is_ca(), c.path_len_constraint())),
+        Some((false, Some(1)))
+    );
+    assert_eq!(
+        record(certificate.deviations()),
+        [(
+            DeviationKind::ExplicitDefault,
+            unique(&parts.der(), &value)? + 2
+        )]
+    );
     Ok(())
 }
 

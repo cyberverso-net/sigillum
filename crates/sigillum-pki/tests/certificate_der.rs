@@ -1387,6 +1387,17 @@ fn a_gap_with_a_rule_for_cas_is_malformed() {
         "2.5.29.19",
         &seq(&[&[0x01, 0x01, 0xff], &[0x02, 0x02, 0x01, 0x00]]),
     ));
+    // Above 255 without cA, with cA absent and with cA FALSE written out,
+    // is refused under DIV-12 as with cA.
+    let mut wide_absent = universal();
+    wide_absent
+        .extensions
+        .push(extension("2.5.29.19", &seq(&[&[0x02, 0x02, 0x01, 0x00]])));
+    let mut wide_false = universal();
+    wide_false.extensions.push(extension(
+        "2.5.29.19",
+        &seq(&[&[0x01, 0x01, 0x00], &[0x02, 0x02, 0x01, 0x00]]),
+    ));
     let mut usage = universal();
     usage
         .extensions
@@ -1398,6 +1409,8 @@ fn a_gap_with_a_rule_for_cas_is_malformed() {
         (authority_serial, "authority serial"),
         (general_string, "GeneralString"),
         (wide, "pathLenConstraint above 255"),
+        (wide_absent, "pathLenConstraint above 255, cA absent"),
+        (wide_false, "pathLenConstraint above 255, cA FALSE"),
         (usage, "key usage bit"),
         (nested, "UniversalString where no schema admits it"),
     ] {
@@ -1412,7 +1425,7 @@ fn a_gap_with_a_rule_for_cas_is_malformed() {
 #[test]
 fn a_path_length_without_ca_is_no_refusal_beside_a_gap() -> Result<(), Box<dyn std::error::Error>> {
     // "The pathLenConstraint field is meaningful only if the cA boolean is
-    // asserted" (RFC 5280, section 4.2.1.9). Alone, with a key usage of
+    // asserted ..." (RFC 5280, section 4.2.1.9). Alone, with a key usage of
     // digitalSignature only, it is accepted and kept as encoded.
     let path_length = || extension("2.5.29.19", &seq(&[&[0x02, 0x01, 0x00]]));
     let mut parts = Parts::valid();
