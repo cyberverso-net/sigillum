@@ -41,6 +41,7 @@ expect "OpenSSL $(value OPENSSL_OTHER_VERSION) " "$SIGILLUM_TESTPKI_OPENSSL_OTHE
 expect "OpenSSL $(value OPENSSL_MANIFEST_VERSION) " openssl version
 expect "yq (https://github.com/mikefarah/yq/) version v$(value YQ_VERSION)" yq --version
 expect "UnZip" unzip -v
+expect "Python 3." python3 --version
 expect "cargo-llvm-cov $(value CARGO_LLVM_COV_VERSION)" cargo llvm-cov --version
 expect "cargo-mutants $(value CARGO_MUTANTS_VERSION)" cargo mutants --version
 expect "cargo-fuzz $(value CARGO_FUZZ_VERSION)" cargo fuzz --version

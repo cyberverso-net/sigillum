@@ -38,7 +38,7 @@ SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 # The tools that decide results are downloaded below at pinned versions.
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-        build-essential ca-certificates curl git jq libssl-dev perl pkg-config unzip \
+        build-essential ca-certificates curl git jq libssl-dev perl pkg-config python3 unzip \
     && rm -rf /var/lib/apt/lists/* \
     && userdel --remove ubuntu
 
