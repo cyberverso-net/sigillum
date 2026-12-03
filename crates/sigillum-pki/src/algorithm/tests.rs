@@ -38,11 +38,12 @@ const EXCLUDED: [ExcludedDigest; 9] = [
 ];
 
 /// The excluded signature algorithms of their own.
-const EXCLUDED_SIGNATURES: [ExcludedSignature; 4] = [
+const EXCLUDED_SIGNATURES: [ExcludedSignature; 5] = [
     ExcludedSignature::Dsa,
     ExcludedSignature::Ed448,
     ExcludedSignature::MlDsa,
     ExcludedSignature::SlhDsa,
+    ExcludedSignature::RsaPssParameters,
 ];
 
 /// Every supported signature algorithm: 6 digests for each of the three
@@ -1115,7 +1116,57 @@ fn rsassa_pss_outside_the_closed_list_is_not_supported() -> TestResult {
             "{params:02x?}"
         );
         assert_eq!(message(&result), Some(expected), "{params:02x?}");
+        // In a certificate, valid parameters outside the closed list decode
+        // to an excluded value; an unrecognised algorithm within them is
+        // still not supported.
+        let certificate = S::from_certificate_der(&pss(&params)?, &Limits::new(), false);
+        if expected == "the RSASSA-PSS parameters are outside the closed list" {
+            assert_eq!(
+                certificate.ok(),
+                Some((S::Excluded(ExcludedSignature::RsaPssParameters), false)),
+                "{params:02x?}"
+            );
+        } else {
+            assert_eq!(
+                certificate.err().map(|error| error.message()),
+                Some(expected),
+                "{params:02x?}"
+            );
+        }
     }
+    Ok(())
+}
+
+#[test]
+fn the_certificate_path_differs_only_on_its_two_deviations() -> TestResult {
+    let null = [0x05, 0x00];
+    for (text, algorithm, form) in SIGNATURES {
+        for parameters in [None, Some(&null[..])] {
+            let der = identifier(text, parameters)?;
+            let general = S::from_der(&der, &Limits::new());
+            let certificate = S::from_certificate_der(&der, &Limits::new(), false);
+            let ecdsa_sha2 = matches!(algorithm, S::Ecdsa(D::Sha256 | D::Sha384 | D::Sha512));
+            if ecdsa_sha2 && parameters.is_some() {
+                // RFC 5758, section 3.2: NULL is accepted with a record.
+                assert_eq!(kind(&general), Some(ErrorKind::Malformed));
+                assert_eq!(certificate.ok(), Some((*algorithm, true)), "{text}");
+            } else if *form == super::identifier::Parameters::Pss {
+                assert_eq!(kind(&general), kind(&certificate), "{text}");
+            } else {
+                let certificate = certificate.map(|(found, _)| found);
+                assert_eq!(kind(&general), kind(&certificate));
+                assert_eq!(general.ok(), certificate.ok());
+            }
+        }
+    }
+    // The size limit holds, except for a substituted value.
+    let limits = Limits::new().with_input_size(InputKind::AlgorithmIdentifier, 8)?;
+    let der = identifier("1.2.840.10045.4.3.3", None)?;
+    assert_eq!(
+        kind(&S::from_certificate_der(&der, &limits, false)),
+        Some(ErrorKind::LimitExceeded)
+    );
+    assert!(S::from_certificate_der(&der, &limits, true).is_ok());
     Ok(())
 }
 

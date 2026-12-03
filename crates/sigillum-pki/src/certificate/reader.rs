@@ -21,7 +21,7 @@ const BITS_PADDING: &str = "an unused bit of a BIT STRING is not zero";
 const BITS_TRAILING: &str = "a BIT STRING of named bits ends with a zero bit";
 const BITS_UNNAMED: &str = "a BIT STRING of named bits sets a bit that is not named";
 const EARLY_UTC: &str = "a UTCTime of 1950 to 1969 is not supported";
-const EARLY_GENERALIZED: &str = "a GeneralizedTime of a validity before 2050 is not supported";
+const EARLY_GENERALIZED: &str = "a GeneralizedTime of a validity before 1970 is not supported";
 const UNPARSED_OID: &str = "an object identifier that const-oid does not parse is not supported";
 const UNKNOWN_TYPE: &str =
     "a value of a universal type that sigillum does not check is not supported";
@@ -31,7 +31,7 @@ const TOO_DEEP: &str = "DER values are nested deeper than the depth limit";
 const NOT_ALONE: &str =
     "a valid encoding that sigillum does not decode is not the only fault of the input";
 const LENGTH_FORM: &str = "a DER length does not use the fewest octets";
-const BMP: &str = "a BMPString holds a cell outside the Basic Multilingual Plane or a signature";
+const BMP_LENGTH: &str = "a BMPString has an odd number of octets";
 const RESERVED_HIGH: &str = "a universal tag number of 37 or more is reserved";
 const RESERVED: &str = "a universal tag is end of contents or reserved";
 const PRIMITIVE: &str = "a value of a constructed universal type has the primitive form";
@@ -252,7 +252,7 @@ pub(super) enum GapKind {
     UniversalStringInName,
     /// A validity time in UTCTime with a year of 1950 to 1969 (DIV-9).
     EarlyUtcTime,
-    /// A validity time in GeneralizedTime with a year before 2050
+    /// A validity time in GeneralizedTime with a year before 1970
     /// (DIV-14).
     EarlyGeneralizedTime,
     /// A gap of a kind off the list.
@@ -307,7 +307,7 @@ const STRING_STAND_IN: [u8; 3] = [0x0c, 0x01, 0x61];
 
 /// The empty UTF8String, the stand-in of an empty UniversalString where
 /// any type is admitted, so that a syntax that requires a value that is
-/// not empty refuses both.
+/// not empty finds both empty.
 const EMPTY_STRING_STAND_IN: [u8; 2] = [0x0c, 0x00];
 
 /// The contents octets of `1.2.3.4`, under which the stand-ins of object
@@ -317,10 +317,9 @@ const OID_STAND_IN_ARC: [u8; 3] = [0x2a, 0x03, 0x04];
 /// The contents octets of the stand-in of an object identifier of
 /// `input`: `1.2.3.4.n` for the smallest `n` that the input does not hold
 /// anywhere, as contents octets after their length, so that the stand-in
-/// equals no identifier of the input. Only one gap is ever replaced
-/// (ADR-0028, decision 3), so one stand-in is enough. The identifiers
-/// present are collected in one pass and looked up in a set, so the
-/// search takes time linear in the input.
+/// equals no identifier of the input. The identifiers present are
+/// collected in one pass and looked up in a set, so the search takes time
+/// linear in the input.
 pub(super) fn fresh_oid(input: &[u8]) -> Vec<u8> {
     let present: HashSet<&[u8]> = input
         .windows(OID_STAND_IN_ARC.len() + 1)
@@ -368,6 +367,35 @@ const GENERAL_NAME_STAND_IN: [u8; 3] = [0x86, 0x01, 0x61];
 /// The UTCTime `700101000000Z`, which `der` decodes.
 pub(super) const TIME_STAND_IN: [u8; 15] = *b"\x17\x0d700101000000Z";
 
+/// The stand-in of every unparsed object identifier of one
+/// classification, computed once, on first use, from the whole input.
+///
+/// One stand-in serves every such gap: the kind is off the closed list of
+/// ADR-0028, decision 3, so at most one of them is counted, and its mirror
+/// in the outer signature algorithm takes the same stand-in, which keeps
+/// the two algorithms equal.
+pub(super) struct FreshOid<'a> {
+    whole: &'a [u8],
+    contents: Option<Vec<u8>>,
+}
+
+impl<'a> FreshOid<'a> {
+    /// The stand-in for the identifiers of `whole`, not yet computed.
+    pub(super) const fn new(whole: &'a [u8]) -> Self {
+        Self {
+            whole,
+            contents: None,
+        }
+    }
+
+    /// The contents octets of the stand-in, from [`fresh_oid`].
+    fn get(&mut self) -> Vec<u8> {
+        self.contents
+            .get_or_insert_with(|| fresh_oid(self.whole))
+            .clone()
+    }
+}
+
 /// Finds, at every level of nesting of `input`, the values that may be
 /// valid encodings that `der` 0.8.3 or `x509-cert` 0.3.0 refuse (the note
 /// of 2026-11-29 in ADR-0011):
@@ -397,10 +425,12 @@ pub(super) const TIME_STAND_IN: [u8; 15] = *b"\x17\x0d700101000000Z";
 /// a place that does not take it makes that decoding fail too, as does
 /// any other fault of the input, and the refusal stays malformed. A SET
 /// whose contents change is sorted again, as DER requires.
-pub(super) fn gaps(input: &[u8], slots: &[Slot], whole: &[u8]) -> Result<Vec<Gap>, Error> {
+pub(super) fn gaps(
+    input: &[u8],
+    slots: &[Slot],
+    fresh: &mut FreshOid<'_>,
+) -> Result<Vec<Gap>, Error> {
     let mut found = Vec::new();
-    let mut fresh: Option<Vec<u8>> = None;
-    let mut stand_in = || fresh.get_or_insert_with(|| fresh_oid(whole)).clone();
     let mut rest = input;
     while !rest.is_empty() {
         let read = read(rest, input.len() - rest.len())?;
@@ -420,8 +450,9 @@ pub(super) fn gaps(input: &[u8], slots: &[Slot], whole: &[u8]) -> Result<Vec<Gap
             // choice of DirectoryString has SIZE (1..MAX) (RFC 5280, section
             // 4.1.2.4). Where any type is admitted, an empty one is a gap
             // with an empty UTF8String as its stand-in, which the syntax of
-            // a standard attribute type then refuses if it takes a
-            // DirectoryString; in a DirectoryString, it is no gap.
+            // a standard attribute type then records as a deviation if it
+            // takes a DirectoryString; in the DirectoryString of an
+            // ediPartyName, it is no gap.
             0x1c if universal_string(value.contents)
                 && (any_type(slot(slots, value))
                     || (slot(slots, value) == Some(SlotKind::DirectoryString)
@@ -448,7 +479,7 @@ pub(super) fn gaps(input: &[u8], slots: &[Slot], whole: &[u8]) -> Result<Vec<Gap
             // A universal identifier has passed the walk, which refuses one
             // whose contents do not follow DER, so only const-oid refuses it.
             0x06 if object_identifier(value.contents).is_some() => {
-                Some(Gap::at(value, &short(0x06, &stand_in()), UNPARSED_OID))
+                Some(Gap::at(value, &short(0x06, &fresh.get()), UNPARSED_OID))
             }
             // A registeredID, only at the place of a GeneralName, is a gap
             // only when its contents follow DER (ITU-T X.690 (02/2021),
@@ -464,7 +495,7 @@ pub(super) fn gaps(input: &[u8], slots: &[Slot], whole: &[u8]) -> Result<Vec<Gap
                 {
                     return Err(error.offset_by(offset(value)));
                 }
-                Some(Gap::at(value, &short(0x88, &stand_in()), UNPARSED_OID))
+                Some(Gap::at(value, &short(0x88, &fresh.get()), UNPARSED_OID))
             }
             // An x400Address only as a general name, never inside a value
             // that x509-cert keeps as it is.
@@ -515,6 +546,8 @@ pub(super) enum SlotKind {
 pub(super) struct Slot {
     pub(super) offset: usize,
     pub(super) kind: SlotKind,
+    /// For an attribute value of a name, the offset of its attribute type.
+    pub(super) attribute_type: Option<usize>,
 }
 
 /// The kind of the slot that starts at `value`, if any.
@@ -547,10 +580,12 @@ fn attribute_slot(attribute: &Value<'_>, slots: &mut Vec<Slot>) {
     if attribute.tag != 0x30 {
         return;
     }
-    if let Ok(value) = Values::of(attribute).nth_value(1) {
+    let mut fields = Values::of(attribute);
+    if let (Ok(attribute_type), Ok(value)) = (fields.expect(), fields.expect()) {
         slots.push(Slot {
             offset: value.offset,
             kind: SlotKind::Name,
+            attribute_type: Some(attribute_type.offset),
         });
     }
 }
@@ -564,6 +599,7 @@ pub(super) fn algorithm_slots(algorithm: &Value<'_>, slots: &mut Vec<Slot>) {
         slots.push(Slot {
             offset: parameters.offset,
             kind: SlotKind::Any,
+            attribute_type: None,
         });
     }
 }
@@ -585,6 +621,7 @@ pub(super) fn general_name_slots(name: &Value<'_>, slots: &mut Vec<Slot>) {
     slots.push(Slot {
         offset: name.offset,
         kind: SlotKind::GeneralName,
+        attribute_type: None,
     });
     match name.tag {
         0xa0 => {
@@ -595,6 +632,7 @@ pub(super) fn general_name_slots(name: &Value<'_>, slots: &mut Vec<Slot>) {
                 slots.push(Slot {
                     offset: value.offset,
                     kind: SlotKind::Any,
+                    attribute_type: None,
                 });
             }
         }
@@ -610,6 +648,7 @@ pub(super) fn general_name_slots(name: &Value<'_>, slots: &mut Vec<Slot>) {
                     slots.push(Slot {
                         offset: value.offset,
                         kind: SlotKind::DirectoryString,
+                        attribute_type: None,
                     });
                 }
             }
@@ -668,15 +707,16 @@ fn object_identifier(contents: &[u8]) -> Option<Error> {
 /// The gap of a validity time, `notBefore` or `notAfter` (RFC 5280,
 /// section 4.1.2.5), if it is one: a valid UTCTime of 1950 to 1969, which
 /// `der` refuses (DIV-9), or a valid GeneralizedTime of a year before
-/// 2050, which `x509-cert` encodes again as a UTCTime, or refuses before
-/// 1970 (DIV-14).
+/// 1970, which `der` refuses (DIV-14). A GeneralizedTime of 1970 to 2049
+/// is no gap: the decoder accepts it with a record, through the UTCTime of
+/// the same instant.
 pub(super) fn time_gap(value: &Value<'_>) -> Option<Gap> {
     match value.tag {
         0x17 if utc_time(value.contents).is_some_and(|year| (1950..1970).contains(&year)) => {
             Some(Gap::at(value, &TIME_STAND_IN, EARLY_UTC).of_kind(GapKind::EarlyUtcTime))
         }
         0x18 if generalized_time(value.contents)
-            .is_some_and(|(year, fraction)| year < 2050 && !fraction) =>
+            .is_some_and(|(year, fraction)| year < 1970 && !fraction) =>
         {
             Some(
                 Gap::at(value, &TIME_STAND_IN, EARLY_GENERALIZED)
@@ -789,7 +829,15 @@ impl Substituted {
         let Some(Location::Offset(offset)) = error.location() else {
             return error.clone();
         };
-        let offset = usize::try_from(*offset).unwrap_or(usize::MAX);
+        Error::new(error.kind(), error.message())
+            .at(Location::Offset(self.original_offset(*offset)))
+    }
+
+    /// The offset in the input that `offset`, in the substituted input,
+    /// comes from: the same octet where the octets are those of the input,
+    /// and otherwise the start of the run that was written again.
+    pub(super) fn original_offset(&self, offset: u64) -> u64 {
+        let offset = usize::try_from(offset).unwrap_or(usize::MAX);
         let original = self
             .segments
             .iter()
@@ -802,9 +850,7 @@ impl Substituted {
                     segment.from
                 }
             });
-        Error::new(error.kind(), error.message()).at(Location::Offset(
-            u64::try_from(original).unwrap_or(u64::MAX),
-        ))
+        u64::try_from(original).unwrap_or(u64::MAX)
     }
 
     fn push(&mut self, octets: &[u8], from: usize, exact: bool) {
@@ -929,7 +975,7 @@ fn length_octets(len: usize) -> usize {
 }
 
 /// Writes the length octets of DER for `len`.
-fn write_length(len: usize, out: &mut Vec<u8>) {
+pub(super) fn write_length(len: usize, out: &mut Vec<u8>) {
     let octets: Vec<u8> = len
         .to_be_bytes()
         .into_iter()
@@ -958,12 +1004,12 @@ fn write_length(len: usize, out: &mut Vec<u8>) {
 /// | BIT STRING | An initial octet of at most 7, 0 without subsequent octets, unused bits zero | Clauses 8.6.2.2, 8.6.2.3 and 11.2.1 |
 /// | NULL | No contents | Clause 8.8.2 |
 /// | OBJECT IDENTIFIER | [`ObjectIdentifier::from_contents`] | ADR-0024, rule 4 |
-/// | UTF8String | UTF-8 | ITU-T X.680 (02/2021), clause 41.16 |
-/// | NumericString | Digits and space | X.680, clause 41.2, Table 9 |
-/// | PrintableString | Letters, digits, space and `'()+,-./:=?` | X.680, clause 41.4, Table 10 |
-/// | IA5String | Octets 0x00 to 0x7F | X.680, clause 41, Table 8 |
-/// | VisibleString | Octets 0x20 to 0x7E | X.680, clause 41, Table 8 |
-/// | BMPString | Two octets for each cell, no surrogate (D800 to DFFF), neither FFFE nor FFFF, and no signature FEFF in first place | X.680, clause 41.15; X.690, clause 8.23.8 |
+/// | UTF8String | UTF-8, or a deviation | ITU-T X.680 (02/2021), clause 41.16 |
+/// | NumericString | Digits and space, or a deviation | X.680, clause 41.2, Table 9 |
+/// | PrintableString | Letters, digits, space and `'()+,-./:=?`, or a deviation | X.680, clause 41.4, Table 10 |
+/// | IA5String | Octets 0x00 to 0x7F, or a deviation | X.680, clause 41, Table 8 |
+/// | VisibleString | Octets 0x20 to 0x7E, or a deviation | X.680, clause 41, Table 8 |
+/// | BMPString | Two octets for each cell; and no surrogate (D800 to DFFF), neither FFFE nor FFFF, no signature FEFF in first place, and none of the control functions of clause 8.23.9 that [`forbidden_control`] lists, or a deviation | X.680, clause 41.15; X.690, clauses 8.23.8 and 8.23.9 |
 /// | UTCTime | `YYMMDDHHMMSSZ`, a valid date and time | X.680, clause 47.3; X.690, clauses 11.8.1 and 11.8.2 |
 /// | GeneralizedTime | `YYYYMMDDHHMMSS`, a fraction without trailing zeros, `Z`, a valid date and time | X.690, clause 11.7 |
 /// | SET | Elements in ascending order of their encodings, as a SET OF, or, when their tags differ, in the canonical order of their tags, as a SET | X.690, clauses 10.3 and 11.6; X.680, clauses 8.6 and 27.3 |
@@ -994,6 +1040,11 @@ fn write_length(len: usize, out: &mut Vec<u8>) {
 /// octets in the fewest octets, which the walk leaves to the decoder (X.690,
 /// clauses 8.1.2.3 and 10.1).
 ///
+/// A string with a character outside the set of its type, other than by a
+/// length impossible for the type, is a deviation that the decoder accepts
+/// with a record (DIV-18; ADR-0028, decision 1), not a refusal: its offset
+/// is returned.
+///
 /// The whole input is checked: a value that is not supported does not
 /// hide a malformed value later in it.
 ///
@@ -1002,13 +1053,15 @@ fn write_length(len: usize, out: &mut Vec<u8>) {
 /// The first [`ErrorKind::Malformed`], or, if there is none, the first
 /// [`ErrorKind::NotSupported`], located at the value, from the start of
 /// `input`.
-pub(super) fn check_contents(input: &[u8]) -> Result<(), Error> {
+pub(super) fn check_contents(input: &[u8]) -> Result<Vec<u64>, Error> {
     let mut not_supported = None;
+    let mut deviations = Vec::new();
     let mut rest = input;
     while !rest.is_empty() {
         let read = read(rest, input.len() - rest.len())?;
         match fewest_octets(&read.value).and_then(|()| check_value(&read.value)) {
-            Ok(()) => {}
+            Ok(Checked::Valid) => {}
+            Ok(Checked::CharacterSet) => deviations.push(offset(&read.value)),
             // A value that is not supported does not hide a malformed one
             // later in the input.
             Err(error) if error.kind() == ErrorKind::NotSupported => {
@@ -1018,13 +1071,29 @@ pub(super) fn check_contents(input: &[u8]) -> Result<(), Error> {
         }
         rest = next(&read);
     }
-    not_supported.map_or(Ok(()), Err)
+    not_supported.map_or(Ok(deviations), Err)
+}
+
+/// What the check of one value found, when it does not refuse it.
+enum Checked {
+    /// The value follows the rules of its type.
+    Valid,
+    /// A string with a character outside the set of its type (DIV-18).
+    CharacterSet,
 }
 
 /// Checks one value as [`check_contents`] describes, without a location.
-fn check_value(value: &Value<'_>) -> Result<(), Error> {
+fn check_value(value: &Value<'_>) -> Result<Checked, Error> {
     let contents = value.contents;
     let malformed = |message| Err(Error::new(ErrorKind::Malformed, message));
+    // A string of characters outside the set of its type.
+    let characters = |valid: bool| {
+        Ok(if valid {
+            Checked::Valid
+        } else {
+            Checked::CharacterSet
+        })
+    };
     let valid = match value.tag {
         0x01 => matches!(contents, [0x00] | [0xff]),
         0x02 | 0x0a => !matches!(
@@ -1032,23 +1101,29 @@ fn check_value(value: &Value<'_>) -> Result<(), Error> {
             [] | [0x00, 0x00..=0x7f, ..] | [0xff, 0x80..=0xff, ..]
         ),
         0x03 => {
-            return named_bits_structure(contents);
+            return named_bits_structure(contents).map(|()| Checked::Valid);
         }
         0x04 | 0x14 | 0x30 => true,
         0x05 => contents.is_empty(),
-        0x06 => return ObjectIdentifier::from_contents(contents).map(drop),
-        0x0c => std::str::from_utf8(contents).is_ok(),
-        0x12 => contents.iter().all(|&c| c.is_ascii_digit() || c == b' '),
-        0x13 => contents
-            .iter()
-            .all(|&c| c.is_ascii_alphanumeric() || b" '()+,-./:=?".contains(&c)),
-        0x16 => contents.is_ascii(),
+        0x06 => return ObjectIdentifier::from_contents(contents).map(|_| Checked::Valid),
+        0x0c => return characters(std::str::from_utf8(contents).is_ok()),
+        0x12 => return characters(contents.iter().all(|&c| c.is_ascii_digit() || c == b' ')),
+        0x13 => {
+            return characters(
+                contents
+                    .iter()
+                    .all(|&c| c.is_ascii_alphanumeric() || b" '()+,-./:=?".contains(&c)),
+            );
+        }
+        0x16 => return characters(contents.is_ascii()),
         0x17 => utc_time(contents).is_some(),
         0x18 => generalized_time(contents).is_some(),
-        0x1a => contents.iter().all(|&c| (0x20..=0x7e).contains(&c)),
-        0x1e if !bmp_string(contents) => return malformed(BMP),
-        0x1e => true,
-        0x31 => return check_set(value),
+        0x1a => return characters(contents.iter().all(|&c| (0x20..=0x7e).contains(&c))),
+        // Two octets for each character (ITU-T X.690 (02/2021),
+        // clause 8.23.8): any other length is impossible for the type.
+        0x1e if !contents.len().is_multiple_of(2) => return malformed(BMP_LENGTH),
+        0x1e => return characters(bmp_string(contents)),
+        0x31 => return check_set(value).map(|()| Checked::Valid),
         // End of contents, which DER never uses (clause 10.1), and the
         // reserved number 15 (ITU-T X.680 (02/2021), clause 8.4, Table 1).
         0x00 | 0x0f => return malformed(RESERVED),
@@ -1060,11 +1135,15 @@ fn check_value(value: &Value<'_>) -> Result<(), Error> {
         0x07 | 0x09 | 0x0d | 0x0e | 0x15 | 0x19 | 0x1b | 0x1c | 0x28 | 0x2b | 0x3d => {
             return Err(Error::new(ErrorKind::NotSupported, UNKNOWN_TYPE));
         }
-        0x1f | 0x3f => return high_tag(value),
+        0x1f | 0x3f => return high_tag(value).map(|()| Checked::Valid),
         tag if tag & 0xc0 == 0 && tag & 0x20 != 0 => return malformed(CONSTRUCTED),
         _ => true,
     };
-    if valid { Ok(()) } else { malformed(CONTENTS) }
+    if valid {
+        Ok(Checked::Valid)
+    } else {
+        malformed(CONTENTS)
+    }
 }
 
 /// Checks that the identifier and length octets of `value` use the fewest
@@ -1073,7 +1152,7 @@ fn check_value(value: &Value<'_>) -> Result<(), Error> {
 /// X.690 (02/2021), clause 8.1.2.3), and a length in the short form below
 /// 128 and in the long form with no leading zero octet (clause 10.1; a
 /// longer form is a sender's option in BER only, clause 8.1.3.5, NOTE 2).
-fn fewest_octets(value: &Value<'_>) -> Result<(), Error> {
+pub(super) fn fewest_octets(value: &Value<'_>) -> Result<(), Error> {
     let malformed = |message| Err(Error::new(ErrorKind::Malformed, message));
     let mut octets = value.encoding.iter().skip(1);
     if value.tag & 0x1f == 0x1f {
@@ -1198,8 +1277,9 @@ fn high_tag(value: &Value<'_>) -> Result<(), Error> {
 /// Whether `contents` are a BMPString: two octets for each character
 /// (ITU-T X.690 (02/2021), clause 8.23.8), each a cell of the first 64K-2
 /// that is not a surrogate, which addresses a character outside the Basic
-/// Multilingual Plane (ITU-T X.680 (02/2021), clause 41.15), and no
-/// signature, the cell FEFF in first place (X.690, clause 8.23.8).
+/// Multilingual Plane (ITU-T X.680 (02/2021), clause 41.15), no
+/// signature, the cell FEFF in first place (X.690, clause 8.23.8), and no
+/// control function that clause 8.23.9 forbids ([`forbidden_control`]).
 fn bmp_string(contents: &[u8]) -> bool {
     if !contents.len().is_multiple_of(2) || contents.starts_with(&[0xfe, 0xff]) {
         return false;
@@ -1208,8 +1288,30 @@ fn bmp_string(contents: &[u8]) -> bool {
     let (cells, _) = contents.as_chunks::<2>();
     cells.iter().all(|&cell| {
         let cell = u16::from_be_bytes(cell);
-        !(0xd800..=0xdfff).contains(&cell) && cell < 0xfffe
+        !(0xd800..=0xdfff).contains(&cell) && cell < 0xfffe && !forbidden_control(cell.into())
     })
+}
+
+/// Whether `cell` is a control function that ITU-T X.690 (02/2021),
+/// clause 8.23.9, forbids in a BMPString or a UniversalString, which allow
+/// "the useful control functions such as LF, CR, TAB" (NOTE 1):
+///
+/// - ESCAPE (1B), with which every escape sequence of ISO/IEC 2022 starts:
+///   the announcers of item a), the designating and identifying sequences
+///   of item b), the invoking escape sequences of item c), and the
+///   sequences of items e) and f), which ISO/IEC 10646 defines;
+/// - SHIFT OUT (0E), SHIFT IN (0F) and SS3 (8F), the control functions
+///   that item c) names.
+///
+/// ISO/IEC 2022, ISO/IEC 6429 and ISO/IEC 10646 are not among the texts
+/// that sigillum cites, so the list holds only the control functions that
+/// clause 8.23.9 names, ESCAPE, SHIFT OUT, SHIFT IN and SS3, and nothing
+/// that only those texts define: any other control function, such as SS2
+/// (8E) or the 8-bit CONTROL SEQUENCE INTRODUCER (9B), is neither refused
+/// nor recorded. A cell that it matches is recorded as a deviation, not
+/// refused.
+const fn forbidden_control(cell: u32) -> bool {
+    matches!(cell, 0x0e | 0x0f | 0x1b | 0x8f)
 }
 
 /// Checks the contents of a BIT STRING (ITU-T X.690 (02/2021), clauses

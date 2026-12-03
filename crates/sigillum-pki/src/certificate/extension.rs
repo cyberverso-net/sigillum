@@ -15,9 +15,9 @@ use x509_cert::ext::pkix::{
 
 use super::name::{self, GeneralName, RelativeDistinguishedName};
 use super::reader::{
-    self, Gap, Slot, Value, Values, check_contents, count, gaps, named_bits, set_order,
+    self, FreshOid, Gap, Slot, Value, Values, check_contents, count, gaps, named_bits, set_order,
 };
-use super::{Deferred, collect_all};
+use super::{Deferred, Deviation, DeviationKind, collect_all};
 use crate::der_walk;
 use crate::error::{Error, ErrorKind};
 use crate::limits::Limits;
@@ -315,8 +315,10 @@ pub(super) struct Encoded<'a> {
     pub(super) id: &'a [u8],
     /// The offset of `extnID`.
     pub(super) id_offset: usize,
-    /// `critical`. In DER, FALSE is never written (ITU-T X.690 (02/2021),
-    /// clause 11.5), so it is TRUE when written.
+    /// `critical`: TRUE when written as `FF`. FALSE, the default, is not
+    /// written in DER (ITU-T X.690 (02/2021), clause 11.5); written out, it
+    /// is a deviation that the decoder removes before decoding and records,
+    /// and any other octet is refused by the check of contents.
     pub(super) critical: bool,
     /// The contents octets of `extnValue`.
     pub(super) value: &'a [u8],
@@ -342,18 +344,26 @@ pub(super) struct Extensions {
 ///
 /// `budget` is the number of DER values that may still be decoded, which
 /// each extension, recognised or not, lowers by the values of its value.
+///
+/// The value of an extension that sigillum does not recognise is checked
+/// by the length walk, the limits and the bound on values only: no schema
+/// places its values, so the check of contents, which would refuse a
+/// universal type that sigillum does not check, such as the GeneralString
+/// of a version extension, does not run on it. The deviations found in
+/// the values of the recognised ones are added to `deviations`.
 pub(super) fn decode(
     encoded: &[Encoded<'_>],
     limits: &Limits,
     budget: &mut usize,
     deferred: &mut Deferred,
+    deviations: &mut Vec<Deviation>,
 ) -> Result<Extensions, Error> {
     let mut extensions = Extensions::default();
     let mut seen = HashSet::new();
     for extension in encoded {
         // An extnID that is not supported is kept, and its value is still
-        // walked, counted and checked below, as that of an extension that
-        // is not recognised.
+        // walked and counted below, as that of an extension that is not
+        // recognised, whose contents are not checked.
         let id = deferred.take(
             ObjectIdentifier::from_contents(extension.id)
                 .map_err(|error| error.offset_by(location(extension.id_offset))),
@@ -387,51 +397,61 @@ pub(super) fn decode(
             deferred.take::<()>(Err(at_value(error)))?;
             continue;
         }
-        if let Some(kind) = kind {
-            deferred.take(decode_one(kind, extension.value, &mut extensions).map_err(at_value))?;
+        let Some(kind) = kind else {
+            continue;
+        };
+        deferred.take(decode_one(kind, extension.value, &mut extensions).map_err(at_value))?;
+        // The values that x509-cert keeps as they are, such as the value
+        // of an otherName, are checked, also when the decoding was not
+        // supported, so that a malformed value is not hidden.
+        let by = extension.value_offset;
+        if let Some(strings) = deferred.take(check_contents(extension.value).map_err(at_value))? {
+            deviations.extend(strings.into_iter().map(|at| {
+                Deviation::new(DeviationKind::CharacterSet, at.saturating_add(location(by)))
+            }));
         }
-        // The values that x509-cert keeps as they are, the whole value of
-        // an extension it does not decode or the value of an otherName,
-        // are checked, also when the decoding was not supported, so that
-        // a malformed value is not hidden.
-        deferred.take(check_contents(extension.value).map_err(at_value))?;
+        let slots = extension_slots(kind, extension.value);
+        name::syntax_deviations(extension.value, &slots, by, deviations);
     }
     Ok(extensions)
 }
 
-/// Adds the gaps of the value of `extension`, recognised or not, to
-/// `found`, and the SET OF values under an implicit tag that it holds to
-/// `sets`, both at their offsets in the certificate, for the
-/// classification of the certificate as a whole (ADR-0028, decision 3).
+/// Adds the gaps of the value of `extension` to `found`, and the SET OF
+/// values under an implicit tag that it holds to `sets`, both at their
+/// offsets in the certificate, for the classification of the certificate
+/// as a whole (ADR-0028, decision 3).
+///
+/// The value of an extension that sigillum does not recognise has none:
+/// it is checked by the length walk only, whose refusal of an object
+/// identifier that it does not support stands as it is.
 pub(super) fn certificate_gaps(
     extension: &Encoded<'_>,
-    certificate: &[u8],
+    fresh: &mut FreshOid<'_>,
     found: &mut Vec<Gap>,
     sets: &mut Vec<usize>,
 ) -> Result<(), Error> {
+    let Some(kind) = recognised(extension) else {
+        return Ok(());
+    };
     let value = extension.value;
     let by = extension.value_offset;
-    let kind = recognised(extension);
-    sets.extend(
-        kind.map(|kind| implicit_sets(kind, value))
-            .unwrap_or_default()
-            .iter()
-            .map(|offset| offset + by),
-    );
-    let slots = kind
-        .map(|kind| extension_slots(kind, value))
-        .unwrap_or_default();
-    let mut gaps =
-        gaps(value, &slots, certificate).map_err(|error| error.offset_by(location(by)))?;
-    gaps.extend(kind.map(|kind| extra_gaps(kind, value)).unwrap_or_default());
+    sets.extend(implicit_sets(kind, value).iter().map(|offset| offset + by));
+    let slots = extension_slots(kind, value);
+    let mut gaps = gaps(value, &slots, fresh).map_err(|error| error.offset_by(location(by)))?;
+    gaps.extend(extra_gaps(kind, value));
     found.extend(gaps.into_iter().map(|gap| gap.shifted(by)));
     Ok(())
 }
 
-/// Checks the original value of `extension` as no stand-in may hide: the
-/// contents of every value, and the DER order of each SET OF under an
-/// implicit tag. The refusal is located in the certificate.
+/// Checks the original value of a recognised `extension` as no stand-in
+/// may hide: the contents of every value, and the DER order of each SET OF
+/// under an implicit tag. The refusal is located in the certificate. The
+/// value of an extension that sigillum does not recognise is checked by
+/// the length walk only.
 pub(super) fn check_original(extension: &Encoded<'_>) -> Result<(), Error> {
+    let Some(kind) = recognised(extension) else {
+        return Ok(());
+    };
     let value = extension.value;
     let at_value = |error: Error| error.offset_by(location(extension.value_offset));
     if let Err(error) = check_contents(value)
@@ -439,10 +459,8 @@ pub(super) fn check_original(extension: &Encoded<'_>) -> Result<(), Error> {
     {
         return Err(at_value(error));
     }
-    if let Some(kind) = recognised(extension) {
-        for offset in implicit_sets(kind, value) {
-            check_set_of(value, offset).map_err(at_value)?;
-        }
+    for offset in implicit_sets(kind, value) {
+        check_set_of(value, offset).map_err(at_value)?;
     }
     Ok(())
 }

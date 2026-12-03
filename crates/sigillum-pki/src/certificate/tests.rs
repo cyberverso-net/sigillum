@@ -4,8 +4,8 @@
 use proptest::prelude::*;
 
 use super::reader::{
-    Slot, SlotKind, Substituted, Values, count, fresh_oid, generalized_time, is_early_utc_time,
-    named_bits, utc_time,
+    FreshOid, Slot, SlotKind, Substituted, Values, count, fresh_oid, generalized_time,
+    is_early_utc_time, named_bits, utc_time,
 };
 use super::*;
 use crate::{DigestAlgorithm, EncodingKind};
@@ -20,6 +20,7 @@ fn slots_of(input: &[u8], kind: SlotKind) -> Vec<Slot> {
             slots.push(Slot {
                 offset: value.offset,
                 kind,
+                attribute_type: None,
             });
             if value.constructed() {
                 visit(Values::of(&value), kind, slots);
@@ -39,7 +40,7 @@ fn gaps(input: &[u8], general_names: bool) -> Result<Vec<super::reader::Gap>, Er
     } else {
         SlotKind::Any
     };
-    super::reader::gaps(input, &slots_of(input, kind), input)
+    super::reader::gaps(input, &slots_of(input, kind), &mut FreshOid::new(input))
 }
 
 /// [`super::reader::classify`] without SET OF values under implicit tags.
@@ -581,27 +582,36 @@ fn the_values_of_every_extension_count() -> TestResult {
 
 // ---------------------------------------------------------------------
 // Forms that x509-cert accepts and DER forbids (ITU-T X.690 (02/2021),
-// clauses 10 and 11), refused by the round trip.
+// clauses 10 and 11), refused by the round trip, except the deviations
+// accepted with a record.
 
-#[test]
-fn ca_false_written_out_is_malformed() {
-    let parts = Parts::valid().with_extension(3, extension(BC, true, &seq(&[&[0x01, 0x01, 0x00]])));
-    assert_refused(
-        &parts,
-        ErrorKind::Malformed,
-        "a certificate extension does not encode again to the same octets",
-    );
+/// The kinds of the deviations of `parts`, which must decode to a
+/// certificate that keeps their octets.
+fn deviation_kinds(parts: &Parts) -> Result<Vec<DeviationKind>, Error> {
+    let certificate = parts.decode()?;
+    assert_eq!(certificate.as_der(), parts.der().as_slice());
+    assert_eq!(certificate.tbs_certificate(), parts.tbs().as_slice());
+    Ok(certificate
+        .deviations()
+        .iter()
+        .map(Deviation::kind)
+        .collect())
 }
 
 #[test]
-fn critical_false_written_out_is_malformed() {
+fn ca_false_written_out_is_accepted_with_a_record() -> TestResult {
+    let parts = Parts::valid().with_extension(3, extension(BC, true, &seq(&[&[0x01, 0x01, 0x00]])));
+    assert_eq!(deviation_kinds(&parts)?, [DeviationKind::ExplicitDefault]);
+    Ok(())
+}
+
+#[test]
+fn critical_false_written_out_is_accepted_with_a_record() -> TestResult {
     let value = octets(&[0xd6; 20]);
     let encoded = seq(&[&oid(SKI), &[0x01, 0x01, 0x00], &octets(&value)]);
-    assert_refused(
-        &Parts::valid().with_extension(0, encoded),
-        ErrorKind::Malformed,
-        ROUND_TRIP,
-    );
+    let parts = Parts::valid().with_extension(0, encoded);
+    assert_eq!(deviation_kinds(&parts)?, [DeviationKind::ExplicitDefault]);
+    Ok(())
 }
 
 #[test]
@@ -619,21 +629,18 @@ fn a_boolean_other_than_ff_is_malformed() {
 }
 
 #[test]
-fn key_usage_bits_not_in_der_are_malformed() {
+fn key_usage_bits_not_in_der_are_malformed() -> TestResult {
+    // A trailing zero bit (clause 11.2.2) is a deviation accepted with a
+    // record.
+    for value in [vec![0x03, 0x02, 0x05, 0xc0], vec![0x03, 0x02, 0x00, 0x80]] {
+        let parts = Parts::valid().with_extension(2, extension(KU, true, &value));
+        assert_eq!(deviation_kinds(&parts)?, [DeviationKind::TrailingZeroBits]);
+    }
     for (value, message) in [
         // Unused bits that are not zero (clause 11.2.1).
         (
             vec![0x03, 0x02, 0x06, 0xc1],
             "an unused bit of a BIT STRING is not zero",
-        ),
-        // A trailing zero bit (clause 11.2.2).
-        (
-            vec![0x03, 0x02, 0x05, 0xc0],
-            "a BIT STRING of named bits ends with a zero bit",
-        ),
-        (
-            vec![0x03, 0x02, 0x00, 0x80],
-            "a BIT STRING of named bits ends with a zero bit",
         ),
         // More than seven unused bits.
         (
@@ -644,6 +651,7 @@ fn key_usage_bits_not_in_der_are_malformed() {
         let parts = Parts::valid().with_extension(2, extension(KU, true, &value));
         assert_refused(&parts, ErrorKind::Malformed, message);
     }
+    Ok(())
 }
 
 #[test]
@@ -670,30 +678,37 @@ fn version_1_written_out_is_malformed() {
 }
 
 #[test]
-fn a_generalized_time_before_2050_is_not_supported() {
+fn a_generalized_time_before_2050_is_accepted_from_1970() -> TestResult {
     // RFC 5280, section 4.1.2.5: CAs encode dates through 2049 as UTCTime,
     // and applications "MUST be able to process" both encodings.
-    // x509-cert encodes such a time again as a UTCTime, or refuses it
-    // before 1970 (DIV-14).
-    let message = "a GeneralizedTime of a validity before 2050 is not supported";
-    for time in [
-        "20290115100000Z",
-        "19600101000000Z",
-        "18000101000000Z",
-        "20491231235959Z",
-    ] {
+    // x509-cert encodes such a time again as a UTCTime, so it is decoded
+    // through the UTCTime of the same instant and recorded; before 1970,
+    // which der refuses, it is not supported (DIV-14).
+    for time in ["20290115100000Z", "19700101000000Z", "20491231235959Z"] {
+        let mut parts = Parts::valid();
+        parts.validity = seq(&[&generalized(time), &utc("320115100000Z")]);
+        assert_eq!(
+            deviation_kinds(&parts)?,
+            [DeviationKind::EarlyGeneralizedTime]
+        );
+    }
+    let message = "a GeneralizedTime of a validity before 1970 is not supported";
+    for time in ["19600101000000Z", "18000101000000Z", "19691231235959Z"] {
         let mut parts = Parts::valid();
         parts.validity = seq(&[&generalized(time), &utc("320115100000Z")]);
         assert_refused(&parts, ErrorKind::NotSupported, message);
     }
     let mut parts = Parts::valid();
     parts.validity = seq(&[&utc("290115100000Z"), &generalized("20500101000000Z")]);
-    assert!(parts.decode().is_ok());
+    assert!(parts.decode()?.deviations().is_empty());
     // With anything else malformed, it is malformed.
-    let mut parts = Parts::valid();
-    parts.validity = seq(&[&generalized("20290115100000Z"), &utc("320115100000Z")]);
-    parts.serial = tlv(0x02, &[0x00, 0x12]);
-    assert_eq!(kind_of(parts.decode()), Some(ErrorKind::Malformed));
+    for time in ["20290115100000Z", "19600101000000Z"] {
+        let mut parts = Parts::valid();
+        parts.validity = seq(&[&generalized(time), &utc("320115100000Z")]);
+        parts.serial = tlv(0x02, &[0x00, 0x12]);
+        assert_eq!(kind_of(parts.decode()), Some(ErrorKind::Malformed));
+    }
+    Ok(())
 }
 
 #[test]
@@ -850,10 +865,22 @@ fn the_signature_algorithm_is_decoded_by_signature_algorithm() -> TestResult {
     parts.outer_algorithm = parts.inner_algorithm.clone();
     let certificate = parts.decode()?;
     assert!(!certificate.signature_algorithm().is_supported());
-    // Malformed parameters are malformed.
-    parts.inner_algorithm = seq(&[&oid("1.2.840.10045.4.3.3"), &[0x05, 0x00]]);
+    // Malformed parameters are malformed; NULL, which RFC 5758, section
+    // 3.2, forbids, is a deviation accepted with a record.
+    parts.inner_algorithm = seq(&[&oid("1.2.840.10045.4.3.3"), &[0x02, 0x01, 0x00]]);
     parts.outer_algorithm = parts.inner_algorithm.clone();
     assert_eq!(kind_of(parts.decode()), Some(ErrorKind::Malformed));
+    parts.inner_algorithm = seq(&[&oid("1.2.840.10045.4.3.3"), &[0x05, 0x00]]);
+    parts.outer_algorithm = parts.inner_algorithm.clone();
+    let certificate = parts.decode()?;
+    assert_eq!(
+        certificate.signature_algorithm(),
+        SignatureAlgorithm::Ecdsa(DigestAlgorithm::Sha384)
+    );
+    assert_eq!(
+        certificate.deviations().first().map(Deviation::kind),
+        Some(DeviationKind::AlgorithmNullParameters)
+    );
     Ok(())
 }
 
@@ -1627,20 +1654,28 @@ fn a_type_gap_needs_a_slot_that_admits_its_type() -> TestResult {
     let any = [Slot {
         offset: 0,
         kind: SlotKind::Any,
+        attribute_type: None,
     }];
     let directory = [Slot {
         offset: 0,
         kind: SlotKind::DirectoryString,
+        attribute_type: None,
     }];
-    assert!(super::reader::gaps(&universal, &[], &universal)?.is_empty());
-    assert_eq!(super::reader::gaps(&universal, &any, &universal)?.len(), 1);
+    assert!(super::reader::gaps(&universal, &[], &mut FreshOid::new(&universal))?.is_empty());
     assert_eq!(
-        super::reader::gaps(&universal, &directory, &universal)?.len(),
+        super::reader::gaps(&universal, &any, &mut FreshOid::new(&universal))?.len(),
         1
     );
-    assert!(super::reader::gaps(&graphic, &[], &graphic)?.is_empty());
-    assert_eq!(super::reader::gaps(&graphic, &any, &graphic)?.len(), 1);
-    assert!(super::reader::gaps(&graphic, &directory, &graphic)?.is_empty());
+    assert_eq!(
+        super::reader::gaps(&universal, &directory, &mut FreshOid::new(&universal))?.len(),
+        1
+    );
+    assert!(super::reader::gaps(&graphic, &[], &mut FreshOid::new(&graphic))?.is_empty());
+    assert_eq!(
+        super::reader::gaps(&graphic, &any, &mut FreshOid::new(&graphic))?.len(),
+        1
+    );
+    assert!(super::reader::gaps(&graphic, &directory, &mut FreshOid::new(&graphic))?.is_empty());
     Ok(())
 }
 
@@ -1805,8 +1840,10 @@ fn a_substitution_refuses_nesting_beyond_the_depth_limit() {
                 let bottom = Slot {
                     offset: input.len() - 6,
                     kind: SlotKind::Any,
+                    attribute_type: None,
                 };
-                let found = super::reader::gaps(&input, &[bottom], &input).unwrap_or_default();
+                let found = super::reader::gaps(&input, &[bottom], &mut FreshOid::new(&input))
+                    .unwrap_or_default();
                 assert_eq!(found.len(), 1);
                 Substituted::new(&input, &found, &[])
                     .err()
@@ -2004,10 +2041,12 @@ fn gaps_of_one_kind_on_the_list_are_replaced_in_one_pass() -> TestResult {
     let name = |offset: usize| Slot {
         offset,
         kind: SlotKind::Name,
+        attribute_type: None,
     };
     let any = |offset: usize| Slot {
         offset,
         kind: SlotKind::Any,
+        attribute_type: None,
     };
     let original = Error::new(ErrorKind::Malformed, "original");
     let expected = seq(&[&[0x0c, 0x01, 0x61], &[0x0c, 0x01, 0x61], &[0x05, 0x00]]);
@@ -2018,7 +2057,7 @@ fn gaps_of_one_kind_on_the_list_are_replaced_in_one_pass() -> TestResult {
             Err(Error::new(ErrorKind::Malformed, "other"))
         }
     };
-    let in_names = super::reader::gaps(&input, &[name(2), name(8)], &input)?;
+    let in_names = super::reader::gaps(&input, &[name(2), name(8)], &mut FreshOid::new(&input))?;
     assert_eq!(
         classify(&input, in_names.clone(), accepts, original.clone()).kind(),
         ErrorKind::NotSupported
@@ -2034,7 +2073,7 @@ fn gaps_of_one_kind_on_the_list_are_replaced_in_one_pass() -> TestResult {
     let never =
         |_: &[u8]| -> Result<(), Error> { Err(Error::new(ErrorKind::Malformed, "decoded")) };
     for slots in [[any(2), any(8)], [name(2), any(8)]] {
-        let found = super::reader::gaps(&input, &slots, &input)?;
+        let found = super::reader::gaps(&input, &slots, &mut FreshOid::new(&input))?;
         assert_eq!(found.len(), 2);
         let error = classify(&input, found, never, original.clone());
         assert_eq!(
@@ -2074,7 +2113,7 @@ fn a_stand_in_is_fresh_against_the_whole_certificate() -> TestResult {
     let value = tlv(0x06, &[0x88, 0x37, 0x03]);
     let mut whole = tlv(0x06, &[0x2a, 0x03, 0x04, 0x00]);
     whole.extend_from_slice(&value);
-    let found = super::reader::gaps(&value, &[], &whole)?;
+    let found = super::reader::gaps(&value, &[], &mut FreshOid::new(&whole))?;
     let [gap] = found.as_slice() else {
         return Err("one gap expected".into());
     };
@@ -2173,14 +2212,17 @@ fn an_empty_universal_string_is_a_gap_only_where_any_type_is_admitted() -> TestR
     let directory = [Slot {
         offset: 0,
         kind: SlotKind::DirectoryString,
+        attribute_type: None,
     }];
-    assert!(super::reader::gaps(&empty, &directory, &empty)?.is_empty());
-    // A common name, whose syntax is a DirectoryString, is then malformed.
+    assert!(super::reader::gaps(&empty, &directory, &mut FreshOid::new(&empty))?.is_empty());
+    // In a common name, whose syntax is a DirectoryString of SIZE
+    // (1..MAX), the stand-in breaks the syntax, a deviation accepted with
+    // a record (ADR-0028, decision 1), so the gap stays the only cause.
     let parts = Parts {
         subject: name(&[attribute("2.5.4.3", &empty)]),
         ..Parts::valid()
     };
-    assert_eq!(kind_of(parts.decode()), Some(ErrorKind::Malformed));
+    assert_eq!(kind_of(parts.decode()), Some(ErrorKind::NotSupported));
     Ok(())
 }
 

@@ -110,8 +110,9 @@ pub use algorithm::{
 };
 pub use certificate::{
     AccessDescription, AttributeTypeAndValue, AuthorityKeyIdentifier, BasicConstraints,
-    Certificate, CertificateVersion, DistributionPoint, DistributionPointName, GeneralName,
-    KeyUsage, KeyUsageBit, Name, ReasonFlag, ReasonFlags, RelativeDistinguishedName, Validity,
+    Certificate, CertificateVersion, Deviation, DeviationKind, DistributionPoint,
+    DistributionPointName, GeneralName, KeyUsage, KeyUsageBit, Name, ReasonFlag, ReasonFlags,
+    RelativeDistinguishedName, Validity,
 };
 pub use context::Context;
 pub use error::{Error, ErrorKind, JsonPointer, JsonPointerToken, Location};

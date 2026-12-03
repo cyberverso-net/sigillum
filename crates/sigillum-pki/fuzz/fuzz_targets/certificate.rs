@@ -11,8 +11,8 @@ use der::{Decode, Tag, Tagged};
 use libfuzzer_sys::fuzz_target;
 use sigillum_pki::der_walk::{self, check_object_identifier};
 use sigillum_pki::{
-    Certificate, DistributionPointName, Error, ErrorKind, GeneralName, InputKind, Limits, Name,
-    ObjectIdentifier,
+    Certificate, DeviationKind, DistributionPointName, Error, ErrorKind, GeneralName, InputKind,
+    Limits, Name, ObjectIdentifier,
 };
 
 /// A size limit of 16 KiB, below the default, so that inputs at and
@@ -59,11 +59,51 @@ fuzz_target!(|data: &[u8]| {
     };
     assert!(walked.is_ok());
     assert_eq!(certificate.as_der(), data);
-    let tbs = certificate.tbs_certificate();
-    assert!(data.windows(tbs.len().max(1)).any(|window| window == tbs));
+    // Every part that the certificate exposes lies in its octets, also
+    // when a deviation was decoded through its canonical form.
+    let der = certificate.as_der();
+    for part in [
+        certificate.tbs_certificate(),
+        certificate.serial_number(),
+        certificate.subject_public_key_info(),
+        certificate.signature_value(),
+    ] {
+        assert!(within(der, part));
+    }
+    for part in [
+        certificate.issuer().as_der(),
+        certificate.subject().as_der(),
+    ] {
+        assert!(part.is_empty() || data.windows(part.len()).any(|window| window == part));
+    }
+    // The deviations are in order of offset, each at a value of the kind
+    // that it names.
+    let mut previous = 0;
+    for deviation in certificate.deviations() {
+        let at = usize::try_from(deviation.offset()).unwrap_or(usize::MAX);
+        assert!(at >= previous);
+        previous = at;
+        let value = data.get(at..).unwrap_or_default();
+        let tag = value.first().copied();
+        match deviation.kind() {
+            DeviationKind::CharacterSet => {
+                assert!(matches!(tag, Some(0x0c | 0x12 | 0x13 | 0x16 | 0x1a | 0x1e)));
+            }
+            DeviationKind::AttributeSyntax => assert!(tag.is_some()),
+            DeviationKind::AlgorithmNullParameters => assert!(value.starts_with(&[0x05, 0x00])),
+            DeviationKind::ExplicitDefault => assert!(value.starts_with(&[0x01, 0x01, 0x00])),
+            DeviationKind::TrailingZeroBits => assert_eq!(tag, Some(0x03)),
+            DeviationKind::EarlyGeneralizedTime => assert_eq!(tag, Some(0x18)),
+            _ => {}
+        }
+    }
     // Decoding is deterministic.
     let again = Certificate::from_der(certificate.as_der(), &limits);
     assert_eq!(again.as_ref().ok(), Some(&certificate));
+    assert_eq!(
+        again.as_ref().map(Certificate::deviations).ok(),
+        Some(certificate.deviations())
+    );
     assert!(!certificate.issuer().is_empty());
     let validity = certificate.validity();
     let _ = validity.not_before() <= validity.not_after();
@@ -110,6 +150,13 @@ fuzz_target!(|data: &[u8]| {
             .for_each(visit_general_name);
     }
 });
+
+/// Whether `part` is a sub-slice of `whole`, by its address.
+fn within(whole: &[u8], part: &[u8]) -> bool {
+    let start = whole.as_ptr() as usize;
+    let at = part.as_ptr() as usize;
+    at >= start && at + part.len() <= start + whole.len()
+}
 
 fn visit_name(name: &Name) {
     for rdn in name.rdns() {
