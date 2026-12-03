@@ -70,12 +70,25 @@ fuzz_target!(|data: &[u8]| {
     ] {
         assert!(within(der, part));
     }
-    for part in [
-        certificate.issuer().as_der(),
-        certificate.subject().as_der(),
-    ] {
-        assert!(part.is_empty() || data.windows(part.len()).any(|window| window == part));
-    }
+    // The issuer and the subject are the octets at their places in
+    // tbsCertificate, and the two signature algorithms are equal octet for
+    // octet (RFC 5280, section 4.1.1.2).
+    let outer = values(data);
+    assert_eq!(outer.len(), 1);
+    let fields = values(contents(outer[0]));
+    assert_eq!(fields.len(), 3);
+    let tbs = values(contents(fields[0]));
+    let skip = usize::from(tbs.first().is_some_and(|value| value[0] == 0xa0));
+    let (inner_algorithm, issuer, subject) = (tbs[skip + 1], tbs[skip + 2], tbs[skip + 4]);
+    assert_eq!(inner_algorithm, fields[1]);
+    assert_eq!(certificate.issuer().as_der(), issuer);
+    assert_eq!(certificate.subject().as_der(), subject);
+    let extensions = tbs
+        .iter()
+        .find(|value| value[0] == 0xa3)
+        .map(|value| offset_in(data, value)..offset_in(data, value) + value.len());
+    let names =
+        [issuer, subject].map(|name| offset_in(data, name)..offset_in(data, name) + name.len());
     // The deviations are in order of offset, each at a value of the kind
     // that it names.
     let mut previous = 0;
@@ -89,7 +102,21 @@ fuzz_target!(|data: &[u8]| {
             DeviationKind::CharacterSet => {
                 assert!(matches!(tag, Some(0x0c | 0x12 | 0x13 | 0x16 | 0x1a | 0x1e)));
             }
-            DeviationKind::AttributeSyntax => assert!(tag.is_some()),
+            // A whole value inside a name, the issuer, the subject, or a
+            // name in an extension, right after an object identifier, the
+            // type of its attribute.
+            DeviationKind::AttributeSyntax => {
+                let end = at + value_len(value).unwrap_or(usize::MAX - at);
+                assert!(
+                    names
+                        .iter()
+                        .chain(extensions.iter())
+                        .any(|range| range.contains(&at) && end <= range.end)
+                );
+                assert!((2..at.min(130)).any(|back| {
+                    data[at - back] == 0x06 && value_len(&data[at - back..]) == Some(back)
+                }));
+            }
             DeviationKind::AlgorithmNullParameters => assert!(value.starts_with(&[0x05, 0x00])),
             DeviationKind::ExplicitDefault => assert!(value.starts_with(&[0x01, 0x01, 0x00])),
             DeviationKind::TrailingZeroBits => assert_eq!(tag, Some(0x03)),
@@ -222,4 +249,63 @@ fn format_and_iterate(contents: &[u8]) {
     for arc in arcs {
         assert!(arc < 1 << 28, "{text}");
     }
+}
+
+/// The DER values of `input`, one after another, each with its header,
+/// up to the first header that does not have a definite length that fits.
+fn values(input: &[u8]) -> Vec<&[u8]> {
+    let mut out = Vec::new();
+    let mut rest = input;
+    while let Some(len) = value_len(rest) {
+        let (value, after) = rest.split_at(len);
+        out.push(value);
+        rest = after;
+    }
+    out
+}
+
+/// The length of the value at the start of `input`, header included, if
+/// its header has a definite length that fits. A tag number in the high
+/// form, as an attribute value of another class may have, is skipped.
+fn value_len(input: &[u8]) -> Option<usize> {
+    let mut tag = 1;
+    if *input.first()? & 0x1f == 0x1f {
+        while *input.get(tag)? & 0x80 != 0 {
+            tag += 1;
+        }
+        tag += 1;
+    }
+    let first = *input.get(tag)?;
+    let (header, len) = if first < 0x80 {
+        (tag + 1, usize::from(first))
+    } else {
+        let count = usize::from(first & 0x7f);
+        let octets = input.get(tag + 1..tag + 1 + count)?;
+        if count == 0 || count > 4 {
+            return None;
+        }
+        (
+            tag + 1 + count,
+            octets
+                .iter()
+                .fold(0, |len, &octet| len << 8 | usize::from(octet)),
+        )
+    };
+    let end = header.checked_add(len)?;
+    (end <= input.len()).then_some(end)
+}
+
+/// The contents of `value`, without its header.
+fn contents(value: &[u8]) -> &[u8] {
+    let header = if value[1] < 0x80 {
+        2
+    } else {
+        2 + usize::from(value[1] & 0x7f)
+    };
+    &value[header..]
+}
+
+/// The offset of `part`, a slice of `data`, in `data`.
+fn offset_in(data: &[u8], part: &[u8]) -> usize {
+    part.as_ptr() as usize - data.as_ptr() as usize
 }

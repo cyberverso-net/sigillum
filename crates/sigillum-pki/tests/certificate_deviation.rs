@@ -1436,3 +1436,156 @@ fn an_escape_sequence_in_a_utf8_string_is_not_recorded() -> TestResult {
     assert!(accepted(&parts)?.deviations().is_empty());
     Ok(())
 }
+
+#[test]
+fn a_deviation_in_one_signature_algorithm_only_is_malformed() {
+    // The two signature algorithms are compared as they are encoded (RFC
+    // 5280, section 4.1.1.2), so NULL parameters in either one alone make
+    // them differ.
+    let parts = Parts {
+        outer_algorithm: Some(ecdsa_sha384_null()),
+        ..Parts::valid()
+    };
+    let inner_only = Parts {
+        algorithm: ecdsa_sha384_null(),
+        outer_algorithm: Some(ecdsa_sha384()),
+        ..Parts::valid()
+    };
+    for parts in [parts, inner_only] {
+        let error = parts.decode().err();
+        assert_eq!(
+            error.as_ref().map(|error| error.kind()),
+            Some(ErrorKind::Malformed)
+        );
+        assert!(error.is_some_and(|error| {
+            error
+                .to_string()
+                .contains("differs from signatureAlgorithm")
+        }));
+    }
+}
+
+#[test]
+fn rsassa_pss_outside_the_closed_list_with_one_gap_is_not_supported() {
+    // The excluded algorithm is no refusal, so a single gap elsewhere, a
+    // notBefore in 1960 (DIV-9), classifies the certificate as with the
+    // gap alone.
+    let parts = Parts {
+        algorithm: pss("2.16.840.1.101.3.4.2.1", Some(&[0x00, 0xde])),
+        validity: seq(&[&tlv(0x17, b"600115100000Z"), &tlv(0x17, b"320115100000Z")]),
+        ..Parts::valid()
+    };
+    let error = parts.decode().err();
+    assert_eq!(
+        error.as_ref().map(|error| error.kind()),
+        Some(ErrorKind::NotSupported)
+    );
+    assert!(error.is_some_and(|error| {
+        error
+            .to_string()
+            .contains("a UTCTime of 1950 to 1969 is not supported")
+    }));
+}
+
+#[test]
+fn a_key_usage_of_trailing_zero_bits_only_stays_malformed() {
+    // Without its trailing zero bits, the key usage would hold no bit,
+    // which RFC 5280, section 4.2.1.3, does not allow.
+    for value in [
+        vec![0x03, 0x02, 0x00, 0x00],
+        vec![0x03, 0x03, 0x00, 0x00, 0x00],
+    ] {
+        let parts = Parts {
+            extensions: vec![extension(KU, Some(&[0x01, 0x01, 0xff]), &value)],
+            ..Parts::valid()
+        };
+        let error = parts.decode().err();
+        assert_eq!(
+            error.as_ref().map(|error| error.kind()),
+            Some(ErrorKind::Malformed),
+            "{value:02x?}"
+        );
+        assert!(
+            error.is_some_and(|error| error.to_string().contains("sets no bit")),
+            "{value:02x?}"
+        );
+    }
+}
+
+#[test]
+fn a_critical_false_on_an_unrecognised_extension_is_recorded() -> TestResult {
+    // The value, a GeneralString that sigillum does not check, is not
+    // read; the BOOLEAN written out is recorded.
+    let value = seq(&[&tlv(0x1b, b"V8.1"), &[0x03, 0x02, 0x04, 0x90]]);
+    let parts = Parts::valid().with_extension(extension(
+        "1.2.840.113533.7.65.0",
+        Some(&[0x01, 0x01, 0x00]),
+        &value,
+    ));
+    let certificate = accepted(&parts)?;
+    let boolean = unique(
+        &parts.der(),
+        &[&oid("1.2.840.113533.7.65.0")[..], &[0x01, 0x01, 0x00]].concat(),
+    )? + u64::try_from(oid("1.2.840.113533.7.65.0").len())?;
+    assert_eq!(
+        record(certificate.deviations()),
+        [(DeviationKind::ExplicitDefault, boolean)]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_rewrite_across_a_boundary_of_the_length_octets_is_located() -> TestResult {
+    // A critical FALSE removed from the copy shortens the enclosing
+    // values by three octets. With the extensions padded so that their
+    // lengths cross 128 or 256 when shortened, the length octets of the
+    // copy change form, and the record is still located in the input. A
+    // country name as a UTF8String in an authority key identifier after
+    // it is found in the copy, after the shortened headers, and mapped
+    // back to the input.
+    let issuer = tlv(0xa1, &tlv(0xa4, &single("2.5.4.6", &tlv(0x0c, b"UK"))));
+    let aki = seq(&[&issuer, &tlv(0x82, &[0x01])]);
+    for padding in 80..200 {
+        let parts = Parts::valid()
+            .with_extension(extension(
+                UNRECOGNISED,
+                Some(&[0x01, 0x01, 0x00]),
+                &tlv(0x04, &vec![0x55; padding]),
+            ))
+            .with_extension(extension(AKI, None, &aki));
+        let certificate = accepted(&parts)?;
+        let der = parts.der();
+        let boolean = unique(
+            &der,
+            &[&oid(UNRECOGNISED)[..], &[0x01, 0x01, 0x00]].concat(),
+        )? + u64::try_from(oid(UNRECOGNISED).len())?;
+        let country = unique(&der, &tlv(0x0c, b"UK"))?;
+        assert_eq!(
+            record(certificate.deviations()),
+            [
+                (DeviationKind::ExplicitDefault, boolean),
+                (DeviationKind::AttributeSyntax, country)
+            ],
+            "{padding}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn an_attribute_value_with_a_high_tag_number_is_recorded() -> TestResult {
+    // A value of the context class with tag number 31, which needs the
+    // high form, in place of the subject's country name: the check of
+    // contents has no rule for it, and the syntax check records it.
+    let parts = Parts {
+        subject: single("2.5.4.6", &[0x9f, 0x1f, 0x02, 0x55, 0x4b]),
+        ..Parts::valid()
+    };
+    let certificate = accepted(&parts)?;
+    let at = unique(&parts.der(), &[0x9f, 0x1f, 0x02, 0x55, 0x4b])?;
+    assert_eq!(
+        record(certificate.deviations()),
+        [(DeviationKind::AttributeSyntax, at)]
+    );
+    Ok(())
+}

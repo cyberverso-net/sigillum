@@ -994,8 +994,12 @@ pub(super) fn write_length(len: usize, out: &mut Vec<u8>) {
 /// Checks the contents of every value of `input` that is not inside a
 /// primitive value, at every level of nesting, by the rules of DER for
 /// its universal type. `x509-cert` keeps some values as they are, such as
-/// attribute values, the parameters of algorithms and the values of
-/// extensions it does not decode, so their contents are checked here:
+/// attribute values, the parameters of algorithms and the value of an
+/// `otherName`, and sigillum decodes the values of the extensions it
+/// recognises itself, so their contents are checked here. The value of an
+/// extension that sigillum does not recognise is not checked here: only
+/// the length walk, the count of values and the limits apply to it
+/// (ADR-0028, decision 2):
 ///
 /// | Type | Rule | Source |
 /// | --- | --- | --- |
@@ -1031,7 +1035,8 @@ pub(super) fn write_length(len: usize, out: &mut Vec<u8>) {
 ///   VideotexString (21), GraphicString (25), GeneralString (27),
 ///   UniversalString (28), EXTERNAL, EMBEDDED PDV and CHARACTER STRING,
 ///   and the tags 31 to 36 in the primitive form, are types that sigillum
-///   does not check, so not supported;
+///   does not check, so not supported, except that a UniversalString is
+///   first checked by clause 8.23.7 and is malformed when it fails;
 /// - in the high tag number form, a number below 31 is malformed (X.690,
 ///   clause 8.1.2.4), as are 31 to 36 in the constructed form and every
 ///   number from 37, which is reserved.
@@ -1294,7 +1299,10 @@ fn bmp_string(contents: &[u8]) -> bool {
 
 /// Whether `cell` is a control function that ITU-T X.690 (02/2021),
 /// clause 8.23.9, forbids in a BMPString or a UniversalString, which allow
-/// "the useful control functions such as LF, CR, TAB" (NOTE 1):
+/// "the useful control functions such as LF, CR, TAB" (NOTE 1). It is
+/// checked here in a BMPString only: a UniversalString is a gap of
+/// ADR-0028, decision 3, checked by clause 8.23.7 alone. The functions
+/// forbidden are:
 ///
 /// - ESCAPE (1B), with which every escape sequence of ISO/IEC 2022 starts:
 ///   the announcers of item a), the designating and identifying sequences

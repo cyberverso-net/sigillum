@@ -572,8 +572,8 @@ fn the_values_of_every_extension_count() -> TestResult {
         ErrorKind::NotSupported,
         TOO_MANY_VALUES,
     );
-    // The values of an extension that is not recognised count too, before
-    // its contents are checked.
+    // The values of an extension that is not recognised count too,
+    // although their contents are not checked (ADR-0028, decision 2).
     let nulls = tlv(0x30, &[0x05, 0x00].repeat(Certificate::MAXIMUM_VALUES));
     let unknown = Parts::valid().plus_extension(extension("1.3.6.1.4.1.32473.9", false, &nulls));
     assert_refused(&unknown, ErrorKind::NotSupported, TOO_MANY_VALUES);
