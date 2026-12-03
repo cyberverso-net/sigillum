@@ -621,7 +621,7 @@ pub const CERTIFICATES: [CertSpec; 34] = [
     CertSpec {
         role: Role::SignerWithLargePolicyArc,
         notes: Some(
-            "Its non-critical certificatePolicies extension holds one policy, 1.3.6.1.4.1.32473.1.3.268435456, whose last arc is 2^28, a subidentifier of five octets (ITU-T X.690 (02/2021), clause 8.19). The certificate is otherwise valid, so DSS 6.5.1 is predicted to accept the identifier and give PASSED, which the fixture verification with DSS is to confirm. sigillum does not support an object identifier with an arc of 2^28 or more and reports INDETERMINATE with \"not supported\" (ADR-0024, rule 4), a class 3 divergence recorded as DIV-2 in docs/design/divergences.md.",
+            "Its non-critical certificatePolicies extension holds one policy, 1.3.6.1.4.1.32473.1.3.268435456, whose last arc is 2^28, a subidentifier of five octets (ITU-T X.690 (02/2021), clause 8.19). The certificate is otherwise valid, so DSS 6.5.1 is predicted to accept the identifier and give PASSED, which the fixture verification with DSS is to confirm. sigillum does not support an object identifier with an arc of 2^28 or more (ADR-0024, rule 4; DIV-2 in docs/design/divergences.md), but it does not recognise the certificatePolicies extension and keeps its value as octets without reading it (ADR-0028, decision 2), so the identifier is not refused here, and sigillum is to give PASSED too.",
         ),
         ..signer(
             "signer-large-policy-arc",
