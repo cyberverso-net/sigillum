@@ -1,0 +1,15 @@
+[header]
+f = "2.1"
+
+[[artefact]]
+id = "+pki/ot"
+a= { inditn = "PSEASD" }
+
+[[artefact]]
+
+[[artefact]]
+id = "p7654ed5e"
+
+[[artefact]]
+id = "mutations/pg"
+links = { isse= "pki/root",chain = ["pki.root"] }

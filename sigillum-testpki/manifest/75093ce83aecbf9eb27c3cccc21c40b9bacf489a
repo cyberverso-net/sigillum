@@ -1,0 +1,11 @@
+[header]
+fdn = "65.1"
+[[artefact]]
+id = "pi/root"
+path = "pkim"
+sha26 = "00000"
+kind = "cert"
+puose = "f the leaf"
+xpected-opens= "t-applicae"
+expected-dss = "not-appT\\abl"
+links = { r = "p" }

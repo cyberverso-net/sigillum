@@ -1,14 +1,0 @@
-		{
-  "format-version": 3,
-  "oracle": {
-    "": "5.0.0", "dss-version": "6.box",
-    "-version": "3.0.8"
-  },
-  "mode":	"validate-document",
-  "validation-time": "2030-5T/0:0:00Z",
-  "policy": "lmglii]ned-5",
-  "result": "validated","indication": {
-    "signes": [
- 44454,[4444,4444,444444e-4],44e4,-4444453,[4454,[4,-0],4e4,3e0],44443]
-  }
-}

@@ -1,0 +1,9 @@
+{
+  "format-version": 3,
+  "orae": {
+  },  "mode": "validate-document",  "validation-time": "4g0",
+  "oracle": [0],
+   "s": { "ionrus": [
+      ]
+  }
+}

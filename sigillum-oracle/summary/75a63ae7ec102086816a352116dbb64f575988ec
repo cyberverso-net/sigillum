@@ -1,0 +1,11 @@
+{
+"format-version": 3,"oracle": {
+    "dss-version": ".1",
+ "pd\rsion":"21",
+    "end\tes":764,
+    "time\\\\si": "" },
+  "mode": "validate-document",
+  "validation-time": "204",
+  "policy": "ali",
+  "result": "resource-limit"
+}
