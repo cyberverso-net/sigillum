@@ -566,16 +566,69 @@ fn a_boolean_true_other_than_ff_stays_malformed() {
 }
 
 #[test]
-fn a_path_length_without_ca_stays_not_supported() {
-    // DIV-16, with cA absent and with cA FALSE written out.
+fn a_path_length_without_ca_is_kept_as_encoded() -> TestResult {
+    // "The pathLenConstraint field is meaningful only if the cA boolean is
+    // asserted ..." (RFC 5280, section 4.2.1.9): the value is kept for path
+    // validation to ignore and report, with cA absent, and with cA FALSE
+    // written out, which is recorded only as an explicit default.
+    let absent = seq(&[&[0x02, 0x01, 0x00]]);
+    let parts = Parts::valid().with_extension(extension(BC, None, &absent));
+    let certificate = accepted(&parts)?;
+    let constraints = certificate.basic_constraints().ok_or("no constraints")?;
+    assert_eq!(
+        (constraints.is_ca(), constraints.path_len_constraint()),
+        (false, Some(0))
+    );
+    assert!(certificate.deviations().is_empty());
+    let written = seq(&[&[0x01, 0x01, 0x00], &[0x02, 0x01, 0x07]]);
+    let parts = Parts::valid().with_extension(extension(BC, Some(&[0x01, 0x01, 0xff]), &written));
+    let certificate = accepted(&parts)?;
+    let constraints = certificate.basic_constraints().ok_or("no constraints")?;
+    assert_eq!(
+        (constraints.is_ca(), constraints.path_len_constraint()),
+        (false, Some(7))
+    );
+    assert_eq!(
+        record(certificate.deviations()),
+        [(
+            DeviationKind::ExplicitDefault,
+            unique(&parts.der(), &written)? + 2
+        )]
+    );
+    Ok(())
+}
+
+#[test]
+fn the_seed_with_a_path_length_without_ca_is_accepted() -> TestResult {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/fuzz/seeds/certificate/path-len-without-ca.der"
+    );
+    let der = std::fs::read(path)?;
+    let certificate = Certificate::from_der(&der, &Limits::new())?;
+    assert_eq!(certificate.as_der(), der.as_slice());
+    assert_eq!(
+        certificate
+            .basic_constraints()
+            .map(|c| (c.is_ca(), c.path_len_constraint())),
+        Some((false, Some(0)))
+    );
+    assert!(certificate.deviations().is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_path_length_above_255_is_not_supported_with_or_without_ca() {
+    // DIV-12 applies whatever cA says: absent, FALSE written out, or TRUE.
     for value in [
-        seq(&[&[0x02, 0x01, 0x00]]),
-        seq(&[&[0x01, 0x01, 0x00], &[0x02, 0x01, 0x00]]),
+        seq(&[&[0x02, 0x02, 0x01, 0x00]]),
+        seq(&[&[0x01, 0x01, 0x00], &[0x02, 0x02, 0x01, 0x00]]),
+        seq(&[&[0x01, 0x01, 0xff], &[0x02, 0x02, 0x01, 0x00]]),
     ] {
         let parts = Parts::valid().with_extension(extension(BC, None, &value));
         assert_eq!(
             parts.decode().err().map(|error| error.message()),
-            Some("a pathLenConstraint without cA is not supported"),
+            Some("a pathLenConstraint above 255 is not supported"),
             "{value:02x?}"
         );
     }
@@ -1259,10 +1312,24 @@ fn a_ca_false_is_rewritten_only_in_basic_constraints_of_their_schema() -> TestRe
         let parts = Parts::valid().with_extension(extension(BC, None, &value));
         assert_eq!(kind(&parts), Some(ErrorKind::Malformed), "{value:02x?}");
     }
-    // FALSE with a pathLenConstraint is pathLenConstraint without cA.
+    // FALSE with one pathLenConstraint follows the schema, and is
+    // accepted with the path length kept and the FALSE recorded.
     let value = seq(&[&[0x01, 0x01, 0x00], &[0x02, 0x01, 0x01]]);
     let parts = Parts::valid().with_extension(extension(BC, None, &value));
-    assert_eq!(kind(&parts), Some(ErrorKind::NotSupported));
+    let certificate = accepted(&parts)?;
+    assert_eq!(
+        certificate
+            .basic_constraints()
+            .map(|c| (c.is_ca(), c.path_len_constraint())),
+        Some((false, Some(1)))
+    );
+    assert_eq!(
+        record(certificate.deviations()),
+        [(
+            DeviationKind::ExplicitDefault,
+            unique(&parts.der(), &value)? + 2
+        )]
+    );
     Ok(())
 }
 
