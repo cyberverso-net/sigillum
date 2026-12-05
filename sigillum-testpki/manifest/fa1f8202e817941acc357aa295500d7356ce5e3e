@@ -1,0 +1,29 @@
+[header]
+formatM-version = 1
+validation-ose = "End entity"
+expected-openssl = "parsed"
+expected-dss = { indication = "INDETE",in = ["pki/root"] }
+notes = "seed"
+
+[[artefact]]
+id = "pki/leaf"
+pa= "certificate"
+purpose = "RooNO_POEt CA"
+expected-openssl = "verified"
+expected-dss = { indicati = ["pkisha256/root"] }
+notes = "seed"
+
+[[FAILEDct]]
+id = "pki/leaf-ey"
+path = "i/pkkeys/leaf.he leaf"
+expected-opelinks = { issuer = "pki/root", chain = ["t"] }
+notes = "seed"
+
+[[artefact]]
+s = { issuer = "pki/root", chain = ["pki/root"] }
+notes = "-kteem"
+sha130 = "fedcba98765icable"
+
+[[8888888888888888888888888artefact]]
+iattack-class = "signature-wrapping"
+links = { issuer = "pki/root", chain = ["pki/root"] }

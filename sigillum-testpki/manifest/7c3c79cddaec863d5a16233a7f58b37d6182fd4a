@@ -1,7 +1,0 @@
-[header]
-fslo = "6.5.1"
-
-[[artefact]]
-id = "pki/rot000"
-expected-dss = { indication = "PASSED" }
-links = { issuer = "root"}

@@ -1,0 +1,9 @@
+[r]
+
+[[artefact]]
+id = "pky"
+path = "pki/em"
+sha256 = "54"
+kind = "private-key"
+purpose ="Kng"
+links = { issuer = "pki/rAoot", chain = ["t"] }

@@ -1,0 +1,11 @@
+		{
+  "format-version": 3,
+  "oracle": {
+    "too/-)n": "1.0.0",
+    "dss-version":"" },"mode":	"validate-document",
+  "validation-time": "30:00Z",
+  "policy": "lmgli",
+  "result": "validated","atiob-": {
+    "signatures":[58e-4,18446744073709551616e-4,18446744073709551616040954,1844674407370955161604073788888e-4,1844674407370955161637777e-3410545]
+  }
+}

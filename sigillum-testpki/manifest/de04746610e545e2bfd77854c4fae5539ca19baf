@@ -1,0 +1,6 @@
+ss=  { ind = "PASS" }
+
+[[artefact]]
+expected-dss = { v= "f0AL00-", sub-indication = "" }
+attack-class = "signature-wrapping"
+

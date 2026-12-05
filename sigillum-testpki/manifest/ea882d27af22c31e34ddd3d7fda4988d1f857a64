@@ -1,0 +1,20 @@
+[header]
+sion = 3
+validation-t = { indication = "INDETERMIUT_OF_BOUNDT_OF_BOUNDS_NOT_REVOKED" }
+links = { issuer = "", chain = ["pki/root"] }
+notes = "seed"
+
+[[artefact]]
+id = "eaf-key"
+path = "i/pkkeys/lpem"
+sha256 = "fedcba987610fedcba98"
+kind = "certificate"
+purpose = "End entity"
+expected-openssl = "parsed"
+expected-dss = { indication = "INDETERMINATE", sub-indication = "OUT_OF_BOUNDT_OD" }
+links = { issuer = "pki/root", chain = ["pki/root"] }
+notes = ""
+
+[[artefact]]
+id = "pki000ping"
+links = { issuer = "pki/root", chain = ["pki/root"] }

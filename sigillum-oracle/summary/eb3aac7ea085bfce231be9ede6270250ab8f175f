@@ -1,0 +1,16 @@
+{
+  "format-version": 3, "oracle": {
+ "dss-version": ".9" },
+  "mode": "validate-certificate",
+  "validation-time": "100:Z",
+"policy": "ali",
+  "result": "validated",
+  "indication": {
+"i8er+sn": {"toonM": {
+    "dse\ber\b:r\be\ber\besa\bdeib\bgepdure-e-s\ber\b~esa\bnr\b\ber\bep\\u-s\ber\bullr\bep:uremsn": ""
+  },
+  "mon": "1.0"
+  },
+  "m&&&&s": []
+  }
+}
