@@ -162,3 +162,4 @@ The Rust API may use traits and borrowed data. `sigillum-ffi` wraps it in the re
 ## Notes
 
 - **2026-11-10.** [ADR-0027](0027-jades-alongside-cades.md) is accepted. JAdES B-B therefore uses the shared types after CAdES B-B and before PAdES, as the context and the consequences above foresee. This note does not change the record above.
+- **2026-12-05.** [ADR-0029](0029-adopt-a-staged-post-quantum-strategy.md) is accepted. It adds a cryptographic profile to the context of decision 4, and, with ML-DSA, the message representative of FIPS 204 as a further form of what the key holder receives under decision 5. This note does not change the record above.
