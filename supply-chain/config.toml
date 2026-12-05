@@ -54,17 +54,17 @@ criteria = "safe-to-run"
 notes = "Tooling dependency, exempted until reviewed before release 0.1 (#63)."
 
 [[exemptions.clap]]
-version = "4.6.7"
+version = "4.6.10"
 criteria = "safe-to-run"
 notes = "Tooling dependency, exempted until reviewed before release 0.1 (#63)."
 
 [[exemptions.clap_builder]]
-version = "4.6.7"
+version = "4.6.10"
 criteria = "safe-to-run"
 notes = "Tooling dependency, exempted until reviewed before release 0.1 (#63)."
 
 [[exemptions.clap_derive]]
-version = "4.6.7"
+version = "4.6.9"
 criteria = "safe-to-run"
 notes = "Tooling dependency, exempted until reviewed before release 0.1 (#63)."
 
