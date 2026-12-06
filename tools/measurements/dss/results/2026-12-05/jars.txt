@@ -1,0 +1,34 @@
+# Output of jars.sh on 2026-12-05, with Temurin 21.0.13+9 for macOS on arm64; SLF4J warnings removed.
+not needed: dss-crl-parser-6.5.1.jar
+not needed: fontbox-3.0.8.jar
+Runtime dependencies without JNA: 25 files
+files 25 distributed 17533570 content 37027432
+Minimal set: 23 files
+  bcpkix-jdk18on-1.86.jar 1341621
+  bcprov-jdk18on-1.86.jar 7224011
+  bcutil-jdk18on-1.86.jar 789287
+  commons-codec-1.18.0.jar 373045
+  commons-collections4-4.6.0.jar 934384
+  commons-io-2.22.0.jar 609182
+  commons-lang3-3.21.0.jar 749083
+  commons-logging-1.4.0.jar 75828
+  dss-alert-6.5.1.jar 15621
+  dss-cades-6.5.1.jar 162554
+  dss-cms-6.5.1.jar 31358
+  dss-cms-object-6.5.1.jar 12939
+  dss-document-6.5.1.jar 35082
+  dss-enumerations-6.5.1.jar 182782
+  dss-model-6.5.1.jar 212144
+  dss-pades-6.5.1.jar 371310
+  dss-pades-pdfbox-6.5.1.jar 73748
+  dss-spi-6.5.1.jar 474111
+  dss-utils-6.5.1.jar 6667
+  dss-utils-apache-commons-6.5.1.jar 7226
+  pdfbox-3.0.8.jar 2070583
+  pdfbox-io-3.0.8.jar 51906
+  slf4j-api-2.0.20.jar 70255
+files 23 distributed 15874727 content 32765024
+jdeps --multi-release 21 --ignore-missing-deps --print-module-deps <minimal set>: java.base,java.desktop,java.naming,java.sql
+jlink --add-modules java.base,java.desktop,java.naming,java.sql --strip-debug --no-header-files --no-man-pages, 21.0.13
+Runtime: bytes 81401510
+The smoke run gives the same signatures on the runtime.

@@ -110,21 +110,21 @@ expect 1 "DSS artefacts not excluded from the routine group" \
   "not excluded from the maven-routine group: eu.europa.ec.joinup.sd-dss:*"
 
 copy
-mkdir -p "$scratch/repo/tools/measurements/dss"
-cp "$scratch/repo/tools/dss-oracle/pom.xml" "$scratch/repo/tools/measurements/dss/pom.xml"
+mkdir -p "$scratch/repo/tools/example-build"
+cp "$scratch/repo/tools/dss-oracle/pom.xml" "$scratch/repo/tools/example-build/pom.xml"
 expect 1 "a Maven build that the Maven entry does not list" \
-  "pom.xml not listed in the Maven entry: /tools/measurements/dss"
+  "pom.xml not listed in the Maven entry: /tools/example-build"
 
 copy
-mkdir -p "$scratch/repo/tools/measurements/dss"
-cp "$scratch/repo/tools/dss-oracle/pom.xml" "$scratch/repo/tools/measurements/dss/pom.xml"
-mutate "($maven | .directories) += [\"/tools/measurements/dss\"]"
-expect 0 "a second Maven build listed in the Maven entry"
+mkdir -p "$scratch/repo/tools/example-build"
+cp "$scratch/repo/tools/dss-oracle/pom.xml" "$scratch/repo/tools/example-build/pom.xml"
+mutate "($maven | .directories) += [\"/tools/example-build\"]"
+expect 0 "another Maven build listed in the Maven entry"
 
 copy
-mutate "($maven | .directories) += [\"/tools/measurements/dss\"]"
+mutate "($maven | .directories) += [\"/tools/example-build\"]"
 expect 1 "a listed directory without pom.xml" \
-  "listed in the Maven entry without pom.xml: /tools/measurements/dss"
+  "listed in the Maven entry without pom.xml: /tools/example-build"
 
 if [ "$failures" -ne 0 ]; then
   echo "$failures case(s) failed." >&2
