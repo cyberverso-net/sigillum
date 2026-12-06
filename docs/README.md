@@ -18,6 +18,7 @@ The documentation is organised in three parts: what the project aims to do, how 
 | [Architecture](design/architecture.md) | Workspace layout, structure and dependency diagrams, design overview |
 | [Architecture decision records](design/adr/README.md) | One record per significant decision |
 | [Conformance strategy](design/conformance.md) | How equivalence with DSS and the ETSI standards is demonstrated |
+| [Post-quantum algorithms and the DSS oracle](design/post-quantum-oracle.md) | What DSS 6.5.1 does with ML-DSA and SLH-DSA, and whether it can serve as oracle for each post-quantum stage |
 | [Recorded divergences](design/divergences.md) | Intentional differences from DSS behaviour |
 | [Threat model](design/threat-model.md) | Security objectives, trust boundaries, attackers, threats and mitigations |
 
