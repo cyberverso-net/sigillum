@@ -67,3 +67,4 @@ When the lead maintainer accepts an ADR directly, without a *Proposed* stage, th
 | [0026](0026-public-api-conventions.md) | Set the conventions of the public signing API | Accepted |
 | [0027](0027-jades-alongside-cades.md) | Develop JAdES alongside CAdES and PAdES | Accepted |
 | [0028](0028-classify-refused-certificate-encodings.md) | Classify refused certificate encodings as malformed or not supported | Accepted |
+| [0031](0031-post-quantum-backend-crates.md) | Use the RustCrypto crates for ML-DSA and ML-KEM, and choose the SLH-DSA crate before stage C | Proposed |

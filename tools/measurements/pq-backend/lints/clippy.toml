@@ -1,0 +1,56 @@
+# The entries that ADR-0031, criterion 8, proposes for the clippy.toml of
+# the workspace. A path that does not resolve makes clippy warn, so each
+# entry is known to name an existing item of the versions in Cargo.toml.
+disallowed-types = [
+    # ML-DSA private keys.
+    { path = "ml_dsa::SigningKey", reason = "ML-DSA private key (ADR-0031)" },
+    { path = "ml_dsa::ExpandedSigningKey", reason = "ML-DSA private key (ADR-0031)" },
+    { path = "ml_dsa::ExpandedSigningKeyBytes", reason = "ML-DSA private key (ADR-0031)" },
+    # ML-KEM private keys. The lint matches the path used, and an alias
+    # resolves separately from its type, so each alias is listed.
+    { path = "kem::DecapsulationKey", reason = "ML-KEM private key (ADR-0031)" },
+    { path = "ml_kem::DecapsulationKey", reason = "ML-KEM private key (ADR-0031)" },
+    { path = "ml_kem::DecapsulationKey512", reason = "ML-KEM private key (ADR-0031)" },
+    { path = "ml_kem::DecapsulationKey768", reason = "ML-KEM private key (ADR-0031)" },
+    { path = "ml_kem::DecapsulationKey1024", reason = "ML-KEM private key (ADR-0031)" },
+    { path = "ml_kem::ml_kem_512::DecapsulationKey", reason = "ML-KEM private key (ADR-0031)" },
+    { path = "ml_kem::ml_kem_768::DecapsulationKey", reason = "ML-KEM private key (ADR-0031)" },
+    { path = "ml_kem::ml_kem_1024::DecapsulationKey", reason = "ML-KEM private key (ADR-0031)" },
+    { path = "ml_kem::ExpandedDecapsulationKey", reason = "ML-KEM private key (ADR-0031)" },
+    { path = "ml_kem::ml_kem_512::ExpandedDecapsulationKey", reason = "ML-KEM private key (ADR-0031)" },
+    { path = "ml_kem::ml_kem_768::ExpandedDecapsulationKey", reason = "ML-KEM private key (ADR-0031)" },
+    { path = "ml_kem::ml_kem_1024::ExpandedDecapsulationKey", reason = "ML-KEM private key (ADR-0031)" },
+    # SLH-DSA private key.
+    { path = "slh_dsa::SigningKey", reason = "SLH-DSA private key (ADR-0031)" },
+]
+disallowed-methods = [
+    # The methods of the `kem` traits return or use a decapsulation key
+    # whose type the caller need not write, so the type entries above do
+    # not see them.
+    { path = "kem::Kem::generate_keypair", reason = "ML-KEM key generation (ADR-0031)" },
+    { path = "kem::Kem::generate_keypair_from_rng", reason = "ML-KEM key generation (ADR-0031)" },
+    { path = "kem::FromSeed::from_seed", reason = "ML-KEM key generation (ADR-0031)" },
+    { path = "kem::Decapsulate::decapsulate", reason = "ML-KEM decapsulation (ADR-0031)" },
+    { path = "kem::Decapsulate::decapsulate_slice", reason = "ML-KEM decapsulation (ADR-0031)" },
+    { path = "kem::TryDecapsulate::try_decapsulate", reason = "ML-KEM decapsulation (ADR-0031)" },
+    { path = "kem::TryDecapsulate::try_decapsulate_slice", reason = "ML-KEM decapsulation (ADR-0031)" },
+    { path = "ml_kem::DecapsulationKey::from_seed", reason = "ML-KEM key generation (ADR-0031)" },
+    { path = "ml_kem::DecapsulationKey::from_expanded", reason = "ML-KEM private key (ADR-0031)" },
+    { path = "ml_kem::EncapsulationKey::encapsulate_deterministic", reason = "Encapsulation draws m from a random generator (ADR-0031)" },
+    # ML-DSA: constructors and signing methods of the private-key types.
+    { path = "ml_dsa::SigningKey::from_seed", reason = "ML-DSA key generation (ADR-0031)" },
+    { path = "ml_dsa::ExpandedSigningKey::from_seed", reason = "ML-DSA key generation (ADR-0031)" },
+    { path = "ml_dsa::ExpandedSigningKey::from_expanded", reason = "ML-DSA private key (ADR-0031)" },
+    { path = "ml_dsa::ExpandedSigningKey::sign_internal", reason = "ML-DSA signing (ADR-0031)" },
+    { path = "ml_dsa::ExpandedSigningKey::sign_randomized", reason = "ML-DSA signing (ADR-0031)" },
+    { path = "ml_dsa::ExpandedSigningKey::sign_mu_randomized", reason = "ML-DSA signing (ADR-0031)" },
+    { path = "ml_dsa::ExpandedSigningKey::sign_deterministic", reason = "ML-DSA signing (ADR-0031)" },
+    { path = "ml_dsa::ExpandedSigningKey::sign_mu_deterministic", reason = "ML-DSA signing (ADR-0031)" },
+    { path = "ml_dsa::VerifyingKey::verify_internal", reason = "Library code verifies pure ML-DSA with the context string (ADR-0031)" },
+    # SLH-DSA: constructors and signing methods of the private-key type.
+    { path = "slh_dsa::SigningKey::new", reason = "SLH-DSA key generation (ADR-0031)" },
+    { path = "slh_dsa::SigningKey::slh_keygen_internal", reason = "SLH-DSA key generation (ADR-0031)" },
+    { path = "slh_dsa::SigningKey::slh_sign_internal", reason = "SLH-DSA signing (ADR-0031)" },
+    { path = "slh_dsa::SigningKey::try_sign_with_context", reason = "SLH-DSA signing (ADR-0031)" },
+    { path = "slh_dsa::VerifyingKey::slh_verify_internal", reason = "Library code verifies pure SLH-DSA with the context string (ADR-0031)" },
+]

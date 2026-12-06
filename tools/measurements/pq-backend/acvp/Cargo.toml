@@ -1,0 +1,27 @@
+# Runs the NIST ACVP vectors for the public-key operations against each
+# candidate crate of the post-quantum backend assessment of #247. A
+# workspace of its own, outside the sigillum workspace. See ../README.md.
+[workspace]
+
+[package]
+name = "pq-backend-acvp"
+description = "Runs the NIST ACVP vectors for ML-DSA, ML-KEM and SLH-DSA against candidate crates"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.89"
+license = "Apache-2.0 OR MIT"
+publish = false
+
+[dependencies]
+hex = "=0.4.3"
+serde_json = "=1.0.154"
+ml-dsa = { version = "=0.1.2", default-features = false, features = ["alloc"] }
+ml-kem = { version = "=0.3.4", default-features = false, features = ["alloc"] }
+slh-dsa = "=0.2.0"
+fips203 = { version = "=0.5.0", default-features = false, features = ["ml-kem-512", "ml-kem-768", "ml-kem-1024"] }
+# `acvp-internal` exposes the internal interface that the internal ACVP
+# groups test.
+fips204 = { version = "=0.5.0", default-features = false, features = ["ml-dsa-44", "ml-dsa-65", "ml-dsa-87", "acvp-internal"] }
+fips205 = { version = "=0.5.0", default-features = false, features = ["slh-dsa-sha2-128s", "slh-dsa-shake-128s", "slh-dsa-sha2-128f", "slh-dsa-shake-128f", "slh-dsa-sha2-192s", "slh-dsa-shake-192s", "slh-dsa-sha2-192f", "slh-dsa-shake-192f", "slh-dsa-sha2-256s", "slh-dsa-shake-256s", "slh-dsa-sha2-256f", "slh-dsa-shake-256f", "acvp-internal"] }
+libcrux-ml-dsa = { version = "=0.0.12", default-features = false, features = ["mldsa44", "mldsa65", "mldsa87"] }
+libcrux-ml-kem = { version = "=0.0.12", default-features = false, features = ["mlkem512", "mlkem768", "mlkem1024"] }
