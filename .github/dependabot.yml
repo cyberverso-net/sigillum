@@ -126,6 +126,7 @@ updates:
   - package-ecosystem: maven
     directories:
       - /tools/dss-oracle
+      - /tools/measurements/dss
     schedule:
       interval: weekly
     groups:
