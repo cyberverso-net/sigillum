@@ -90,7 +90,7 @@ The crates that implement ML-DSA, ML-KEM and SLH-DSA are chosen in a separate AD
 
 Before stage A is planned, a time-boxed task establishes what the pinned DSS release validates with ML-DSA. If DSS cannot serve as oracle for a stage, a second oracle is chosen in a separate ADR.
 
-Goal G1 of the [charter](../../project/charter.md) is unchanged. A post-quantum stage is outside G1 until a DSS release validates its signatures. Until then, the signatures of that stage are kept apart in the test corpus and left out of the measure of G1, and [conformance.md](../conformance.md) states the narrower claim for that stage: checked by OpenSSL, where OpenSSL supports the format, and by known-answer vectors.
+Goal G1 of the [charter](../../project/charter.md) is unchanged. A post-quantum stage is outside G1 until a DSS release validates its signatures. Until then, the signatures of that stage form a separate post-quantum corpus, outside the test corpus that G1 measures, and [conformance.md](../conformance.md) states the narrower claim for that stage: checked by OpenSSL, where OpenSSL supports the format, and by known-answer vectors.
 
 ## Alternatives considered
 
