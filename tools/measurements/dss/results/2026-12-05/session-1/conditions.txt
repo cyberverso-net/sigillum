@@ -1,0 +1,72 @@
+== start, 2026-12-05T22:57:51Z
+load averages: 2.20 2.05 2.42
+== waited 30 s for a quiet machine before pades-prepare, 1mb
+== after pades-prepare, 1mb, 2026-12-05T22:58:27Z
+load averages: 2.61 2.20 2.46
+== waited 15 s for a quiet machine before pades-assemble, 1mb
+== after pades-assemble, 1mb, 2026-12-05T22:58:46Z
+load averages: 2.25 2.14 2.43
+== after cades-prepare, 1mb, 2026-12-05T22:58:48Z
+load averages: 2.23 2.13 2.43
+== after cades-assemble, 1mb, 2026-12-05T22:58:49Z
+load averages: 2.23 2.13 2.43
+== after pades-prepare, 20mb, 2026-12-05T22:58:53Z
+load averages: 2.86 2.26 2.48
+== after pades-assemble, 20mb, 2026-12-05T22:59:15Z
+load averages: 2.94 2.33 2.49
+== after cades-prepare, 20mb, 2026-12-05T22:59:22Z
+load averages: 3.16 2.40 2.52
+== waited 30 s for a quiet machine before cades-assemble, 20mb
+== after cades-assemble, 20mb, 2026-12-05T22:59:59Z
+load averages: 2.26 2.26 2.46
+== waited 60 s for a quiet machine before a single call of pades-prepare, 1mb
+== waited 15 s for a quiet machine before a single call of pades-prepare, 1mb
+== waited 15 s for a quiet machine before a single call of pades-prepare, 1mb
+== waited 15 s for a quiet machine before a single call of pades-prepare, 1mb
+== after the single calls of pades-prepare, 1mb, 2026-12-05T23:01:49Z
+load averages: 1.19 1.88 2.28
+== waited 15 s for a quiet machine before a single call of pades-assemble, 1mb
+== waited 15 s for a quiet machine before a single call of pades-assemble, 1mb
+== waited 15 s for a quiet machine before a single call of pades-assemble, 1mb
+== waited 15 s for a quiet machine before a single call of pades-assemble, 1mb
+== waited 15 s for a quiet machine before a single call of pades-assemble, 1mb
+== after the single calls of pades-assemble, 1mb, 2026-12-05T23:03:08Z
+load averages: 1.14 1.70 2.18
+== waited 15 s for a quiet machine before a single call of cades-prepare, 1mb
+== waited 15 s for a quiet machine before a single call of cades-prepare, 1mb
+== waited 15 s for a quiet machine before a single call of cades-prepare, 1mb
+== waited 15 s for a quiet machine before a single call of cades-prepare, 1mb
+== waited 15 s for a quiet machine before a single call of cades-prepare, 1mb
+== after the single calls of cades-prepare, 1mb, 2026-12-05T23:04:27Z
+load averages: 2.12 1.91 2.21
+== waited 15 s for a quiet machine before a single call of cades-assemble, 1mb
+== waited 15 s for a quiet machine before a single call of cades-assemble, 1mb
+== waited 30 s for a quiet machine before a single call of cades-assemble, 1mb
+== waited 45 s for a quiet machine before a single call of cades-assemble, 1mb
+== waited 15 s for a quiet machine before a single call of cades-assemble, 1mb
+== after the single calls of cades-assemble, 1mb, 2026-12-05T23:06:32Z
+load averages: 1.77 1.89 2.16
+== waited 15 s for a quiet machine before a single call of pades-prepare, 20mb
+== waited 15 s for a quiet machine before a single call of pades-prepare, 20mb
+== waited 15 s for a quiet machine before a single call of pades-prepare, 20mb
+== waited 15 s for a quiet machine before a single call of pades-prepare, 20mb
+== after the single calls of pades-prepare, 20mb, 2026-12-05T23:07:37Z
+load averages: 1.50 1.79 2.10
+== waited 15 s for a quiet machine before a single call of pades-assemble, 20mb
+== waited 15 s for a quiet machine before a single call of pades-assemble, 20mb
+== after the single calls of pades-assemble, 20mb, 2026-12-05T23:08:13Z
+load averages: 1.33 1.72 2.06
+== waited 15 s for a quiet machine before a single call of cades-prepare, 20mb
+== waited 60 s for a quiet machine before a single call of cades-prepare, 20mb
+== waited 15 s for a quiet machine before a single call of cades-prepare, 20mb
+== waited 15 s for a quiet machine before a single call of cades-prepare, 20mb
+== after the single calls of cades-prepare, 20mb, 2026-12-05T23:10:03Z
+load averages: 1.61 1.69 2.01
+== waited 15 s for a quiet machine before a single call of cades-assemble, 20mb
+== waited 15 s for a quiet machine before a single call of cades-assemble, 20mb
+== waited 15 s for a quiet machine before a single call of cades-assemble, 20mb
+== waited 15 s for a quiet machine before a single call of cades-assemble, 20mb
+== after the single calls of cades-assemble, 20mb, 2026-12-05T23:11:08Z
+load averages: 1.82 1.73 2.00
+== end, 2026-12-05T23:11:08Z
+load averages: 1.82 1.73 2.00

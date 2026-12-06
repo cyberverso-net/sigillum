@@ -1,0 +1,76 @@
+name: DSS measurements
+
+# Builds and tests the harness that measures DSS on a JVM for goal G4
+# (docs/project/measurements.md). The measurements themselves need a quiet
+# machine and are never run here.
+on:
+  push:
+    branches: [main]
+    paths:
+      - tools/measurements/dss/**
+      - tools/dss-oracle/pom.xml
+      - testdata/pki/**
+      - .github/workflows/dss-measurements.yml
+  pull_request:
+    paths:
+      - tools/measurements/dss/**
+      - tools/dss-oracle/pom.xml
+      - testdata/pki/**
+      - .github/workflows/dss-measurements.yml
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: DSS measurements build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: tools/measurements/dss
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: tools/measurements/dss/pom.xml
+      - name: Test the readings of the busiest processes
+        run: ./test-processes.sh
+      - name: Build and test
+        run: mvn -B -ntp verify
+      # A JAR file of an earlier version of a dependency must neither be measured by jars.sh
+      # nor survive the next build.
+      - name: Leave no JAR file of an earlier dependency version in target/lib
+        run: |
+          stale=target/lib/commons-io-0.0.0.jar
+          cp "$(find target/lib -name 'commons-io-*.jar' | head -n 1)" "$stale"
+          if JAVA="$JAVA_HOME/bin/java" ./jars.sh > jars-stale.txt 2>&1; then
+            echo "jars.sh measured a JAR file that the manifest does not name."
+            exit 1
+          fi
+          grep -q 'is not in the manifest of the harness' jars-stale.txt
+          mvn -B -ntp -o package -DskipTests
+          test ! -e "$stale"
+      # The JAR files in target/lib contain DSS (LGPL-2.1) and are never uploaded as artefacts (ADR-0013).
+      # Built with network access, run in a network namespace without it, as in dss-oracle.yml.
+      - name: Sign once in each format through the measured path, without network
+        run: |
+          offline() {
+            sudo unshare --net -- runuser -u "$(id -un)" -- env "PATH=$PATH" "JAVA_HOME=$JAVA_HOME" "$@"
+          }
+          offline true
+          for url in https://github.com https://1.1.1.1; do
+            if offline curl -sS --max-time 5 "$url" > /dev/null; then
+              echo "The network namespace still reaches $url."
+              exit 1
+            fi
+          done
+          offline java -jar target/dss-measurements.jar smoke --testdata ../../../testdata | tee smoke.txt
+          grep -Eq '^pades [0-9a-f]{64}$' smoke.txt
+          grep -Eq '^cades [0-9a-f]{64}$' smoke.txt
+          grep -Fxq ok smoke.txt

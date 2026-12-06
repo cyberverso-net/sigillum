@@ -1,0 +1,20 @@
+== start, 2026-10-27T16:39:29Z
+load averages: 4.28 6.72 8.27
+== after pades-prepare, 1mb, 2026-10-27T16:39:35Z
+load averages: 4.50 6.72 8.26
+== after pades-assemble, 1mb, 2026-10-27T16:39:39Z
+load averages: 4.54 6.69 8.24
+== after cades-prepare, 1mb, 2026-10-27T16:39:41Z
+load averages: 4.54 6.69 8.24
+== after cades-assemble, 1mb, 2026-10-27T16:39:42Z
+load averages: 5.13 6.78 8.26
+== after pades-prepare, 20mb, 2026-10-27T16:39:46Z
+load averages: 5.13 6.78 8.26
+== after pades-assemble, 20mb, 2026-10-27T16:40:09Z
+load averages: 4.53 6.51 8.12
+== after cades-prepare, 20mb, 2026-10-27T16:40:16Z
+load averages: 5.05 6.58 8.13
+== after cades-assemble, 20mb, 2026-10-27T16:40:23Z
+load averages: 4.87 6.50 8.09
+== end, 2026-10-27T16:40:23Z
+load averages: 4.87 6.50 8.09
