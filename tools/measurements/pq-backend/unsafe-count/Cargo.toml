@@ -1,0 +1,18 @@
+# Counts the `unsafe` keyword in the resolved dependency tree of a package.
+# See ../README.md and ADR-0031, criterion 1.
+[workspace]
+
+[package]
+name = "pq-backend-unsafe-count"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+license = "Apache-2.0 OR MIT"
+
+[dependencies]
+# The tokeniser of the Rust compiler's procedural macro interface: it
+# drops comments and treats string and character literals as single
+# tokens, so `unsafe` inside them is not counted.
+proc-macro2 = "=1.0.107"
+serde_json = "=1.0.154"

@@ -1,0 +1,22 @@
+# Checks the clippy.toml entries of ADR-0031, criterion 8: every use of a
+# private-key operation in src/lib.rs must be reported. See ../README.md.
+[workspace]
+
+[package]
+name = "pq-backend-lints"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+license = "Apache-2.0 OR MIT"
+
+[dependencies]
+# `getrandom` makes `Kem::generate_keypair` and `Generate::generate`
+# available, so that their uses can be checked too.
+ml-dsa = { version = "=0.1.2", default-features = false, features = ["alloc", "getrandom"] }
+ml-kem = { version = "=0.3.4", default-features = false, features = ["alloc", "getrandom"] }
+slh-dsa = "=0.2.0"
+
+[lints.clippy]
+disallowed_types = "warn"
+disallowed_methods = "warn"

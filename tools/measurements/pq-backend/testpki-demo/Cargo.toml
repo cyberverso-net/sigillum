@@ -1,0 +1,25 @@
+# Shows that ml-dsa and ml-kem, without their pkcs8 feature, work with the
+# der 0.7 generation of the formats crates that sigillum-testpki uses.
+# See ../README.md and ADR-0031, criterion 3.
+[workspace]
+
+[package]
+name = "pq-backend-testpki-demo"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+license = "Apache-2.0 OR MIT"
+
+[dependencies]
+# The versions and features of sigillum-testpki; `hazmat` gives
+# `Profile::Manual`.
+cms = { version = "=0.2.3", features = ["builder"] }
+const-oid = { version = "=0.9.6", features = ["db"] }
+der = { version = "=0.7.10", features = ["oid"] }
+signature = "=2.2.0"
+spki = "=0.7.3"
+x509-cert = { version = "=0.2.5", features = ["builder", "hazmat"] }
+# The candidates, on the der 0.8 generation but without der in their graph.
+ml-dsa = { version = "=0.1.2", default-features = false, features = ["alloc"] }
+ml-kem = { version = "=0.3.4", default-features = false, features = ["alloc"] }

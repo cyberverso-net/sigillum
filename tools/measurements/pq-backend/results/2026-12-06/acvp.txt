@@ -1,0 +1,20 @@
+rustc: rustc 1.100.1 (20ddd0171 2026-11-25)
+target: aarch64-apple-darwin
+ACVP-Server commit: c719d09ba78c58c8a2083f0967c23fafb2e088bc
+fips203 0.5.0, ML-KEM encapsulation: 75 passed, 0 failed []
+fips203 0.5.0, ML-KEM encapsulationKeyCheck: 30 passed, 0 failed []
+fips204 0.5.0, ML-DSA internal: 45 passed, 0 failed []
+fips204 0.5.0, ML-DSA internal with mu: 45 passed, 0 failed []
+fips204 0.5.0, ML-DSA pure: 45 passed, 0 failed []
+fips205 0.5.0, SLH-DSA internal: 168 passed, 0 failed []
+fips205 0.5.0, SLH-DSA pure: 168 passed, 0 failed []
+libcrux-ml-dsa 0.0.12, ML-DSA pure: 45 passed, 0 failed []
+libcrux-ml-kem 0.0.12, ML-KEM encapsulation: 75 passed, 0 failed []
+libcrux-ml-kem 0.0.12, ML-KEM encapsulationKeyCheck: 30 passed, 0 failed []
+ml-dsa 0.1.2, ML-DSA internal: 45 passed, 0 failed []
+ml-dsa 0.1.2, ML-DSA internal with mu: 45 passed, 0 failed []
+ml-dsa 0.1.2, ML-DSA pure: 45 passed, 0 failed []
+ml-kem 0.3.4, ML-KEM encapsulation: 75 passed, 0 failed []
+ml-kem 0.3.4, ML-KEM encapsulationKeyCheck: 30 passed, 0 failed []
+slh-dsa 0.2.0, SLH-DSA internal: 168 passed, 0 failed []
+slh-dsa 0.2.0, SLH-DSA pure: 168 passed, 0 failed []

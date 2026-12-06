@@ -1,0 +1,27 @@
+rustc: rustc 1.100.1 (20ddd0171 2026-11-25)
+cargo: cargo 1.100.1 (3acc79c0c 2026-11-05)
+target	build	file	file delta	sections	sections delta
+wasm32-unknown-unknown	baseline	36359	0	-	-
+wasm32-unknown-unknown	ml-dsa	60822	24463	-	-
+wasm32-unknown-unknown	ml-kem	54477	18118	-	-
+wasm32-unknown-unknown	slh-dsa	134502	98143	-	-
+wasm32-unknown-unknown	fips204	63565	27206	-	-
+wasm32-unknown-unknown	fips203	65098	28739	-	-
+wasm32-unknown-unknown	fips205	118707	82348	-	-
+wasm32-unknown-unknown	libcrux-ml-dsa	161797	125438	-	-
+wasm32-unknown-unknown	libcrux-ml-kem	119376	83017	-	-
+wasm32-unknown-unknown	ml-dsa,ml-kem	78252	41893	-	-
+wasm32-unknown-unknown	fips204,fips203	90931	54572	-	-
+wasm32-unknown-unknown	libcrux-ml-dsa,libcrux-ml-kem	243544	207185	-	-
+aarch64-apple-ios	baseline	283240	0	256188	0
+aarch64-apple-ios	ml-dsa	316056	32816	281767	25579
+aarch64-apple-ios	ml-kem	316072	32832	277338	21150
+aarch64-apple-ios	slh-dsa	365224	81984	328842	72654
+aarch64-apple-ios	fips204	316032	32792	280526	24338
+aarch64-apple-ios	fips203	316032	32792	275490	19302
+aarch64-apple-ios	fips205	348984	65744	319951	63763
+aarch64-apple-ios	libcrux-ml-dsa	381576	98336	354422	98234
+aarch64-apple-ios	libcrux-ml-kem	348800	65560	322102	65914
+aarch64-apple-ios	ml-dsa,ml-kem	332504	49264	300826	44638
+aarch64-apple-ios	fips204,fips203	332440	49200	298161	41973
+aarch64-apple-ios	libcrux-ml-dsa,libcrux-ml-kem	447144	163904	419246	163058
