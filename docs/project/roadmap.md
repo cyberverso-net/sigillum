@@ -73,7 +73,7 @@ Exit criteria:
 
 ## Post-quantum track
 
-Post-quantum algorithms are added in three stages, as decided in [ADR-0029](../design/adr/0029-adopt-a-staged-post-quantum-strategy.md). No post-quantum algorithm is part of release 0.1. Before release 0.1, only the cryptographic profile of the context and the input limits are implemented, with the `sigillum-pki` deliverables of phase 1, and the size that `sigillum-pades` reserves for the signature contents is computed rather than fixed, with the `sigillum-pades` deliverables. Work on stage A starts after release 0.1 and takes no time from phase 1.
+Post-quantum algorithms are added in three stages, as decided in [ADR-0029](../design/adr/0029-adopt-a-staged-post-quantum-strategy.md). No post-quantum algorithm is part of release 0.1. Before release 0.1, only the cryptographic profile of the context and the input limits are implemented, with the `sigillum-pki` deliverables of phase 1, and the size that `sigillum-pades` reserves for the signature contents is computed rather than fixed, with the `sigillum-pades` deliverables. The result of creation can be extended from release 0.1, so that the algorithm inventory of phase 2 is not a breaking change. Work on stage A starts after release 0.1 and takes no time from phase 1.
 
 - Stage A: verification of pure ML-DSA signatures, all three parameter sets, in CAdES, PAdES, certificates, CRLs, OCSP responses and timestamp tokens, with the digests of RFC 9882, Table 1, in each `SignerInfo`; encryption to recipients with ML-KEM through `KEMRecipientInfo`, in `AuthEnvelopedData` and `EnvelopedData`. Not before release 0.2.
 - Stage B: creation of CAdES and PAdES signatures with pure ML-DSA and an external key holder. After stage A.
