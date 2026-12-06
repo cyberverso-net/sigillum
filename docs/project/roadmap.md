@@ -48,7 +48,7 @@ Deliverables:
 - Verification of CAdES, PAdES and JAdES signatures as defined in [scope.md](scope.md): integrity, chain, revocation, timestamps, object-level PDF modification detection.
 - Reporting in the ETSI TS 119 102-2 format and a compact summary.
 - Explicit "not supported" results for every deferred and excluded feature.
-- The inventory of the algorithms met in each verification result, and the statement of conformance to the chosen cryptographic profile ([ADR-0029](../design/adr/0029-adopt-a-staged-post-quantum-strategy.md), decisions 5 and 6).
+- The inventory of the algorithms met in each creation result and each verification result, and the statement of conformance to the chosen cryptographic profile ([ADR-0029](../design/adr/0029-adopt-a-staged-post-quantum-strategy.md), decisions 5 and 6).
 
 Exit criteria:
 
@@ -73,9 +73,9 @@ Exit criteria:
 
 ## Post-quantum track
 
-Post-quantum algorithms are added in three stages, as decided in [ADR-0029](../design/adr/0029-adopt-a-staged-post-quantum-strategy.md). None is part of release 0.1.
+Post-quantum algorithms are added in three stages, as decided in [ADR-0029](../design/adr/0029-adopt-a-staged-post-quantum-strategy.md). No post-quantum algorithm is part of release 0.1. Before release 0.1, only the cryptographic profile of the context and the input limits are implemented, with the `sigillum-pki` deliverables of phase 1, and the size that `sigillum-pades` reserves for the signature contents is computed rather than fixed, with the `sigillum-pades` deliverables. Work on stage A starts after release 0.1 and takes no time from phase 1.
 
-- Stage A: verification of pure ML-DSA signatures, all three parameter sets, in CAdES, PAdES, certificates, CRLs, OCSP responses and timestamp tokens; encryption to recipients with ML-KEM through `KEMRecipientInfo`, in `AuthEnvelopedData` and `EnvelopedData`. Not before release 0.2.
+- Stage A: verification of pure ML-DSA signatures, all three parameter sets, in CAdES, PAdES, certificates, CRLs, OCSP responses and timestamp tokens, with the digests of RFC 9882, Table 1, in each `SignerInfo`; encryption to recipients with ML-KEM through `KEMRecipientInfo`, in `AuthEnvelopedData` and `EnvelopedData`. Not before release 0.2.
 - Stage B: creation of CAdES and PAdES signatures with pure ML-DSA and an external key holder. After stage A.
 - Stage C: verification of SLH-DSA, and Composite ML-DSA, verification first. After stage B, on demand.
 
