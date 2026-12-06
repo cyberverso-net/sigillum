@@ -67,3 +67,6 @@ When the lead maintainer accepts an ADR directly, without a *Proposed* stage, th
 | [0026](0026-public-api-conventions.md) | Set the conventions of the public signing API | Accepted |
 | [0027](0027-jades-alongside-cades.md) | Develop JAdES alongside CAdES and PAdES | Accepted |
 | [0028](0028-classify-refused-certificate-encodings.md) | Classify refused certificate encodings as malformed or not supported | Accepted |
+| [0029](0029-adopt-a-staged-post-quantum-strategy.md) | Adopt a staged post-quantum strategy with named cryptographic profiles | Accepted |
+| [0030](0030-openssl-as-post-quantum-oracle.md) | Use OpenSSL and known-answer vectors as the oracle for the post-quantum stages | Proposed |
+

@@ -13,6 +13,16 @@ Every comparison runs with:
 - a **pinned DSS release**, upgraded deliberately, with any change in results reviewed;
 - an **aligned validation policy**: the default policy of DSS with documented deltas on parameters that ETSI EN 319 102-1 V1.4.1 leaves to the policy ([ADR-0023](adr/0023-validation-policy-of-the-dss-oracle.md)). Results under the default policy of DSS are recorded for information only.
 
+## Post-quantum stages
+
+Goal G1 of the [charter](../project/charter.md) measures interoperability by validation in the latest DSS release, and is unchanged. The post-quantum stages of [ADR-0029](adr/0029-adopt-a-staged-post-quantum-strategy.md) are outside G1 until a DSS release validates their signatures. Until then, their signatures form a separate post-quantum corpus, outside the test corpus that G1 measures, and the claim for each stage is narrower:
+
+- stage A: sigillum's verification results agree with OpenSSL and with known-answer vectors, and OpenSSL decrypts what sigillum encrypts to ML-KEM recipients;
+- stage B: the signatures that sigillum creates verify in OpenSSL;
+- stage C: for SLH-DSA, as stage A, with known-answer vectors for FIPS 205; Composite ML-DSA has no oracle until one is chosen.
+
+Each claim holds where OpenSSL supports the format. For PAdES, OpenSSL checks the CMS signature extracted from the document, and the PDF structures rest on sigillum's own tests. For timestamp tokens, it checks the CMS layer only. If DSS cannot serve as oracle for a stage, a second oracle is chosen in a separate ADR (ADR-0029, decision 8).
+
 ## Three seams
 
 DSS separates the extraction of facts from a signed object (its diagnostic data) from the validation logic that reasons over those facts and a policy. This gives three layers that can be tested independently.
