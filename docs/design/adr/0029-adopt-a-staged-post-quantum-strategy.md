@@ -115,3 +115,7 @@ Goal G1 of the [charter](../../project/charter.md) is unchanged. A post-quantum 
 - The key derivation function used with ML-KEM-1024 under the post-quantum profile is decided in the story: RFC 9936 requires implementations to support HKDF with SHA-256 and allows other key derivation functions, while the profile's digests are SHA-384 and SHA-512.
 - [conformance.md](../conformance.md) gains a section on the post-quantum stages, with the claim of decision 8.
 - Follow-up ADRs: the backend crates; a second oracle, if needed; protocol-level hybrids, if a user needs them.
+
+## Notes
+
+- **2026-12-06.** On creation and encryption, the profile of decision 5 covers what sigillum chooses: the signature algorithm with the signer's key, the digest algorithms, and the encryption algorithms with the recipients' keys. The keys and algorithms of the issuing certificates of the signer's chain, including the algorithm with which the signing certificate itself is signed, the key and signature algorithm of the timestamping authority, and those of the OCSP responders and CRL issuers are not chosen by sigillum: they are reported in the algorithm inventory of decision 6 and never cause a refusal for the profile. This note does not change the other checks made on creation, such as those of [ADR-0017](0017-defensive-api-rules.md), rule 6, on timestamp tokens and revocation data. This note states the reading confirmed by the maintainer (#261) and does not change the record above.
