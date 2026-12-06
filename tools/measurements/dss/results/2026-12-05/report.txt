@@ -1,0 +1,116 @@
+Session 1, latency:
+
+| Operation | Input | Median (ms) | 95th percentile (ms) | Minimum (ms) | Maximum (ms) | Interquartile range (ms) | Cold call (ms) | Warm-up runs | Settled |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| PAdES prepare | 1 MB | 2.47 | 2.85 | 2.24 | 4.26 | 0.20 | 140.90 | 167 | yes |
+| PAdES prepare | 20 MB | 35.04 | 38.38 | 33.13 | 38.77 | 4.19 | 241.22 | 49 | yes |
+| PAdES assemble | 1 MB | 15.02 | 15.72 | 14.44 | 17.04 | 0.57 | 71.38 | 44 | yes |
+| PAdES assemble | 20 MB | 285.50 | 286.97 | 275.40 | 288.86 | 2.40 | 329.27 | 40 | yes |
+| CAdES detached prepare | 1 MB | 4.46 | 4.84 | 4.26 | 6.05 | 0.20 | 102.01 | 94 | yes |
+| CAdES detached prepare | 20 MB | 80.20 | 81.21 | 79.52 | 82.18 | 0.69 | 177.08 | 40 | yes |
+| CAdES detached assemble | 1 MB | 4.64 | 5.10 | 4.38 | 5.91 | 0.23 | 66.80 | 51 | yes |
+| CAdES detached assemble | 20 MB | 80.75 | 81.18 | 79.99 | 81.24 | 0.82 | 146.84 | 40 | yes |
+
+Session 1, JVM start-up:
+
+| Operation | Input | JVM start-up (ms) |
+| --- | --- | --- |
+| PAdES prepare | 1 MB | 31.56 |
+| PAdES prepare | 20 MB | 30.92 |
+| PAdES assemble | 1 MB | 31.89 |
+| PAdES assemble | 20 MB | 32.40 |
+| CAdES detached prepare | 1 MB | 31.39 |
+| CAdES detached prepare | 20 MB | 31.21 |
+| CAdES detached assemble | 1 MB | 30.75 |
+| CAdES detached assemble | 20 MB | 31.49 |
+
+Session 1, memory:
+
+| Operation | Input | Counter before (MiB) | Counter after (MiB) | Difference (MiB) | Peak heap use (MiB) |
+| --- | --- | --- | --- | --- | --- |
+| PAdES prepare | 1 MB | 101.4 | 473.6 | 372.2 | 359.0 |
+| PAdES prepare | 20 MB | 137.5 | 534.0 | 396.5 | 327.4 |
+| PAdES assemble | 1 MB | 107.7 | 360.5 | 252.7 | 292.2 |
+| PAdES assemble | 20 MB | 198.9 | 383.4 | 184.5 | 232.3 |
+| CAdES detached prepare | 1 MB | 101.9 | 342.5 | 240.6 | 281.0 |
+| CAdES detached prepare | 20 MB | 141.6 | 351.6 | 210.0 | 233.0 |
+| CAdES detached assemble | 1 MB | 104.0 | 305.0 | 201.0 | 232.9 |
+| CAdES detached assemble | 20 MB | 140.7 | 360.8 | 220.1 | 232.3 |
+
+Session 1, peak memory of one call:
+
+| Operation | Input | Processes | Before the call, median (MiB) | Peak, median (MiB) | Peak, minimum (MiB) | Peak, maximum (MiB) |
+| --- | --- | --- | --- | --- | --- | --- |
+| PAdES prepare | 1 MB | 5 | 103.3 | 125.9 | 125.7 | 126.4 |
+| PAdES prepare | 20 MB | 5 | 139.5 | 259.5 | 256.2 | 260.7 |
+| PAdES assemble | 1 MB | 5 | 107.7 | 124.0 | 119.5 | 125.2 |
+| PAdES assemble | 20 MB | 5 | 200.6 | 295.6 | 289.6 | 295.9 |
+| CAdES detached prepare | 1 MB | 5 | 102.9 | 122.1 | 120.5 | 123.0 |
+| CAdES detached prepare | 20 MB | 5 | 138.0 | 224.8 | 220.9 | 228.0 |
+| CAdES detached assemble | 1 MB | 5 | 104.8 | 121.6 | 117.3 | 122.5 |
+| CAdES detached assemble | 20 MB | 5 | 141.3 | 225.6 | 224.5 | 226.4 |
+
+Session 2, latency:
+
+| Operation | Input | Median (ms) | 95th percentile (ms) | Minimum (ms) | Maximum (ms) | Interquartile range (ms) | Cold call (ms) | Warm-up runs | Settled |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| PAdES prepare | 1 MB | 2.48 | 2.75 | 2.21 | 4.14 | 0.22 | 138.69 | 171 | yes |
+| PAdES prepare | 20 MB | 36.13 | 39.49 | 33.37 | 39.82 | 4.86 | 238.14 | 52 | yes |
+| PAdES assemble | 1 MB | 14.76 | 15.27 | 14.41 | 16.80 | 0.37 | 71.23 | 57 | yes |
+| PAdES assemble | 20 MB | 276.05 | 286.21 | 274.09 | 286.94 | 2.07 | 329.58 | 40 | yes |
+| CAdES detached prepare | 1 MB | 4.51 | 4.75 | 4.24 | 5.53 | 0.15 | 97.30 | 85 | yes |
+| CAdES detached prepare | 20 MB | 80.39 | 81.19 | 79.61 | 82.40 | 0.69 | 180.79 | 40 | yes |
+| CAdES detached assemble | 1 MB | 4.69 | 5.03 | 4.37 | 5.53 | 0.18 | 65.80 | 52 | yes |
+| CAdES detached assemble | 20 MB | 80.76 | 81.94 | 79.98 | 82.16 | 0.86 | 149.33 | 40 | yes |
+
+Session 2, JVM start-up:
+
+| Operation | Input | JVM start-up (ms) |
+| --- | --- | --- |
+| PAdES prepare | 1 MB | 31.64 |
+| PAdES prepare | 20 MB | 30.64 |
+| PAdES assemble | 1 MB | 31.21 |
+| PAdES assemble | 20 MB | 31.37 |
+| CAdES detached prepare | 1 MB | 31.04 |
+| CAdES detached prepare | 20 MB | 30.78 |
+| CAdES detached assemble | 1 MB | 31.87 |
+| CAdES detached assemble | 20 MB | 31.26 |
+
+Session 2, memory:
+
+| Operation | Input | Counter before (MiB) | Counter after (MiB) | Difference (MiB) | Peak heap use (MiB) |
+| --- | --- | --- | --- | --- | --- |
+| PAdES prepare | 1 MB | 104.2 | 477.7 | 373.5 | 359.1 |
+| PAdES prepare | 20 MB | 140.9 | 536.1 | 395.2 | 327.5 |
+| PAdES assemble | 1 MB | 108.5 | 359.7 | 251.2 | 294.2 |
+| PAdES assemble | 20 MB | 200.7 | 389.1 | 188.3 | 233.1 |
+| CAdES detached prepare | 1 MB | 101.4 | 300.8 | 199.4 | 245.5 |
+| CAdES detached prepare | 20 MB | 138.1 | 349.2 | 211.1 | 232.1 |
+| CAdES detached assemble | 1 MB | 106.0 | 301.0 | 194.9 | 232.5 |
+| CAdES detached assemble | 20 MB | 140.1 | 363.8 | 223.7 | 231.4 |
+
+Session 2, peak memory of one call:
+
+| Operation | Input | Processes | Before the call, median (MiB) | Peak, median (MiB) | Peak, minimum (MiB) | Peak, maximum (MiB) |
+| --- | --- | --- | --- | --- | --- | --- |
+| PAdES prepare | 1 MB | 5 | 102.6 | 125.3 | 121.7 | 126.5 |
+| PAdES prepare | 20 MB | 5 | 138.8 | 260.4 | 257.0 | 261.8 |
+| PAdES assemble | 1 MB | 5 | 107.2 | 123.5 | 121.4 | 123.7 |
+| PAdES assemble | 20 MB | 5 | 200.1 | 296.3 | 295.2 | 296.6 |
+| CAdES detached prepare | 1 MB | 5 | 101.3 | 120.2 | 118.0 | 121.4 |
+| CAdES detached prepare | 20 MB | 5 | 137.7 | 224.5 | 223.8 | 227.1 |
+| CAdES detached assemble | 1 MB | 5 | 102.9 | 118.8 | 115.1 | 120.6 |
+| CAdES detached assemble | 20 MB | 5 | 141.8 | 225.9 | 224.5 | 226.5 |
+
+Comparison of the medians:
+
+| Operation | Input | Median, session 1 (ms) | Median, session 2 (ms) | Difference (%) | Above 10% |
+| --- | --- | --- | --- | --- | --- |
+| PAdES prepare | 1 MB | 2.47 | 2.48 | 0.3 | no |
+| PAdES prepare | 20 MB | 35.04 | 36.13 | 3.1 | no |
+| PAdES assemble | 1 MB | 15.02 | 14.76 | 1.8 | no |
+| PAdES assemble | 20 MB | 285.50 | 276.05 | 3.3 | no |
+| CAdES detached prepare | 1 MB | 4.46 | 4.51 | 1.2 | no |
+| CAdES detached prepare | 20 MB | 80.20 | 80.39 | 0.2 | no |
+| CAdES detached assemble | 1 MB | 4.64 | 4.69 | 1.1 | no |
+| CAdES detached assemble | 20 MB | 80.75 | 80.76 | 0.0 | no |

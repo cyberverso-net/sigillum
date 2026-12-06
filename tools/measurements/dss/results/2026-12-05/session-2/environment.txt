@@ -1,0 +1,13 @@
+harness: 09c8e8e89d763f0ab86cec02cba069da748fe57c
+jvm options: -Xms512m -Xmx2g -XX:+UseG1GC
+openjdk version "21.0.13" 2026-10-20 LTS
+OpenJDK Runtime Environment Temurin-21.0.13+9 (build 21.0.13+9-LTS)
+OpenJDK 64-Bit Server VM Temurin-21.0.13+9 (build 21.0.13+9-LTS, mixed mode, sharing)
+Darwin 25.6.0 Darwin Kernel Version 25.6.0: Mon Oct 12 00:41:16 PDT 2026; root:xnu-12377.161.15.701.48~2/RELEASE_ARM64_T6000 arm64
+ProductName:		macOS
+ProductVersion:		26.7.3
+BuildVersion:		25G342
+MacBookPro18,4
+Apple M1 Max
+34359738368
+10
