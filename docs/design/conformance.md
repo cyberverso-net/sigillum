@@ -19,7 +19,7 @@ Goal G1 of the [charter](../project/charter.md) measures interoperability by val
 
 - stage A: sigillum's verification results agree with OpenSSL and with known-answer vectors, and OpenSSL decrypts what sigillum encrypts to ML-KEM recipients;
 - stage B: the signatures that sigillum creates verify in OpenSSL;
-- stage C: as stage A, for the algorithms of that stage.
+- stage C: for SLH-DSA, as stage A, with known-answer vectors for FIPS 205; Composite ML-DSA has no oracle until one is chosen.
 
 Each claim holds where OpenSSL supports the format. For PAdES, OpenSSL checks the CMS signature extracted from the document, and the PDF structures rest on sigillum's own tests. If DSS cannot serve as oracle for a stage, a second oracle is chosen in a separate ADR (ADR-0029, decision 8).
 
