@@ -1,0 +1,5 @@
+p-t= "458"
+[[artefact]]
+id ="k"
+s = {}
+links = { timestamp-chain = "pkr/ro", chain = ["r`"] }

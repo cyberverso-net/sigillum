@@ -1,0 +1,8 @@
+{
+  "format-version":3,
+"oracle": {
+"dss-version": "1.0.8"},
+  "mode"  : "validate-document",
+ "validation-time": ":",
+ "policy": "aligd-",
+  "result": "validated",  "indication": "\\312\n00\n_\n\\\\9999[\nB"}

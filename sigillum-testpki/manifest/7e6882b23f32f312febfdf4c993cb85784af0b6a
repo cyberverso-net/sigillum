@@ -1,5 +1,0 @@
-p-t= "458"
-[[artefact]]
-id ="ki/.pem"
-s = {}
-links = { timestamp-chain = "pkr/ro", chain = ["r`"] }

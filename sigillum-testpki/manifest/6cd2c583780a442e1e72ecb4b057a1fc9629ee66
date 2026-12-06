@@ -1,0 +1,4 @@
+
+[[artefact]]
+ss = { indin = "INDE" }
+links = { revocation  = ["pot"]}
