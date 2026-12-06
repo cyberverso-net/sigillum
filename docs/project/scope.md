@@ -29,6 +29,16 @@ The algorithms follow [ETSI TS 119 312 V2.1.1](https://www.etsi.org/deliver/etsi
 - RSA keys of 2048 to 2999 bits are accepted for creation as legacy. TS 119 312 V2.1.1 (Table 6 and clause 8.4) stops the issuing of certificates with such keys after 2026-12-31 and ends their validity no later than 2028-12-31. Creation refuses such a key with "not supported" when the signing time is after 2028-12-31, whatever the validity period of the certificate, because a certificate may state a validity period that ends later.
 - Expiry dates of algorithms and key sizes come from TS 119 312 V2.1.1. Where its normative tables and its informative Annex D differ, the normative tables prevail. The dates themselves are set in phase 2, with the cryptographic policy of verification (threat K6 of the [threat model](../design/threat-model.md)).
 
+### Cryptographic profiles
+
+The caller may choose one of three fixed cryptographic profiles in the context, as decided in [ADR-0029](../design/adr/0029-adopt-a-staged-post-quantum-strategy.md), decision 5. A profile is a closed set of algorithms, and the profiles are not configurable.
+
+- Default: the algorithms of this document, extended by each post-quantum stage as it is delivered.
+- Transitional: signatures with ECDSA on P-384, or RSA with a modulus of at least 3072 bits; SHA-384; encryption with ECDH on P-384, or RSA-OAEP with a modulus of at least 3072 bits, and AES-256.
+- Post-quantum, with the algorithms of CNSS Policy 15 as their source and no endorsement by any authority implied: signatures with ML-DSA-87; SHA-512 as the digest of the `SignerInfo`, SHA-384 or SHA-512 elsewhere; encryption with ML-KEM-1024 and AES-256.
+
+The default and transitional profiles are delivered in phase 1, for signature and digest algorithms; encryption algorithms join them with the stories that build `EnvelopedData` and `AuthEnvelopedData`. The post-quantum profile arrives with stages A and B. On creation and encryption, a profile applies only to what sigillum chooses: the signature algorithm, with the key of the signing certificate that it is used with, the digest algorithms, and the encryption algorithms, with the keys of the recipients. A request outside the chosen profile is refused before anything is signed or encrypted, with an error kind chosen under decision 8 of ADR-0026. The issuing certificates of the signer chain, timestamp tokens and revocation data are chosen by third parties and are not refused for the profile. A digest that serves only as a lookup identifier, such as the hash algorithm of an OCSP `CertID`, is outside the profile, as it is outside the cryptographic policy. On verification, a profile never changes the indication, which follows the cryptographic policy of this document. From phase 2, the creation result and the verification result list the algorithms used or embedded, state whether every algorithm met the profile, and name each one that did not. The profiles are described by their algorithms; this document does not describe sigillum or its signatures by their resistance to a quantum adversary.
+
 ### Supporting functions
 
 - X.509 certificate parsing and path building to a caller-supplied trust anchor.
@@ -57,10 +67,11 @@ These are expected to be added later, in the order of the [roadmap](roadmap.md) 
 | ASiC-E with XAdES, then ASiC-S and ASiC-E with CAdES | Partner need |
 | Archival profile: validation of CAdES and XAdES -C, -X, -XL, -A, PAdES-LTV, pre-eIDAS qualification rules | Demand from an archival or validation-service user |
 | Counter-signatures | Demand |
-| Configurable validation policy | Demand from a validation-service user |
+| Configurable validation policy | Demand from a validation-service user. The fixed cryptographic profiles above are not configurable policy |
 | C ABI | Demand |
 | DSA on verification | Demand. Until then a DSA signature is reported as not supported ([ADR-0007](../design/adr/0007-asymmetric-scope.md)) |
-| On verification: Ed448, ML-DSA, SLH-DSA, LMS, XMSS, the Brainpool and FRP256v1 curves, SHA-224 | Demand, or the publication of the post-quantum migration document that TS 119 312 V2.1.1, clause 8.5, announces. Until then they are reported as not supported |
+| On verification: Ed448, LMS, XMSS, the Brainpool and FRP256v1 curves, SHA-224 | Demand, or the publication of the post-quantum migration document that TS 119 312 V2.1.1, clause 8.5, announces. Until then they are reported as not supported |
+| Post-quantum algorithms, in the stages of [ADR-0029](../design/adr/0029-adopt-a-staged-post-quantum-strategy.md): verification of pure ML-DSA, with the digests that RFC 9882, Table 1, lists for each parameter set as the digest of the `SignerInfo`, SHAKE128 and SHAKE256 included for that use only, although Table 1 of TS 119 312 V2.1.1 does not list them, and encryption to recipients with ML-KEM (stage A); creation with pure ML-DSA (stage B); verification of SLH-DSA and Composite ML-DSA (stage C) | Stage A not before release 0.2, stage B after stage A, stage C after stage B and on demand. Until each stage is delivered, its algorithms are reported as not supported |
 
 ## Excluded
 
