@@ -6,6 +6,7 @@ Small Rust programs and scripts that produce the evidence of [ADR-0031](../../..
 | --- | --- | --- |
 | `size.sh`, with the package in this directory | The binary size that each candidate adds, for `wasm32-unknown-unknown` and for `aarch64-apple-ios` | 7 |
 | `acvp/` | Whether each candidate gives the expected result on the NIST ACVP vectors of the public-key operations | 5 |
+| `unsafe.sh`, with `unsafe-count/` | The uses of `unsafe` in the resolved dependency tree of each candidate, as added to `sigillum-pki`, and the generation of `digest` and `der` in it | 1 |
 | `graph.sh` | Targets, duplicated crates, `cargo deny` and `cargo vet` with each set of candidates added to a throwaway copy of the repository | 2, 3, 6 |
 | `lints/` | Whether the proposed `clippy.toml` entries report every use of a private-key operation | 8 |
 | `testpki-demo/`, with `run-testpki-demo.sh` | Whether `ml-dsa` and `ml-kem` work with the `der` 0.7 builders of `sigillum-testpki`, checked by OpenSSL | 3 |
@@ -69,9 +70,25 @@ cd acvp
 cargo run --locked --release --quiet > ../results/2026-12-06/acvp.txt
 ```
 
+## `unsafe` in the dependency tree
+
+`unsafe.sh <directory> <target>...` makes an unchanged copy of the repository at `HEAD`, with `git archive`, and one copy for each candidate, `ml-dsa`, `ml-kem`, both together, `slh-dsa`, `fips203`, `fips204`, `fips205`, `libcrux-ml-dsa` and `libcrux-ml-kem`, with the candidate added to `sigillum-pki` at an exact version (`=`), with the features of ADR-0031. It prints the tree hash of the copied `HEAD`, which identifies the copy, the commit, for information only, and the Cargo version, then, for each copy and target, runs `unsafe-count`, which:
+
+- takes the tree of `sigillum-pki` from `cargo tree -p sigillum-pki --target <target> -e normal,build --no-dedupe --prefix depth`, with the features that Cargo resolves when it builds `sigillum-pki`, and keeps the part under the candidate;
+- marks each crate, by name and version, as absent from the tree of `sigillum-pki` in the unchanged copy, there at build time only, or there at run time, and as build time each crate reached only through a procedural macro or a build dependency; a crate at run time that was absent or at build time only in the unchanged copy is new at run time;
+- walks the module tree of the library or procedural macro target of each crate: the root file that `cargo metadata` gives, and every file reached from it by an out-of-line `mod` declaration or by `include!` of a string literal. A declaration is followed to every file its `#[path]` attributes name, plain or inside `cfg_attr`, and also to its default file when it has no `#[path]` or only conditional ones. It follows every `mod` whatever its `cfg`, `cfg(test)` included, and a `mod` written in a `macro_rules!` body, which resolves where the macro expands, is looked for next to the definition and then at the crate root, and one whose name is a macro fragment, such as `mod $name;`, is listed as unresolved. Files that no `mod` reaches, such as fixtures read with `include_str!`, are not counted, symbolic links are not followed, and declarations that cannot be resolved are listed;
+- splits each file into tokens with `proc-macro2`, which drops comments and keeps literals whole, and counts every identifier `unsafe`, inside macros too, as a block, function, implementation, trait, `extern` block or other, from the token after it;
+- prints the resolved version of the roots and of every crate in the tree, each crate with at least one `unsafe`, the totals for the whole tree, for run time, for new crates and for new crates at run time, the unresolved declarations, and the versions of `digest` and `der` in the tree. A file that cannot be read or tokenised makes it fail.
+
+The count is of occurrences of the keyword, not of lines or of unsafe operations, and a module is counted even when no target compiles it, so it is an upper bound for any one build. The `unsafe` of a procedural macro is mainly in templates that it emits into the crate that uses it: the count is of the templates, not of their expansions. It needs no tool beyond Cargo. The tests of `unsafe-count` run with `cargo test --locked` in its directory.
+
+```
+./unsafe.sh /path/to/new/directory aarch64-apple-ios wasm32-unknown-unknown > results/2026-12-06/unsafe.txt
+```
+
 ## Dependency graph, `cargo deny` and `cargo vet`
 
-`graph.sh <set> <directory>` makes a copy of the repository at `HEAD` in a new directory, with `git archive`, adds one set of candidates to the `[dependencies]` of `sigillum-pki` or `sigillum-testpki` in that copy, and runs there:
+`graph.sh <set> <directory>` makes a copy of the repository at `HEAD` in a new directory, with `git archive`, adds one set of candidates, at exact versions (`=`), to the `[dependencies]` of `sigillum-pki` or `sigillum-testpki` in that copy, and runs there:
 
 - `cargo check` of the crate for `wasm32-unknown-unknown`, `aarch64-linux-android`, `aarch64-apple-ios`, `aarch64-apple-darwin`, `x86_64-unknown-linux-gnu` and `x86_64-pc-windows-msvc`, or for the host only for `sigillum-testpki`, which does not build for `wasm32` today;
 - `cargo tree -d -p <crate> --target all --all-features`;
@@ -103,6 +120,6 @@ lints/check.sh
 
 ## Results of 2026-12-06
 
-Measured on an Apple MacBook Pro (`MacBookPro18,4`), macOS 26.7.3, with rustc 1.100.1, Xcode 27.2, `cargo deny` 0.20.2, `cargo vet` 0.10.3 and OpenSSL 4.1.1. The raw output is in `results/2026-12-06`: `sizes.tsv` from `size.sh`, and `acvp.txt` from the runner on `aarch64-apple-darwin`. The figures, and the results of `graph.sh`, `lints/check.sh` and `run-testpki-demo.sh`, are copied into ADR-0031.
+Measured on an Apple MacBook Pro (`MacBookPro18,4`), macOS 26.7.3, with rustc 1.100.1, Xcode 27.2, `cargo deny` 0.20.2, `cargo vet` 0.10.3 and OpenSSL 4.1.1. The raw output is in `results/2026-12-06`: `sizes.tsv` from `size.sh`, `acvp.txt` from the runner on `aarch64-apple-darwin`, and `unsafe.txt` from `unsafe.sh`. The figures, and the results of `graph.sh`, `lints/check.sh` and `run-testpki-demo.sh`, are copied into ADR-0031.
 
 A result is reproduced by running the same commands at the same commit with the same toolchain. Another toolchain or another version of Xcode may change the sizes by a small amount.

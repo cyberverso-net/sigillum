@@ -38,30 +38,30 @@ testpki=crates/sigillum-testpki/Cargo.toml
 case "$set_name" in
   rustcrypto)
     manifest=$pki
-    lines='ml-dsa = { version = "0.1.2", default-features = false, features = ["alloc"] }
-ml-kem = { version = "0.3.4", default-features = false, features = ["alloc"] }
-slh-dsa = "0.2.0"' ;;
+    lines='ml-dsa = { version = "=0.1.2", default-features = false, features = ["alloc"] }
+ml-kem = { version = "=0.3.4", default-features = false, features = ["alloc"] }
+slh-dsa = "=0.2.0"' ;;
   integritychain)
     manifest=$pki
-    lines='fips203 = { version = "0.5.0", default-features = false, features = ["ml-kem-512", "ml-kem-768", "ml-kem-1024"] }
-fips204 = { version = "0.5.0", default-features = false, features = ["ml-dsa-44", "ml-dsa-65", "ml-dsa-87"] }
-fips205 = { version = "0.5.0", default-features = false, features = ["slh-dsa-sha2-128s", "slh-dsa-shake-128s", "slh-dsa-sha2-128f", "slh-dsa-shake-128f", "slh-dsa-sha2-192s", "slh-dsa-shake-192s", "slh-dsa-sha2-192f", "slh-dsa-shake-192f", "slh-dsa-sha2-256s", "slh-dsa-shake-256s", "slh-dsa-sha2-256f", "slh-dsa-shake-256f"] }' ;;
+    lines='fips203 = { version = "=0.5.0", default-features = false, features = ["ml-kem-512", "ml-kem-768", "ml-kem-1024"] }
+fips204 = { version = "=0.5.0", default-features = false, features = ["ml-dsa-44", "ml-dsa-65", "ml-dsa-87"] }
+fips205 = { version = "=0.5.0", default-features = false, features = ["slh-dsa-sha2-128s", "slh-dsa-shake-128s", "slh-dsa-sha2-128f", "slh-dsa-shake-128f", "slh-dsa-sha2-192s", "slh-dsa-shake-192s", "slh-dsa-sha2-192f", "slh-dsa-shake-192f", "slh-dsa-sha2-256s", "slh-dsa-shake-256s", "slh-dsa-sha2-256f", "slh-dsa-shake-256f"] }' ;;
   cryspen)
     manifest=$pki
-    lines='libcrux-ml-dsa = { version = "0.0.12", default-features = false, features = ["mldsa44", "mldsa65", "mldsa87"] }
-libcrux-ml-kem = { version = "0.0.12", default-features = false, features = ["mlkem512", "mlkem768", "mlkem1024"] }' ;;
+    lines='libcrux-ml-dsa = { version = "=0.0.12", default-features = false, features = ["mldsa44", "mldsa65", "mldsa87"] }
+libcrux-ml-kem = { version = "=0.0.12", default-features = false, features = ["mlkem512", "mlkem768", "mlkem1024"] }' ;;
   testpki-fips)
     manifest=$testpki
-    lines='fips203 = { version = "0.5.0", default-features = false, features = ["ml-kem-512", "ml-kem-768", "ml-kem-1024"] }
-fips204 = { version = "0.5.0", default-features = false, features = ["ml-dsa-44", "ml-dsa-65", "ml-dsa-87"] }' ;;
+    lines='fips203 = { version = "=0.5.0", default-features = false, features = ["ml-kem-512", "ml-kem-768", "ml-kem-1024"] }
+fips204 = { version = "=0.5.0", default-features = false, features = ["ml-dsa-44", "ml-dsa-65", "ml-dsa-87"] }' ;;
   testpki-rustcrypto)
     manifest=$testpki
-    lines='ml-dsa = { version = "0.1.2", default-features = false, features = ["alloc"] }
-ml-kem = { version = "0.3.4", default-features = false, features = ["alloc"] }' ;;
+    lines='ml-dsa = { version = "=0.1.2", default-features = false, features = ["alloc"] }
+ml-kem = { version = "=0.3.4", default-features = false, features = ["alloc"] }' ;;
   testpki-0.0.4)
     manifest=$testpki
     lines='ml-dsa = { version = "=0.0.4", default-features = false, features = ["alloc", "pkcs8"] }
-ml-kem = { version = "0.3.4", default-features = false, features = ["alloc"] }' ;;
+ml-kem = { version = "=0.3.4", default-features = false, features = ["alloc"] }' ;;
   *)
     echo "Unknown set: $set_name"
     exit 2 ;;
@@ -79,7 +79,7 @@ cd "$copy" || exit 2
 
 # Insert the dependencies at the end of the [dependencies] table, that is
 # before the line `[dev-dependencies]`.
-LINES=$lines awk '/^\[dev-dependencies\]$/ { print ENVIRON["LINES"]; print "" } { print }' \
+DEPENDENCY_LINES=$lines awk '/^\[dev-dependencies\]$/ { print ENVIRON["DEPENDENCY_LINES"]; print "" } { print }' \
   "$manifest" > "$manifest.new"
 mv "$manifest.new" "$manifest"
 echo "== $set_name: added to $manifest"
