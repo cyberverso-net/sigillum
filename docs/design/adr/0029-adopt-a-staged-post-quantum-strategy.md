@@ -24,13 +24,13 @@ sigillum creates and verifies signatures with RSA, ECDSA and Ed25519, and encryp
 - Decision 5 of [ADR-0026](0026-public-api-conventions.md) gives the key holder the data to be signed in full, and its digest when the signature algorithm uses one. For Ed25519 only the full data is offered.
 - The default size limit of `InputKind::SignatureValue` is 4 KiB ([ADR-0024](0024-bounded-decoding-of-untrusted-input.md)). The limit applies to the value that the key holder returns. An ML-DSA-87 signature takes 4627 octets (FIPS 204, Table 2), above that default. The largest SLH-DSA signature takes 49 856 octets (FIPS 205, Table 2), within the maximum of 64 KiB.
 - The scope defers ML-DSA, SLH-DSA, LMS and XMSS on verification. Configurable validation policy is deferred. Counter-signatures are deferred.
-- [ADR-0004](0004-dss-as-test-oracle.md) makes DSS the test oracle. Whether the pinned DSS release validates ML-DSA signatures has not been established.
+- [ADR-0004](0004-dss-as-test-oracle.md) makes DSS the test oracle. Whether the DSS release pinned by the oracle, 6.5.1, the latest at this date, validates ML-DSA signatures has not been established.
 
 **What a library can state.** The resistance of a signature to a quantum adversary depends on the signer's certificate, the issuing CA, the timestamping authority and the revocation responders, which sigillum does not choose. Goal G5 of the [charter](../../project/charter.md) forbids claiming more than is checked. Encryption differs: the originator chooses the algorithms, and ciphertext recorded today can be decrypted later, so the risk exists now.
 
 ## Decision
 
-sigillum adds post-quantum algorithms in three stages, sized on the highest parameter sets, and offers three fixed cryptographic profiles. None of this enters release 0.1. The changes to the scope and the roadmap are made in a separate pull request under [GOVERNANCE.md](../../../GOVERNANCE.md).
+sigillum adds post-quantum algorithms in three stages, sized on the highest parameter sets, and offers three fixed cryptographic profiles. No post-quantum algorithm enters release 0.1. The profile parameter of the context, the input limits and the size that `sigillum-pades` reserves for the signature contents are decided before release 0.1. The changes to the scope and the roadmap are made in a separate pull request under [GOVERNANCE.md](../../../GOVERNANCE.md).
 
 ### 1. Statements about the project
 
@@ -48,7 +48,7 @@ ML-DSA-87 and ML-KEM-1024 are the reference for limits, reserved sizes and measu
 
 | Stage | Content | Earliest release |
 | --- | --- | --- |
-| A | Verification of pure ML-DSA signatures, all three parameter sets, in CAdES, PAdES, certificates, CRLs, OCSP responses and timestamp tokens. Encryption to recipients with ML-KEM through `KEMRecipientInfo`, in `AuthEnvelopedData` and `EnvelopedData` | 0.2 |
+| A | Verification of pure ML-DSA signatures, all three parameter sets, in CAdES, PAdES, certificates, CRLs, OCSP responses and timestamp tokens, with the digests of RFC 9882, Table 1, in each `SignerInfo`. Encryption to recipients with ML-KEM through `KEMRecipientInfo`, in `AuthEnvelopedData` and `EnvelopedData` | 0.2 |
 | B | Creation of CAdES and PAdES signatures with pure ML-DSA and an external key holder | After stage A |
 | C | Verification of SLH-DSA. Composite ML-DSA (RFC 10082), verification first | After stage B, on demand |
 
@@ -56,7 +56,9 @@ LMS and XMSS stay deferred. JAdES follows each stage once the JOSE identifiers i
 
 ### 4. What the key holder signs
 
-ML-DSA is offered to the key holder as the data to be signed in full, as Ed25519 is today. sigillum also offers the message representative of FIPS 204, computed from the signer's public key and the data, for key holders that accept it (RFC 9882, section 5; TS 119 312 V2.1.1, clause 6.2.2.5, NOTE 2). HashML-DSA is never created and is refused on verification as not supported. With ML-DSA, the digest algorithm of the `SignerInfo` is SHA-512.
+ML-DSA is offered to the key holder as the data to be signed in full, as Ed25519 is today. sigillum also offers the message representative of FIPS 204, computed from the signer's public key and the data, for key holders that accept it (RFC 9882, section 5; TS 119 312 V2.1.1, clause 6.2.2.5, NOTE 2). HashML-DSA is never created and is refused on verification as not supported.
+
+When sigillum creates a signature with ML-DSA, the digest algorithm of the `SignerInfo` is SHA-512. On verification, sigillum accepts as the digest algorithm of an ML-DSA `SignerInfo` those that RFC 9882, Table 1, lists for its parameter set, and refuses any other as not supported. Of these, SHAKE128 and SHAKE256 are not among the digests of the scope today, and Table 1 of TS 119 312 V2.1.1, the hash functions of clause 5.1, does not list them. Stage A adds them on verification for this use only. Threat K6 records the difference from TS 119 312 V2.1.1 when stage A is delivered.
 
 ### 5. Three fixed profiles
 
@@ -68,21 +70,27 @@ A profile is a closed set of algorithms chosen by the caller in the context. The
 | Transitional | ECDSA on P-384; RSA with a modulus of at least 3072 bits | SHA-384 | ECDH on P-384; RSA with a modulus of at least 3072 bits; AES-256 |
 | Post-quantum | ML-DSA-87 | SHA-512 in the `SignerInfo`; SHA-384 or SHA-512 elsewhere | ML-KEM-1024; AES-256 |
 
-The transitional profile needs no new algorithm and can be delivered before stage A. On creation and encryption, an algorithm outside the chosen profile is refused before anything is signed or encrypted. On verification, the profile never changes the indication, which follows the cryptographic policy of the scope; the result states separately whether every algorithm met the profile, and names each one that did not.
+The transitional profile needs no new algorithm and can be delivered before stage A.
+
+On creation and encryption, the profile applies only to what sigillum chooses: the signature algorithm, with the key of the signing certificate that it is used with, the digest algorithms, and the encryption algorithms, with the keys of the recipients. A request outside the chosen profile is refused before anything is signed or encrypted. The issuing certificates of the signer chain, timestamp tokens and revocation data are chosen by third parties and are not refused for the profile. A digest that serves only as a lookup identifier, such as the hash algorithm of an OCSP `CertID`, is outside the profile, as it is outside the cryptographic policy of the scope. The creation result carries the algorithm inventory of decision 6 and states whether every algorithm met the profile, naming each one that did not, as on verification.
+
+On verification, the profile never changes the indication, which follows the cryptographic policy of the scope; the result states separately whether every algorithm met the profile, and names each one that did not.
 
 ### 6. Algorithm inventory in results
 
-A verification result lists every algorithm it met, with its parameter set or key size and where it was used: the signature, each certificate of each chain, each revocation token and each timestamp token. This serves the conformance statement of decision 5 and the cryptographic inventories that migration plans require.
+A verification result lists every algorithm it met, with its parameter set or key size and where it was used: the signature, each certificate of each chain, each revocation token and each timestamp token. A creation result lists the same for the signature it creates and for what that signature embeds. This serves the conformance statement of decision 5 and the cryptographic inventories that migration plans require.
 
 ### 7. Hybrid signatures
 
-Algorithm-level hybrids enter with Composite ML-DSA in stage C and are never the only way to create a post-quantum signature. Protocol-level hybrids, which need several signers in one signature, are not decided here.
+Algorithm-level hybrids enter with Composite ML-DSA in stage C and are never the only way to create a post-quantum signature. Protocol-level hybrids, which need several signatures over the same data (TS 119 312 V2.1.1, clauses 6.4.1 and 6.4.2 b)), are not decided here.
 
 ### 8. Backend and oracle
 
 The crates that implement ML-DSA, ML-KEM and SLH-DSA are chosen in a separate ADR that amends ADR-0010. The criteria are those of ADR-0010: pure Rust, every target including `wasm32-unknown-unknown`, public-key operations only, and no unaccepted advisory.
 
-Before stage A is planned, a time-boxed task establishes what the pinned DSS release validates with ML-DSA. If DSS cannot serve as oracle for a stage, a second oracle is chosen in a separate ADR, and goal G1 is not asserted for that stage until it exists.
+Before stage A is planned, a time-boxed task establishes what the pinned DSS release validates with ML-DSA. If DSS cannot serve as oracle for a stage, a second oracle is chosen in a separate ADR.
+
+Goal G1 of the [charter](../../project/charter.md) is unchanged. A post-quantum stage is outside G1 until a DSS release validates its signatures. Until then, the signatures of that stage are kept apart in the test corpus and left out of the measure of G1, and [conformance.md](../conformance.md) states the narrower claim for that stage: checked by OpenSSL, where OpenSSL supports the format, and by known-answer vectors.
 
 ## Alternatives considered
 
@@ -99,10 +107,11 @@ Before stage A is planned, a time-boxed task establishes what the pinned DSS rel
 ## Consequences
 
 - Statements about post-quantum support become specific and testable, in line with goal G5.
-- `scope.md` changes: the deferred row for ML-DSA and SLH-DSA, the encryption row, and a new section on profiles. `roadmap.md` gains the stages. Threat K6 of the threat model is updated when stage A is delivered.
+- `scope.md` changes: the deferred row for ML-DSA and SLH-DSA, the encryption row, SHAKE128 and SHAKE256 on verification from stage A, and a new section on profiles. `roadmap.md` gains the stages. Threat K6 of the threat model is updated when stage A is delivered.
 - The limits of ADR-0024, the reserved size in `sigillum-pades` and the profile parameter of the context are decided before release 0.1, so that later stages do not change the public API.
 - The test PKI needs ML-DSA and ML-KEM keys, certificates and a timestamping authority. `sigillum-testpki` is built on an earlier generation of the formats crates, which the backend ADR must take into account.
 - Signatures and chains grow by an order of magnitude. Mobile targets for G4 are set with that in mind.
 - Timestamp tokens: in TS 119 312 V2.1.1, Annex A.9, Table A.8, requesters have no post-quantum requirement, issuers should support SLH-DSA, XMSS or LMS, and verifiers shall support SLH-DSA, XMSS and LMS; ML-DSA is not listed for the signature of timestamp tokens, while Table A.9 requires users of TSU certificates to support ML-DSA and SLH-DSA for the keys of the issuing CA, and SLH-DSA, XMSS and LMS for the TSU key. sigillum requests timestamp tokens and verifies them, so it has no post-quantum requirement as a requester. As a verifier it differs from these tables until stage A delivers ML-DSA and stage C delivers SLH-DSA, and for as long as LMS and XMSS stay deferred, a difference of the same kind as the one from Table A.1 that threat K6 records. The post-quantum profile restricts what sigillum creates and does not change this.
 - The key derivation function used with ML-KEM-1024 under the post-quantum profile is decided in the story: RFC 9936 requires implementations to support HKDF with SHA-256 and allows other key derivation functions, while the profile's digests are SHA-384 and SHA-512.
+- [conformance.md](../conformance.md) gains a section on the post-quantum stages, with the claim of decision 8.
 - Follow-up ADRs: the backend crates; a second oracle, if needed; protocol-level hybrids, if a user needs them.
