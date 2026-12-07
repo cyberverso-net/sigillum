@@ -120,7 +120,8 @@ Certificate = namedtuple("Certificate", "issuer subject ski aki issuer_attribute
 # encoding of the value, and facts about the value worked out once: its
 # text, read from its string type, or None; whether it is a
 # PrintableString or UTF8String of characters U+0020 to U+007E only; and
-# whether its preparation under RFC 4518 fails.
+# why its preparation under RFC 4518 fails, HOLDS_PROHIBITED or
+# UNREADABLE, or None when it does not.
 Attribute = namedtuple("Attribute", "kind tag contents encoding text ascii unprepared")
 # One relative distinguished name: its encoding and its attributes, in
 # the order of the encoding.
@@ -488,20 +489,36 @@ def code_points(tag, contents):
     return [int.from_bytes(contents[at:at + width], "big") for at in range(0, len(contents), width)]
 
 
+HOLDS_PROHIBITED, UNREADABLE = "prohibited", "unreadable"
+
+
 def unprepared(attribute):
-    return attribute.unprepared
+    return attribute.unprepared is not None
 
 
 def fails_preparation(tag, contents):
-    """Whether the preparation of RFC 4518 fails for a value: a
-    UTF8String, BMPString or UniversalString value that holds a
-    prohibited code point, or that is not read in its string type, which
-    fails closed. PrintableString and IA5String hold no prohibited code
-    point, and TeletexString is not transcoded (RFC 4518, section 2.1)."""
+    """Why the preparation of RFC 4518 fails for a value, or None: a
+    UTF8String, BMPString or UniversalString value that is not read in its
+    string type, which fails closed, is UNREADABLE; one that holds a
+    prohibited code point is HOLDS_PROHIBITED. PrintableString and IA5String
+    hold no prohibited code point, and TeletexString is not transcoded
+    (RFC 4518, section 2.1)."""
     if tag not in (UTF8, BMP, UNIVERSAL):
-        return False
+        return None
     codes = code_points(tag, contents)
-    return codes is None or any(code > 0x10FFFF or prohibited(code) for code in codes)
+    if codes is None or any(code > 0x10FFFF for code in codes):
+        return UNREADABLE
+    if any(prohibited(code) for code in codes):
+        return HOLDS_PROHIBITED
+    return None
+
+
+def failure(name):
+    """Why a name equal octet for octet to another is not equal under the
+    rule: UNREADABLE when a value cannot be read in its string type,
+    otherwise HOLDS_PROHIBITED."""
+    causes = {attribute.unprepared for relative in name for attribute in relative.attributes}
+    return UNREADABLE if UNREADABLE in causes else HOLDS_PROHIBITED
 
 
 def prepared(contents):
@@ -604,6 +621,7 @@ def count(certificates, most_pairs=MOST_PAIRS, most_listed=MOST_LISTED, most_wor
         "certificates", "unreadable", "with authority key identifier", "with candidate", "pairs",
         "equal", "string type", "string type ascii", "case or white space", "other",
         "rule equal", "rule different", "rule undetermined", "identical undetermined",
+        "identical prohibited", "identical unreadable",
         "without equal candidate", "differing total", "pairs found", "work", "read", "attributes",
     )}
     counts.update({
@@ -678,8 +696,10 @@ def count(certificates, most_pairs=MOST_PAIRS, most_listed=MOST_LISTED, most_wor
             if names not in compared:
                 row = difference(*names, parse=parse)
                 ascii_only = row == "string type" and string_type_ascii(*names, parse=parse)
-                compared[names] = (row, compare(*names, parse=parse), ascii_only)
-            row, result, ascii_only = compared[names]
+                result = compare(*names, parse=parse)
+                cause = failure(parse(names[0])) if row == "equal" and result == UNDETERMINED else None
+                compared[names] = (row, result, ascii_only, cause)
+            row, result, ascii_only, cause = compared[names]
             counts[row] += 1
             if ascii_only:
                 counts["string type ascii"] += 1
@@ -688,6 +708,7 @@ def count(certificates, most_pairs=MOST_PAIRS, most_listed=MOST_LISTED, most_wor
                 counts["rule undetermined"] += 1
                 if row == "equal":
                     counts["identical undetermined"] += 1
+                    counts["identical " + cause] += 1
             elif row != "equal":
                 counts["rule " + result] += 1
             if row != "equal" or result != EQUAL:
@@ -753,6 +774,8 @@ def section(counts):
         ("Names that differ otherwise", "other"),
         ("Comparisons that the rule of ADR-0032 gives as undetermined", "rule undetermined"),
         ("Pairs equal octet for octet that the rule gives as undetermined", "identical undetermined"),
+        ("... because a value holds a prohibited code point", "identical prohibited"),
+        ("... because a value cannot be read in its string type", "identical unreadable"),
         ("Pairs not equal octet for octet that the rule gives as equal", "rule equal"),
         ("Pairs not equal octet for octet that the rule gives as different", "rule different"),
         ("Certificates with candidates, none of them equal under the rule", "without equal candidate"),

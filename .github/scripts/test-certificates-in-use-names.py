@@ -501,6 +501,8 @@ def test_counts(m):
         "rule different": 5,
         "rule undetermined": 2,
         "identical undetermined": 1,
+        "identical prohibited": 1,
+        "identical unreadable": 0,
         "without equal candidate": 2,
     }
     for key, value in expected.items():
@@ -527,6 +529,8 @@ def test_counts(m):
         "| Names that differ otherwise | 5 |",
         "| Comparisons that the rule of ADR-0032 gives as undetermined | 2 |",
         "| Pairs equal octet for octet that the rule gives as undetermined | 1 |",
+        "| ... because a value holds a prohibited code point | 1 |",
+        "| ... because a value cannot be read in its string type | 0 |",
         "| Pairs not equal octet for octet that the rule gives as equal | 2 |",
         "| Pairs not equal octet for octet that the rule gives as different | 5 |",
         "| Certificates with candidates, none of them equal under the rule | 2 |",
@@ -648,6 +652,38 @@ def test_budgets(m):
     expect("string type outside ASCII", (1, 0), (counts["string type"], counts["string type ascii"]))
 
 
+def test_identical_causes(m):
+    # Pairs equal octet for octet that the rule gives as undetermined, by
+    # cause: a prohibited code point, or a value that cannot be read in
+    # its string type. A name with both counts with the second.
+    names = {
+        "prohibited": simple((O, UTF8, "A\ue000"), (CN, PRINTABLE, "One")),
+        "replacement": simple((O, BMP, "A\ufffd".encode("utf-16-be"))),
+        "not utf-8": simple((O, UTF8, b"A\xff")),
+        "odd": simple((O, BMP, b"\x00A\x00")),
+        "above": simple((O, UNIVERSAL, b"\x00\x11\x00\x00")),
+        "both": simple((O, UTF8, "A\ue000"), (CN, UTF8, b"\xed\xa0\x80")),
+        "plain": simple((O, UTF8, "Café")),
+    }
+    certificates = []
+    for index, (label, value) in enumerate(sorted(names.items())):
+        key = bytes([0x20 + index]) * 20
+        certificates.append((f"{label} ca", certificate(value, value, ski=key)))
+        certificates.append((f"{label} leaf", certificate(value, simple((CN, PRINTABLE, label)), aki=key)))
+    counts = m.count(certificates)
+    expect("identical pairs by cause", (7, 7, 6, 2, 4), (
+        counts["pairs"], counts["equal"], counts["identical undetermined"], counts["identical prohibited"],
+        counts["identical unreadable"]))
+    lines = m.section(counts)
+    for line in [
+        "| Pairs equal octet for octet that the rule gives as undetermined | 6 |",
+        "| ... because a value holds a prohibited code point | 2 |",
+        "| ... because a value cannot be read in its string type | 4 |",
+    ]:
+        if line not in lines:
+            failures.append(f"section: {line!r} missing")
+
+
 def test_memory(m):
     # Within the budgets, only the names and key identifiers are kept:
     # 50 certificates whose names hold 1,000 attributes each, all issued
@@ -766,6 +802,7 @@ def main(arguments):
     test_read(m)
     test_counts(m)
     test_budgets(m)
+    test_identical_causes(m)
     test_memory(m)
     test_main(m, arguments[0])
     test_mutations(m)

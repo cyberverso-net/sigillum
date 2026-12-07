@@ -387,6 +387,26 @@ printf '%s\tEU\n' "$empty_name" >> "$run/membership.tsv"
 } > "$run/decoded.tsv"
 "$script" report "$run" "$run/decoded.tsv" > "$run/report.md"
 report=$run/report.md
+# The top of the report names every source not fetched or not read, in
+# the order of sources.tsv.
+expect "top of the report" "$(printf '%s\n' \
+  "# Certificates in use" \
+  "" \
+  "Sources not fetched or not read, whose certificates no count of this report includes:" \
+  "" \
+  "- XX, https://xx.example/tsl.xml: fetched, not read as XML." \
+  "- YY, https://yy.example/tsl.xml: fetched, not read as XML." \
+  "- CC, https://cc.example/tsl.xml: not fetched, curl exit 6 (the host was not resolved)." \
+  "" \
+  "Pointers to lists in a format other than XML, such as PDF, are not fetched and are not listed here.")" \
+  "$(sed -n 1,9p "$report")"
+# Every source fetched and read.
+cp -R "$run" "$scratch/whole"
+awk -F '\t' '$3 == "fetched"' "$run/sources.tsv" > "$scratch/whole/sources.tsv"
+: > "$scratch/whole/malformed.tsv"
+"$script" report "$scratch/whole" "$run/decoded.tsv" > "$scratch/whole.md"
+expect "top of the report, every source" "$(printf '%s\n' "# Certificates in use" "" "Every source was fetched and read.")" \
+  "$(sed -n 1,3p "$scratch/whole.md")"
 contains "sources header" "$report" "| Source | Location | Status | Certificates | Refused |"
 contains "EU row" "$report" "| EU | https://lotl.example/eu-lotl.xml | fetched | 3 | 2 |"
 contains "AA row" "$report" "| AA | https://aa.example/tsl.xml | fetched, 3 values not in base64 | 3 | 1 |"

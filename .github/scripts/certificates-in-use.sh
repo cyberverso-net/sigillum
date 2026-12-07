@@ -266,6 +266,51 @@ names() {
   fi
 }
 
+# curl_reason <status>: the meaning of the curl exit status of a source not
+# fetched, in parentheses, or nothing for another status.
+curl_reason() {
+  case $1 in
+    "not fetched: curl exit 6") printf ' (the host was not resolved)' ;;
+    "not fetched: curl exit 7") printf ' (the connection failed)' ;;
+    "not fetched: curl exit 22") printf ' (the server answered with an HTTP error)' ;;
+    "not fetched: curl exit 28") printf ' (the time limit was reached)' ;;
+    "not fetched: curl exit 35") printf ' (the TLS handshake failed)' ;;
+    "not fetched: curl exit 56") printf ' (the connection failed while receiving data)' ;;
+    "not fetched: curl exit 63") printf ' (the file is larger than 100 MiB)' ;;
+  esac
+}
+
+# missing <directory>: the opening paragraph of the report, naming each
+# source not fetched, other than a pointer to a list in a format other
+# than XML, and each source fetched but not read, or saying that every
+# source was fetched and read.
+missing() {
+  local dir=$1 name location status reason lines=()
+  while IFS=$'\t' read -r name location status; do
+    case $status in
+      fetched | "not fetched: not an XML list") ;;
+      "not fetched: "*)
+        lines+=("- $(cell "$name"), $(cell "$location"): not fetched, ${status#not fetched: }$(curl_reason "$status").") ;;
+      *) lines+=("- $(cell "$name"), $(cell "$location"): $(cell "$status").") ;;
+    esac
+    reason=$(SOURCE=$name awk -F '\t' '$1 == ENVIRON["SOURCE"] { print $2 }' "$dir/malformed.tsv")
+    if [ -n "$reason" ]; then
+      lines+=("- $(cell "$name"), $(cell "$location"): fetched, $(cell "$reason").")
+    fi
+  done < "$dir/sources.tsv"
+  if [ "${#lines[@]}" -eq 0 ]; then
+    echo "Every source was fetched and read."
+  else
+    echo "Sources not fetched or not read, whose certificates no count of this report includes:"
+    echo
+    printf '%s\n' "${lines[@]}"
+  fi
+  if grep -q $'\tnot fetched: not an XML list$' "$dir/sources.tsv"; then
+    echo
+    echo "Pointers to lists in a format other than XML, such as PDF, are not fetched and are not listed here."
+  fi
+}
+
 report() {
   local dir=$1 decoded=$2 table name location status count refused extra unreadable reason
   [ -f "$dir/malformed.tsv" ] || usage
@@ -287,6 +332,8 @@ report() {
   join -t $'\t' <(sort "$dir/membership.tsv") "$table/results" > "$table/joined"
 
   echo "# Certificates in use"
+  echo
+  missing "$dir"
   echo
   echo "Each distinct certificate of the EU trusted lists and of the Mozilla root store, decoded with \`Certificate::from_der\` and \`Limits::default()\` of sigillum-pki."
   echo
