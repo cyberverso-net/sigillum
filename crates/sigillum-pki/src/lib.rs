@@ -5,13 +5,7 @@
 //! - the cryptographic policy for digests and signatures;
 //! - X.509 path building to a caller-supplied trust anchor (RFC 5280);
 //! - OCSP (RFC 6960) and CRL (RFC 5280) processing for embedding revocation data;
-//! - RFC 3161 timestamp requests and responses;
-//! - the `Signer` interface, through which private-key operations are delegated to a
-//!   platform keystore, a smart card or a remote signing service;
-//! - the evidence requests and responses through which the format crates ask the
-//!   caller for timestamps, revocation data and certificates, and the `Fetcher`
-//!   interface, a convenience for Rust callers that perform these requests with
-//!   blocking network access (ADR-0026, decision 2).
+//! - RFC 3161 timestamp requests and responses.
 //!
 //! The crate performs no network access of its own. See `docs/design/architecture.md`.
 //!
@@ -77,6 +71,31 @@
 //!   of the format crate, and decodes them as untrusted input, only in
 //!   canonical DER.
 //!
+//! It provides the signing flow that every format crate implements, and
+//! its driver (ADR-0026, decisions 1, 2 and 5; ADR-0005):
+//!
+//! - [`Prepared`], what `prepare` gives the caller for the key holder: the
+//!   data to be signed, its digest where the signature algorithm uses one,
+//!   the algorithm and the prepared state, in the [`SigningInput`] form of
+//!   a [`SigningInputForm`];
+//! - [`Assembly`], what `assemble` and `resume` return: an
+//!   [`EvidenceNeeded`] round of [`EvidenceRequest`]s, of an
+//!   [`EvidenceKind`] with its [`RequestId`] and [`SourceExtension`], with
+//!   the assembly state, or the [`SignedObject`] with its
+//!   [`SignatureLevel`]. The result types are non-exhaustive and are read
+//!   through methods, so that they can be extended (ADR-0029, decisions 5
+//!   and 6);
+//! - [`EvidenceResponse`], the bytes received or a failure for one
+//!   request;
+//! - [`Signer`], through which private-key operations are delegated to a
+//!   platform keystore, a smart card or a remote signing service, and
+//!   [`Fetcher`], with its [`FetchFailure`], for Rust callers that perform
+//!   the requests with blocking network access;
+//! - [`SigningFlow`], which each format crate implements over its
+//!   `prepare`, `assemble` and `resume`, and [`sign_with`], the one driver
+//!   that runs them with a signer and a fetcher, within the round and
+//!   request limits of the context.
+//!
 //! It verifies signature values through the provider, the one way in which
 //! every format crate checks them (ADR-0010; threat K9):
 //!
@@ -97,6 +116,8 @@ mod certificate;
 mod context;
 pub mod der_walk;
 mod error;
+mod evidence;
+mod flow;
 mod key;
 mod limits;
 mod oid;
@@ -116,6 +137,14 @@ pub use certificate::{
 };
 pub use context::Context;
 pub use error::{Error, ErrorKind, JsonPointer, JsonPointerToken, Location};
+pub use evidence::{
+    EvidenceKind, EvidenceRequest, EvidenceResponse, FetchFailure, Fetcher, RequestId,
+    SourceExtension,
+};
+pub use flow::{
+    Assembly, EvidenceNeeded, Prepared, SignatureLevel, SignedObject, Signer, SigningFlow,
+    SigningInput, SigningInputForm, sign_with,
+};
 pub use key::{PublicKey, PublicKeyType};
 pub use limits::{EncodingKind, InputKind, Limits};
 pub use oid::ObjectIdentifier;
