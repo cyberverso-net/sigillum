@@ -13,6 +13,7 @@ running the test again; CERTIFICATES_IN_USE_MUTATIONS sets their number,
 
 import importlib.util
 import os
+import hashlib
 import random
 import subprocess
 import sys
@@ -164,8 +165,8 @@ def test_difference_and_comparison(m):
         ("a different value outweighs an undetermined one",
          simple((O, UTF8, "Café"), (CN, PRINTABLE, "One")), simple((O, UTF8, "CAFÉ"), (CN, PRINTABLE, "Two")),
          "other", "different"),
-        # RFC 4518, section 2.6.1: a value of spaces only is prepared as
-        # the empty value.
+        # RFC 4518, section 2.6.1: a value with no non-space character
+        # is prepared as exactly two spaces, the empty value included.
         ("empty value against spaces", simple((CN, PRINTABLE, "")), simple((CN, PRINTABLE, "   ")),
          "case or white space", "equal"),
         # Decision 2: attributes within a relative distinguished name are
@@ -204,8 +205,12 @@ def test_difference_and_comparison(m):
          simple((O, UTF8, "A\u0221")), "equal", "undetermined"),
         ("identical, non-character U+FDD0", simple((O, UTF8, "A\ufdd0")), simple((O, UTF8, "A\ufdd0")),
          "equal", "undetermined"),
+        # Table C.8 is not checked: the Map step and normalisation form KC
+        # remove its code points before the Prohibit step.
         ("identical, left-to-right mark U+200E", simple((O, UTF8, "A\u200eB")), simple((O, UTF8, "A\u200eB")),
-         "equal", "undetermined"),
+         "equal", "equal"),
+        ("identical, combining grave tone mark U+0340", simple((O, UTF8, "A\u0340")),
+         simple((O, UTF8, "A\u0340")), "equal", "equal"),
         ("identical BMPString, U+E000", simple((O, BMP, "A\ue000".encode("utf-16-be"))),
          simple((O, BMP, "A\ue000".encode("utf-16-be"))), "equal", "undetermined"),
         # A BMPString is read in code units of two octets: half of a
@@ -215,7 +220,9 @@ def test_difference_and_comparison(m):
         ("identical BMPString, accented letters", simple((O, BMP, "Café".encode("utf-16-be"))),
          simple((O, BMP, "Café".encode("utf-16-be"))), "equal", "equal"),
         ("identical UniversalString, U+200F", simple((O, UNIVERSAL, "A\u200f".encode("utf-32-be"))),
-         simple((O, UNIVERSAL, "A\u200f".encode("utf-32-be"))), "equal", "undetermined"),
+         simple((O, UNIVERSAL, "A\u200f".encode("utf-32-be"))), "equal", "equal"),
+        ("identical UniversalString, U+FFFD", simple((O, UNIVERSAL, "A\ufffd".encode("utf-32-be"))),
+         simple((O, UNIVERSAL, "A\ufffd".encode("utf-32-be"))), "equal", "undetermined"),
         ("identical UniversalString, accented letters", simple((O, UNIVERSAL, "Café".encode("utf-32-be"))),
          simple((O, UNIVERSAL, "Café".encode("utf-32-be"))), "equal", "equal"),
         # A value that is not read in its string type is not prepared.
@@ -231,17 +238,39 @@ def test_difference_and_comparison(m):
         # of a name that differs: the value is undetermined, and a
         # different value still outweighs it.
         ("prohibited code point and another case",
-         simple((O, UTF8, "A\u200e"), (CN, PRINTABLE, "CA")), simple((O, UTF8, "A\u200e"), (CN, PRINTABLE, "ca")),
+         simple((O, UTF8, "A\ue000"), (CN, PRINTABLE, "CA")), simple((O, UTF8, "A\ue000"), (CN, PRINTABLE, "ca")),
          "case or white space", "undetermined"),
         ("prohibited code point and another value",
-         simple((O, UTF8, "A\u200e"), (CN, PRINTABLE, "One")), simple((O, UTF8, "A\u200e"), (CN, PRINTABLE, "Two")),
+         simple((O, UTF8, "A\ue000"), (CN, PRINTABLE, "One")), simple((O, UTF8, "A\ue000"), (CN, PRINTABLE, "Two")),
          "other", "different"),
         # Two attributes of one type: the identical relative distinguished
         # name is equal only without a prohibited code point.
         ("two attributes of one type, identical, U+200E",
          name(rdn(atv(OU, UTF8, "A\u200e"), atv(OU, UTF8, "B")), rdn(atv(CN, PRINTABLE, "CA"))),
          name(rdn(atv(OU, UTF8, "A\u200e"), atv(OU, UTF8, "B")), rdn(atv(CN, PRINTABLE, "ca"))),
+         "case or white space", "equal"),
+        ("two attributes of one type, identical, U+E000",
+         name(rdn(atv(OU, UTF8, "A\ue000"), atv(OU, UTF8, "B")), rdn(atv(CN, PRINTABLE, "CA"))),
+         name(rdn(atv(OU, UTF8, "A\ue000"), atv(OU, UTF8, "B")), rdn(atv(CN, PRINTABLE, "ca"))),
          "case or white space", "undetermined"),
+        # Decision 3 and RFC 4518, section 2.6.1: spaces at both ends and an
+        # inner run of spaces.
+        ("spaces at both ends and an inner run", simple((CN, PRINTABLE, "  A   B  ")), simple((CN, UTF8, "a b")),
+         "other", "equal"),
+        ("spaces at both ends and an inner run, one string type", simple((CN, PRINTABLE, "  A   B  ")),
+         simple((CN, PRINTABLE, "a b")), "case or white space", "equal"),
+        # Two attributes of one type, one read as UTF-8 and one not: the
+        # attributes are compared as a multiset, whatever their keys.
+        ("two attributes of one type, one not UTF-8",
+         name(rdn(atv(OU, UTF8, "A"), atv(OU, UTF8, b"\xff"))), name(rdn(atv(OU, UTF8, "a"), atv(OU, UTF8, b"\xff"))),
+         "case or white space", "undetermined"),
+        ("two attributes of one type, one not UTF-8, another type",
+         name(rdn(atv(OU, UTF8, "A"), atv(OU, UTF8, b"\xff"))), name(rdn(atv(OU, PRINTABLE, "A"), atv(OU, UTF8, b"\xff"))),
+         "string type", "undetermined"),
+        # One value within U+0020 to U+007E and the other outside it, with
+        # different encodings: decision 4.
+        ("one value outside ASCII", simple((CN, PRINTABLE, "Cafe")), simple((CN, UTF8, "Café")),
+         "other", "undetermined"),
     ]
     for description, issuer, subject, difference, result in cases:
         expect(f"difference, {description}", difference, m.difference(issuer, subject))
@@ -253,8 +282,21 @@ def test_difference_and_comparison(m):
 def test_tables(m):
     # The prohibition tables of RFC 3454 that RFC 4518, section 2.4,
     # names, with the number of entries of each in the published text.
-    expect("tables", ["A.1", "C.3", "C.4", "C.5", "C.8"], sorted(m.TABLES))
-    entries = {"A.1": 396, "C.3": 3, "C.4": 18, "C.5": 1, "C.8": 15}
+    expect("tables", ["A.1", "C.3", "C.4", "C.5"], sorted(m.TABLES))
+    entries = {"A.1": 396, "C.3": 3, "C.4": 18, "C.5": 1}
+    # The SHA-256 of the entries of each table in the published text of
+    # RFC 3454, in its notation and order, joined by line feeds.
+    digests = {
+        "A.1": "6c7efc66a7c337652bcb4e251ad267aae68ab31937146b778319feddcf743810",
+        "C.3": "0796e10ec4f15c0d3cc9342656e57a321ed408c6fc2d2cc5a52def96b1a339c6",
+        "C.4": "5466f5f18b0c8cc01722756ec72568520b9b4d9283c451d9d65d48c2f8252323",
+        "C.5": "6f17b66f89d1205b170ad235e526f40a617fd8de1cce20795d25e266b7ae0436",
+    }
+    for table, digest in digests.items():
+        text = "\n".join(
+            f"{low:04X}" if low == high else f"{low:04X}-{high:04X}" for low, high in m.TABLES.get(table, [])
+        )
+        expect(f"content of table {table}", digest, hashlib.sha256(text.encode("ascii")).hexdigest())
     for table, number in entries.items():
         expect(f"entries of table {table}", number, len(m.TABLES[table]))
         ranges = m.TABLES[table]
@@ -265,13 +307,12 @@ def test_tables(m):
         "C.3": [(0xE000, 0xF8FF), (0xF0000, 0xFFFFD), (0x100000, 0x10FFFD)],
         "C.4": [(0xFDD0, 0xFDEF), (0xFFFE, 0xFFFF), (0x10FFFE, 0x10FFFF)],
         "C.5": [(0xD800, 0xDFFF)],
-        "C.8": [(0x0340, 0x0340), (0x200E, 0x200E), (0x202A, 0x202A), (0x206F, 0x206F)],
     }
     for table, ranges in known.items():
         for entry in ranges:
             expect(f"entry {entry[0]:04X}-{entry[1]:04X} of table {table}", True, entry in m.TABLES[table])
     for code, prohibited in [(0x0221, True), (0x0220, False), (0x0041, False), (0x00E9, False), (0xFFFD, True),
-                             (0xE000, True), (0xF8FF, True), (0xF900, False), (0xDC00, True), (0x200F, True),
+                             (0xE000, True), (0xF8FF, True), (0xF900, False), (0xDC00, True), (0x200F, False), (0x0340, False),
                              (0x2010, False), (0x10FFFF, True), (0x1D400, False)]:
         expect(f"prohibited U+{code:04X}", prohibited, m.prohibited(code))
 
@@ -339,6 +380,8 @@ def corpus():
     unicode_ca = simple((O, UTF8, "Café"), (CN, PRINTABLE, "Unicode CA"))
     mark_key = b"\x0d" * 20
     mark = simple((O, UTF8, "Example\u200e"), (CN, PRINTABLE, "Mark CA"))
+    private_key = b"\x0e" * 20
+    private = simple((O, UTF8, "Example\ue000"), (CN, PRINTABLE, "Private CA"))
     return {
         # A self-signed root, and the same key certified under another
         # name: every certificate under the key has two candidates.
@@ -357,11 +400,14 @@ def corpus():
         "undetermined": certificate(
             simple((O, UTF8, "CAFÉ"), (CN, PRINTABLE, "Unicode CA")), simple((CN, PRINTABLE, "Leaf 4")),
             aki=other_key),
-        # A CA whose name holds a left-to-right mark, and a certificate
-        # whose issuer name is identical to it: equal octet for octet,
-        # undetermined under the rule.
+        # A CA whose name holds a left-to-right mark, of table C.8, and a
+        # certificate whose issuer name is identical to it: equal.
         "mark ca": certificate(mark, mark, ski=mark_key),
         "mark leaf": certificate(mark, simple((CN, PRINTABLE, "Leaf 7")), aki=mark_key),
+        # The same with a private use code point, of table C.3: equal octet
+        # for octet, undetermined under the rule.
+        "private ca": certificate(private, private, ski=private_key),
+        "private leaf": certificate(private, simple((CN, PRINTABLE, "Leaf 8")), aki=private_key),
         # No candidate, no authority key identifier, and a file that is not
         # a certificate.
         "lost": certificate(ROOT, simple((CN, PRINTABLE, "Leaf 5")), aki=lost_key),
@@ -374,12 +420,12 @@ def test_counts(m):
     certificates = corpus()
     counts = m.count(sorted(certificates.items()))
     expected = {
-        "certificates": 12,
+        "certificates": 14,
         "unreadable": 1,
-        "with authority key identifier": 8,
-        "with candidate": 7,
-        "pairs": 12,
-        "equal": 4,
+        "with authority key identifier": 9,
+        "with candidate": 8,
+        "pairs": 13,
+        "equal": 5,
         "string type": 1,
         "case or white space": 2,
         "other": 5,
@@ -395,7 +441,7 @@ def test_counts(m):
         ("equal", "renamed", "other", "different"),
         ("letter case", "renamed", "other", "different"),
         ("letter case", "root", "case or white space", "equal"),
-        ("mark leaf", "mark ca", "equal", "undetermined"),
+        ("private leaf", "private ca", "equal", "undetermined"),
         ("renamed", "renamed", "other", "different"),
         ("root", "renamed", "other", "different"),
         ("string type", "renamed", "other", "different"),
@@ -404,9 +450,10 @@ def test_counts(m):
     ], counts["differing"])
     lines = m.section(counts)
     for line in [
-        "| Pairs of certificate and issuer candidate | 12 |",
-        "| Names equal octet for octet | 4 |",
-        "| Names that differ only in string type | 1 |",
+        "| Pairs of certificate and issuer candidate | 13 |",
+        "| Names equal octet for octet | 5 |",
+        "| Names that differ only in string type, the same text | 1 |",
+        "| Certificates with an authority key identifier that holds a key identifier | 9 |",
         "| Names that differ only in letter case or white space | 2 |",
         "| Names that differ otherwise | 5 |",
         "| Comparisons that the rule of ADR-0032 gives as undetermined | 2 |",
@@ -414,12 +461,48 @@ def test_counts(m):
         "| Pairs not equal octet for octet that the rule gives as equal | 2 |",
         "| Pairs not equal octet for octet that the rule gives as different | 5 |",
         "| Certificates with candidates, none of them equal under the rule | 2 |",
-        "| mark leaf | mark ca | equal | undetermined |",
+        "| private leaf | private ca | equal | undetermined |",
         "| Files not read as a certificate | 1 |",
         "| letter case | root | case or white space | equal |",
     ]:
         if line not in lines:
             failures.append(f"section: {line!r} missing")
+
+
+def test_budgets(m):
+    expect("budget of pairs", 100000, m.MOST_PAIRS)
+    expect("budget of listed pairs", 200, m.MOST_LISTED)
+    lines = m.section(m.count(sorted(corpus().items())))
+    if "At most 100000 pairs are compared, and at most 200 of them listed." not in " ".join(lines):
+        failures.append("section: the budgets are not stated")
+    # Six certificates of one key under six names, and five more issued
+    # under it: 11 certificates with six candidates each.
+    key = b"\x0f" * 20
+    crowd = {}
+    for index in range(6):
+        issuer = simple((CN, PRINTABLE, f"Crowd CA {index}"))
+        crowd[f"ca {index}"] = certificate(issuer, issuer, ski=key, aki=key)
+    for index in range(5):
+        crowd[f"leaf {index}"] = certificate(simple((CN, PRINTABLE, "Crowd CA 0")),
+                                             simple((CN, PRINTABLE, f"Crowd leaf {index}")), aki=key)
+    counts = m.count(sorted(crowd.items()), most_pairs=65)
+    expect("pairs over the budget", 66, counts["over budget"])
+    lines = m.section(counts)
+    expect("section over the budget", [
+        "## Name comparison",
+        "",
+        "The name comparison counts are not available: 66 pairs of certificate and issuer candidate were found, "
+        "more than the budget of 65.",
+    ], lines)
+    counts = m.count(sorted(crowd.items()), most_pairs=66)
+    expect("pairs at the budget", 66, counts["pairs"])
+    expect("no budget exceeded", None, counts["over budget"])
+    # Listed pairs: the first ones, then the number of the others.
+    counts = m.count(sorted(crowd.items()), most_listed=3)
+    expect("listed pairs", 3, len(counts["differing"]))
+    expect("pairs to list", 6 * 5 + 5 * 5, counts["differing total"])
+    if "And 52 more pairs." not in m.section(counts):
+        failures.append("section: the pairs not listed are not counted")
 
 
 def test_main(m, path):
@@ -433,7 +516,7 @@ def test_main(m, path):
         done = subprocess.run([sys.executable, "-I", path, scratch], capture_output=True, check=False)
         expect("main exit", 0, done.returncode)
         out = done.stdout.decode("utf-8")
-        for line in ["## Name comparison", "| Pairs of certificate and issuer candidate | 12 |",
+        for line in ["## Name comparison", "| Pairs of certificate and issuer candidate | 13 |",
                      "| Files not read as a certificate | 1 |", "| letter-case | root | case or white space | equal |"]:
             if line not in out.splitlines():
                 failures.append(f"main: {line!r} missing")
@@ -484,6 +567,7 @@ def main(arguments):
     test_ascii_range(m)
     test_read(m)
     test_counts(m)
+    test_budgets(m)
     test_main(m, arguments[0])
     test_mutations(m)
     for failure in failures:

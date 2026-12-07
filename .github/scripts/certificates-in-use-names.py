@@ -24,7 +24,8 @@ against the subject name of the candidate:
     run of it with one space;
   - different otherwise, which includes a pair that differs both in
     string type and in letter case or white space, and one whose values
-    are the same but encoded in another order.
+    are the same but encoded otherwise, in another order or with lengths
+    of another form.
 The rows describe the pairs; they do not decide a match. The comparison
 of ADR-0032, decisions 1 to 4, then gives each pair as equal, different
 or undetermined. Identical encodings are equal only when no UTF8String,
@@ -41,10 +42,15 @@ Exits with 2 on a usage error.
 
 import os
 import sys
-from collections import namedtuple
+from collections import Counter, namedtuple
 
 # The certificate decoder of sigillum-pki reads at most 64 KiB.
 LARGEST = 1 << 16
+# The most pairs compared, far above the 3,170 of the measurement of
+# 2026-12-06, so that certificates that share one key identifier cannot
+# exhaust the runner, and the most pairs listed in the report.
+MOST_PAIRS = 100000
+MOST_LISTED = 200
 SUBJECT_KEY_IDENTIFIER = bytes.fromhex("551d0e")
 AUTHORITY_KEY_IDENTIFIER = bytes.fromhex("551d23")
 UTF8 = 0x0C
@@ -216,13 +222,13 @@ def text(attribute):
 def folded(attribute):
     value = text(attribute)
     if value is None:
-        return (attribute.tag, bytes(attribute.contents))
-    return (attribute.tag, " ".join(value.casefold().split()))
+        return ("octets", attribute.tag, bytes(attribute.contents))
+    return ("text", attribute.tag, " ".join(value.casefold().split()))
 
 
 def typeless(attribute):
     value = text(attribute)
-    return ("text", value) if value is not None else (attribute.tag, bytes(attribute.contents))
+    return ("text", value) if value is not None else ("octets", attribute.tag, bytes(attribute.contents))
 
 
 def raw(attribute):
@@ -235,7 +241,8 @@ def alike(a, b, key):
     if len(a) != len(b):
         return False
     for x, y in zip(a, b):
-        if sorted((p.kind, key(p)) for p in x.attributes) != sorted((q.kind, key(q)) for q in y.attributes):
+        # A multiset, so that keys of different forms are never ordered.
+        if Counter((p.kind, key(p)) for p in x.attributes) != Counter((q.kind, key(q)) for q in y.attributes):
             return False
     return True
 
@@ -263,11 +270,13 @@ EQUAL, DIFFERENT, UNDETERMINED = "equal", "different", "undetermined"
 BMP = 0x1E
 UNIVERSAL = 0x1C
 
-# The code points that RFC 4518, section 2.4, prohibits, besides U+FFFD:
-# tables A.1 (unassigned in Unicode 3.2), C.3 (private use), C.4
-# (non-character code points), C.5 (surrogate codes) and C.8 (change
-# display properties or deprecated) of RFC 3454, as its published text
-# gives them, one entry or range of entries in hexadecimal per item.
+# The code points that RFC 4518, section 2.4, prohibits, besides U+FFFD,
+# as ADR-0032, decision 4, checks them: tables A.1 (unassigned in
+# Unicode 3.2), C.3 (private use), C.4 (non-character code points) and
+# C.5 (surrogate codes) of RFC 3454, as its published text gives them,
+# one entry or range of entries in hexadecimal per item. Table C.8 is
+# not checked: the Map step of RFC 4518, section 2.2, and normalisation
+# form KC remove its code points before the Prohibit step.
 TABLE_ENTRIES = {
     "A.1": """
         0221 0234-024F 02AE-02AF 02EF-02FF 0350-035F 0370-0373 0376-0379
@@ -330,10 +339,6 @@ TABLE_ENTRIES = {
     """,
     "C.5": """
         D800-DFFF
-    """,
-    "C.8": """
-        0340 0341 200E 200F 202A 202B 202C 202D 202E 206A 206B 206C 206D 206E
-        206F
     """,
 }
 
@@ -440,14 +445,19 @@ def compare(issuer, subject):
 
 # The counts.
 
-def count(certificates):
-    """The counts over (label, encoding) pairs."""
+def count(certificates, most_pairs=MOST_PAIRS, most_listed=MOST_LISTED):
+    """The counts over (label, encoding) pairs. When there are more than
+    <most_pairs> pairs, none is compared, and "over budget" gives their
+    number. At most <most_listed> pairs are kept to be listed."""
     counts = {key: 0 for key in (
         "certificates", "unreadable", "with authority key identifier", "with candidate", "pairs",
         "equal", "string type", "case or white space", "other",
         "rule equal", "rule different", "rule undetermined", "identical undetermined",
-        "without equal candidate",
+        "without equal candidate", "differing total",
     )}
+    counts["over budget"] = None
+    counts["most pairs"] = most_pairs
+    counts["most listed"] = most_listed
     read = {}
     for label, data in certificates:
         counts["certificates"] += 1
@@ -460,6 +470,12 @@ def count(certificates):
         if certificate.ski is not None:
             by_key.setdefault(certificate.ski, []).append(label)
     differing = []
+    counts["differing"] = differing
+    # The pairs are counted before any is built.
+    total = sum(len(by_key.get(c.aki, [])) for c in read.values() if c.aki is not None)
+    if total > most_pairs:
+        counts["over budget"] = total
+        return counts
     for label in sorted(read):
         certificate = read[label]
         if certificate.aki is None:
@@ -484,33 +500,44 @@ def count(certificates):
             elif row != "equal":
                 counts["rule " + result] += 1
             if row != "equal" or result != EQUAL:
-                differing.append((label, candidate, row, result))
+                counts["differing total"] += 1
+                if len(differing) < most_listed:
+                    differing.append((label, candidate, row, result))
         if not equal:
             counts["without equal candidate"] += 1
-    counts["differing"] = differing
     return counts
 
 
 def section(counts):
     """The section of the report, as lines of Markdown."""
+    if counts["over budget"] is not None:
+        return [
+            "## Name comparison",
+            "",
+            f"The name comparison counts are not available: {counts['over budget']} pairs of certificate and "
+            f"issuer candidate were found, more than the budget of {counts['most pairs']}.",
+        ]
     lines = [
         "## Name comparison",
         "",
-        "Each certificate paired with every certificate whose subject key identifier equals its authority key "
-        "identifier, and its issuer name compared with the subject name of that candidate: the counts of "
-        "ADR-0032, decision 9. The comparison of ADR-0032 is applied by the script "
-        "`certificates-in-use-names.py` until #210 implements it in sigillum-pki.",
+        "Each certificate paired with every certificate whose subject key identifier equals the key identifier "
+        "of its authority key identifier, and its issuer name compared with the subject name of that candidate: "
+        "the counts of ADR-0032, decision 9. A name that differs only in string type has the same text in every "
+        "value, read from each string type, whatever the types, BMPString against UTF8String included. The "
+        "comparison of ADR-0032 is applied by the script `certificates-in-use-names.py` until #210 implements it "
+        f"in sigillum-pki. At most {counts['most pairs']} pairs are compared, and at most "
+        f"{counts['most listed']} of them listed.",
         "",
         "| Measure | Count |",
         "| --- | ---: |",
     ]
     rows = [
         ("Files not read as a certificate", "unreadable"),
-        ("Certificates with an authority key identifier", "with authority key identifier"),
+        ("Certificates with an authority key identifier that holds a key identifier", "with authority key identifier"),
         ("Certificates with at least one candidate", "with candidate"),
         ("Pairs of certificate and issuer candidate", "pairs"),
         ("Names equal octet for octet", "equal"),
-        ("Names that differ only in string type", "string type"),
+        ("Names that differ only in string type, the same text", "string type"),
         ("Names that differ only in letter case or white space", "case or white space"),
         ("Names that differ otherwise", "other"),
         ("Comparisons that the rule of ADR-0032 gives as undetermined", "rule undetermined"),
@@ -527,6 +554,9 @@ def section(counts):
             "| --- | --- | --- | --- |",
         ]
         lines += [f"| {a} | {b} | {row} | {result} |" for a, b, row, result in counts["differing"]]
+        more = counts["differing total"] - len(counts["differing"])
+        if more:
+            lines += ["", f"And {more} more pairs."]
     else:
         lines.append("None.")
     return lines
