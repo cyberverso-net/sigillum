@@ -44,7 +44,7 @@ const RESPONSE_SIZE: &str =
 /// Names the kind of evidence that a request asks for (ADR-0026,
 /// decision 2).
 ///
-/// More kinds may be added before 1.0.
+/// More kinds can be added without a breaking change.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EvidenceKind {
@@ -79,7 +79,7 @@ impl EvidenceKind {
 /// Names the certificate extension that the URL of a request came from
 /// (ADR-0017, rule 3), so that the caller can apply its own policy to it.
 ///
-/// More extensions may be added before 1.0.
+/// More extensions can be added without a breaking change.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SourceExtension {
@@ -172,7 +172,8 @@ impl EvidenceRequest {
     ///    the first `/`, `?` or `#`. The authority holds no user
     ///    information, that is no `@`. It holds a host that is not empty,
     ///    as RFC 5280, section 4.2.1.6, requires of a URI with an
-    ///    authority, then optionally `:` and a port of digits. The host
+    ///    authority, then optionally `:` and a port of decimal digits
+    ///    whose value is at most 65535, which may be empty. The host
     ///    is an IPv6 address in brackets, or a name or an IPv4 address
     ///    without `[` or `]`. An IP literal of a future version, in
     ///    brackets and starting with `v`, is not supported. An IPv6 zone
@@ -361,7 +362,8 @@ impl EvidenceResponse {
 ///
 /// It carries no detail, so that no text received from the network
 /// reaches the library. The driver turns it into
-/// [`EvidenceResponse::failure`]. More detail may be added before 1.0.
+/// [`EvidenceResponse::failure`]. More detail can be added without a
+/// breaking change.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct FetchFailure {}
@@ -523,9 +525,10 @@ fn check_host_and_port(authority: &str) -> Result<(), Error> {
         (Some(host), port)
     };
     let port_is_valid = port.is_empty()
-        || port
-            .strip_prefix(':')
-            .is_some_and(|digits| digits.bytes().all(|octet| octet.is_ascii_digit()));
+        || port.strip_prefix(':').is_some_and(|digits| {
+            digits.bytes().all(|octet| octet.is_ascii_digit())
+                && (digits.is_empty() || digits.parse::<u16>().is_ok())
+        });
     if !port_is_valid {
         return malformed();
     }

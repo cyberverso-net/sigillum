@@ -94,7 +94,7 @@ fuzz_target!(|data: &[u8]| {
 /// `https` in any case, holds only characters of the URI character set,
 /// with every `%` followed by two hexadecimal digits, and has an authority
 /// without user information, with a host that is not empty and a port of
-/// digits. A host outside brackets has no `%`, and ends in a number only
+/// digits whose value is at most 65535. A host outside brackets has no `%`, and ends in a number only
 /// when it is a canonical dotted quad. After the authority the URL holds
 /// no bracket and at most one `#`.
 fn check_accepted_url(url: &str) {
@@ -129,6 +129,7 @@ fn check_accepted_url(url: &str) {
     }
     assert!(port.is_empty() || port.starts_with(':'));
     assert!(port.bytes().skip(1).all(|octet| octet.is_ascii_digit()));
+    assert!(port.len() <= 1 || port[1..].parse::<u16>().is_ok());
     assert!(!after.contains(['[', ']']));
     assert!(after.matches('#').count() <= 1);
 }

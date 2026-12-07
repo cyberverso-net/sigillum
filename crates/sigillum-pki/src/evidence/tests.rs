@@ -223,6 +223,32 @@ fn http_urls_with_userinfo_are_not_supported() {
 }
 
 #[test]
+fn ports_from_0_to_65535_are_accepted_and_larger_ones_are_malformed() -> TestResult {
+    for url in [
+        "http://ca.example:/",
+        "http://ca.example:0/",
+        "http://ca.example:65535/",
+        "http://ca.example:0065535/",
+        "http://[::1]:65535/",
+    ] {
+        crl_request(url)?;
+    }
+    for url in [
+        "http://ca.example:65536/",
+        "http://ca.example:99999999999999999999/",
+        "http://[::1]:65536/",
+        "http://ca.example:+80/",
+    ] {
+        assert_eq!(
+            refusal(url),
+            Some((ErrorKind::Malformed, URL_AUTHORITY)),
+            "{url:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn http_urls_with_a_future_ip_literal_are_not_supported() {
     for url in ["http://[v1.x]/", "http://[V7.a:b]:80/"] {
         assert_eq!(
@@ -458,11 +484,17 @@ fn path_character() -> impl Strategy<Value = char> {
 
 proptest! {
     #[test]
+    fn any_port_above_65535_is_malformed(port in 65_536_u64.., zeros in 0_usize..3) {
+        let url = format!("http://ca.example:{}{port}/", "0".repeat(zeros));
+        prop_assert_eq!(refusal(&url), Some((ErrorKind::Malformed, URL_AUTHORITY)));
+    }
+
+    #[test]
     fn any_http_url_of_uri_characters_is_kept_as_given(
         https in any::<bool>(),
         upper in any::<bool>(),
         host in "([a-z0-9-]{1,10}\\.){0,3}[a-z][a-z0-9-]{0,10}",
-        port in proptest::option::of("[0-9]{0,5}"),
+        port in proptest::option::of("|[0-9]{1,4}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]"),
         path in proptest::collection::vec(path_character(), 0..60),
     ) {
         let scheme = match (https, upper) {

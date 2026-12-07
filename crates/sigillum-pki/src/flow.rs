@@ -46,9 +46,9 @@ const REQUEST_BOUND: &str = "a request allows a response above the response size
 /// Names a form of the input that a key holder signs (ADR-0026,
 /// decision 5).
 ///
-/// More forms may be added before 1.0. ADR-0029, decision 4, adds the
-/// message representative of FIPS 204 for ML-DSA, beside the data and the
-/// digest.
+/// More forms can be added without a breaking change, such as the
+/// message representative of FIPS 204 for ML-DSA (ADR-0029, decision 4),
+/// beside the data and the digest.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SigningInputForm {
@@ -65,8 +65,8 @@ pub enum SigningInputForm {
 /// Holds the input that a key holder signs, in one of the forms of
 /// [`SigningInputForm`] (ADR-0026, decision 5).
 ///
-/// More forms may be added before 1.0, as for [`SigningInputForm`], and
-/// more fields to the [`Digest`](Self::Digest) form, which is
+/// More forms can be added without a breaking change, as for
+/// [`SigningInputForm`], and more fields to the [`Digest`](Self::Digest) form, which is
 /// `#[non_exhaustive]`. A key holder reads it with `..`:
 ///
 /// ```
@@ -503,7 +503,19 @@ pub enum Assembly {
 /// [`check_signer_chain`](crate::Limits::check_signer_chain) with the
 /// limits of its context on the signer chain it is given, before it copies
 /// or decodes the chain (ADR-0024, rule 1), and refuses a chain beyond the
-/// limits with [`ErrorKind::LimitExceeded`].
+/// limits with [`ErrorKind::LimitExceeded`]. `check_signer_chain` checks
+/// lengths only: each step also refuses an empty chain, which reaches no
+/// trust anchor, with [`ErrorKind::InvalidInput`].
+///
+/// [`EvidenceNeeded::new`] checks only that a round is not empty and that
+/// its identifiers are distinct. `assemble` and `resume` therefore keep
+/// the number of rounds and the running total of requests of the whole
+/// operation, counted through the assembly state, within
+/// [`Limits::rounds`](crate::Limits::rounds) and
+/// [`Limits::requests`](crate::Limits::requests) of their context
+/// (ADR-0026, decision 6, point 5). The driver keeps its own count as
+/// well, so that a state altered by the caller's storage cannot raise
+/// the bound for it.
 pub trait SigningFlow {
     /// The content to be signed, as the format takes it: the bytes in
     /// memory, or for detached CAdES their digest (ADR-0026, decision 1).
