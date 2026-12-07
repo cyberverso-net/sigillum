@@ -29,20 +29,38 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --all-features
 
+  # In the merge queue, the macOS entry passes on an Ubuntu runner without
+  # running, so that a merge group never waits for a macOS runner. The
+  # same code ran on macOS on the pull request before it could be queued,
+  # and runs on macOS again on main after the merge. See
+  # docs/development/process.md, "Merging through the merge queue".
   test:
     name: Test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    runs-on: >-
+      ${{ github.event_name == 'merge_group' && matrix.os == 'macos-latest'
+      && 'ubuntu-latest' || matrix.os }}
+    env:
+      IN_QUEUE_ON_MACOS: >-
+        ${{ github.event_name == 'merge_group' && matrix.os == 'macos-latest' }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.IN_QUEUE_ON_MACOS != 'true'
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        if: env.IN_QUEUE_ON_MACOS != 'true'
         with:
           toolchain: stable
       - run: cargo test --workspace --all-features --exclude sigillum-oracle
+        if: env.IN_QUEUE_ON_MACOS != 'true'
       - run: cargo test -p sigillum-oracle
+        if: env.IN_QUEUE_ON_MACOS != 'true'
+      - name: Rely on the macOS run of the queued pull requests
+        if: env.IN_QUEUE_ON_MACOS == 'true'
+        run: |
+          echo "::notice::Merge group: the macOS tests ran on each queued pull request before it entered the queue, and run again on main after the merge."
 
   msrv:
     name: Minimum supported Rust version
@@ -71,17 +89,27 @@ jobs:
           targets: wasm32-unknown-unknown
       - run: cargo check --workspace --exclude sigillum-oracle --exclude sigillum-testpki --target wasm32-unknown-unknown
 
+  # Passes in the merge queue without running, as the macOS entry of the
+  # test job does, and for the same reasons.
   mobile:
     name: Mobile targets
-    runs-on: macos-latest
+    runs-on: ${{ github.event_name == 'merge_group' && 'ubuntu-latest' || 'macos-latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name != 'merge_group'
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        if: github.event_name != 'merge_group'
         with:
           toolchain: stable
           targets: aarch64-apple-ios, aarch64-linux-android
       - run: cargo check --workspace --exclude sigillum-oracle --exclude sigillum-testpki --target aarch64-apple-ios
+        if: github.event_name != 'merge_group'
       - run: cargo check --workspace --exclude sigillum-oracle --exclude sigillum-testpki --target aarch64-linux-android
+        if: github.event_name != 'merge_group'
+      - name: Rely on the macOS run of the queued pull requests
+        if: github.event_name == 'merge_group'
+        run: |
+          echo "::notice::Merge group: the mobile targets were checked on macOS on each queued pull request before it entered the queue, and are checked again on main after the merge."
 
   deny:
     name: Licences and advisories

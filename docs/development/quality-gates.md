@@ -8,10 +8,10 @@ Every change must pass the gates below before it is merged. Continuous integrati
 | --- | --- | --- |
 | Formatting | `cargo fmt --all --check` | No differences |
 | Linting | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | No warnings |
-| Tests | `cargo test --workspace --all-features --exclude sigillum-oracle` and `cargo test -p sigillum-oracle` | All pass on Linux, macOS and Windows |
+| Tests | `cargo test --workspace --all-features --exclude sigillum-oracle` and `cargo test -p sigillum-oracle` | All pass on Linux, macOS and Windows. In the merge queue the macOS entry relies on the pull request and on the run on `main`, as [process.md](process.md#merging-through-the-merge-queue) describes |
 | Documentation | `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` | No warnings; every public item documented |
 | Minimum Rust version | `cargo check --workspace --all-features --all-targets` with the declared `rust-version` | Builds, including tests and benchmarks |
-| Portability | `cargo check` for `wasm32-unknown-unknown`, `aarch64-apple-ios`, `aarch64-linux-android` | Builds |
+| Portability | `cargo check` for `wasm32-unknown-unknown`, `aarch64-apple-ios`, `aarch64-linux-android` | Builds. In the merge queue the iOS and Android targets, checked on macOS, rely on the pull request and on the run on `main`; WebAssembly is checked on every merge group |
 | Dependencies | `cargo deny check` | No licence, advisory or source violations |
 | Dependency audits | `cargo vet --locked` | Every third-party dependency is covered by an audit or a recorded exemption, as described below |
 | Sign-off | DCO check | Every commit of the pull request signed off. In the merge queue the check relies on the pull request, as described in [process.md](process.md#merging-through-the-merge-queue) |
