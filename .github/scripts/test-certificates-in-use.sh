@@ -439,6 +439,15 @@ if PATH="$scratch/broken:$PATH" CERTIFICATES_IN_USE_NAMES_TIMEOUT=1 "$script" re
 else
   fail "report with a slow name comparison failed"
 fi
+# A time limit that is not a whole number of seconds from 1 is ignored,
+# and the default applies.
+for seconds in 0 abc 1234567 -5; do
+  if CERTIFICATES_IN_USE_NAMES_TIMEOUT=$seconds "$script" report "$run" "$run/decoded.tsv" > "$scratch/limit.md" 2> /dev/null; then
+    contains "time limit $seconds" "$scratch/limit.md" "| Pairs of certificate and issuer candidate | $pairs |"
+  else
+    fail "report with the time limit $seconds failed"
+  fi
+done
 # A certificate missing from the decoded list is a broken run.
 grep -v "$(sha root-ca)" "$run/decoded.tsv" > "$run/partial.tsv"
 if "$script" report "$run" "$run/partial.tsv" > /dev/null 2>&1; then

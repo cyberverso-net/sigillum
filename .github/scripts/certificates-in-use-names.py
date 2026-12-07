@@ -11,10 +11,16 @@ Usage:
     pairs whose names are not equal octet for octet or that the comparison
     of ADR-0032 does not give as equal. A file that is not read as a
     certificate by the reader of this script is counted, and left out of
-    the pairs. The files are read one at a time, and the budgets
-    MOST_CERTIFICATES, MOST_PAIRS and MOST_WORK, checked before any
-    comparison, give a section that says the counts are not available
-    when one is exceeded.
+    the pairs. The files are read one at a time; of each certificate
+    only the encodings of its names, their numbers of attributes and its
+    key identifiers are kept, the names checked without being parsed into
+    values. The budgets bound the work and the memory: MOST_CERTIFICATES
+    and MOST_READ while reading, after which no further file is read;
+    MOST_PAIRS, MOST_WORK and MOST_ATTRIBUTES before any comparison; then
+    each distinct name of the pairs is parsed, and parsed names are kept
+    for reuse up to CACHED_ATTRIBUTES attributes. When a budget is
+    exceeded, or the address space reaches MOST_MEMORY where the platform
+    limits it, the section says that the counts are not available.
 
 Each pair is put in one row, by the issuer name of the certificate
 against the subject name of the candidate:
@@ -45,23 +51,38 @@ Exits with 2 on a usage error.
 """
 
 import bisect
-import functools
 import os
 import sys
-from collections import Counter, namedtuple
+from collections import Counter, OrderedDict, namedtuple
+
+try:
+    import resource
+except ImportError:  # Not on every platform.
+    resource = None
 
 # The certificate decoder of sigillum-pki reads at most 64 KiB.
 LARGEST = 1 << 16
 # Budgets, so that certificates that share one key identifier, or large
-# names, cannot exhaust the runner: the most certificates read, the most
-# pairs compared and the most octets of names in them, far above the
-# 5,173 certificates, 3,170 pairs and about 0.7 million octets of the
-# measurement of 2026-12-06, and the most pairs listed in the report.
-# They are checked before any comparison.
+# names, cannot exhaust the runner, far above the 5,173 certificates,
+# 1.3 million octets of names, 3,170 pairs, 0.7 million octets of names
+# over the pairs and 14 attributes in a name of the measurement of
+# 2026-12-06. While the files are read: the most certificates, and the
+# most octets of the names kept, the only part of a certificate kept
+# with its key identifiers. Before any comparison: the most pairs, the
+# most octets of names over the pairs, and the most attributes in the
+# distinct names of the pairs. Then the most attributes of the parsed
+# names kept for reuse, and the most pairs listed in the report.
 MOST_CERTIFICATES = 50000
+MOST_READ = 50000000
 MOST_PAIRS = 100000
 MOST_WORK = 20000000
+MOST_ATTRIBUTES = 500000
+CACHED_ATTRIBUTES = 20000
 MOST_LISTED = 200
+# The limit of the address space of the script, where the platform sets
+# one, far above what the budgets allow: past it, the section says that
+# the counts are not available.
+MOST_MEMORY = 2 << 30
 SUBJECT_KEY_IDENTIFIER = bytes.fromhex("551d0e")
 AUTHORITY_KEY_IDENTIFIER = bytes.fromhex("551d23")
 UTF8 = 0x0C
@@ -79,7 +100,9 @@ DECODERS = {
     0x1E: "utf-16-be",  # BMPString
 }
 
-Certificate = namedtuple("Certificate", "issuer subject ski aki")
+# The encodings of the issuer and of the subject, the key identifiers,
+# and the number of attributes of each name.
+Certificate = namedtuple("Certificate", "issuer subject ski aki issuer_attributes subject_attributes")
 # One attribute of a name: its type, as the contents of the object
 # identifier, the tag of its value, the contents of the value, the
 # encoding of the value, and facts about the value worked out once: its
@@ -139,10 +162,34 @@ def expect(found, index, tag):
     return found[index]
 
 
-@functools.lru_cache(maxsize=None)
+def validate_name(data):
+    """The number of attributes of the encoding of a name, checked as
+    parse_name() checks it, without keeping any parsed value."""
+    tag, start, end = element(data, 0, len(data))
+    if tag != 0x30 or end != len(data):
+        raise Unreadable("name")
+    number = 0
+    at = start
+    while at < end:
+        tag, contents, after = element(data, at, end)
+        if tag != 0x31 or contents == after:
+            raise Unreadable("relative distinguished name")
+        inner = contents
+        while inner < after:
+            tag, first, last = element(data, inner, after)
+            if tag != 0x30:
+                raise Unreadable("attribute")
+            kind, _, kind_end = element(data, first, last)
+            if kind != 0x06 or kind_end >= last or element(data, kind_end, last)[2] != last:
+                raise Unreadable("attribute")
+            number += 1
+            inner = last
+        at = after
+    return number
+
+
 def parse_name(data):
-    """The relative distinguished names of the encoding of a name, parsed
-    once for each distinct encoding."""
+    """The relative distinguished names of the encoding of a name."""
     data = bytes(data)
     tag, start, end = element(data, 0, len(data))
     if tag != 0x30 or end != len(data):
@@ -197,8 +244,8 @@ def read_certificate(data):
     expect(tbs, index + 5, 0x30)
     issuer = bytes(data[issuer_at:issuer_end])
     subject = bytes(data[subject_at:subject_end])
-    parse_name(issuer)
-    parse_name(subject)
+    issuer_attributes = validate_name(issuer)
+    subject_attributes = validate_name(subject)
     ski = aki = None
     seen = set()
     for tag, _, contents, after in tbs[index + 6:]:
@@ -229,7 +276,7 @@ def read_certificate(data):
                 for tag, _, at, last in elements(data, value[0][2], value[0][3]):
                     if tag == 0x80:
                         aki = bytes(data[at:last])
-    return Certificate(issuer, subject, ski, aki)
+    return Certificate(issuer, subject, ski, aki, issuer_attributes, subject_attributes)
 
 
 # The rows of the pairs.
@@ -270,12 +317,12 @@ def alike(a, b, key):
     return True
 
 
-def difference(issuer, subject):
+def difference(issuer, subject, parse=parse_name):
     """The row of a pair: "equal", "string type", "case or white space" or
     "other"."""
     if issuer == subject:
         return "equal"
-    a, b = parse_name(issuer), parse_name(subject)
+    a, b = parse(issuer), parse(subject)
     # The same values, in another order or encoding.
     if alike(a, b, raw):
         return "other"
@@ -450,9 +497,9 @@ def compare_values(a, b):
     return EQUAL if a.encoding == b.encoding and not unprepared(a) else UNDETERMINED
 
 
-def compare(issuer, subject):
+def compare(issuer, subject, parse=parse_name):
     """Decisions 1 and 2: "equal", "different" or "undetermined"."""
-    a, b = parse_name(issuer), parse_name(subject)
+    a, b = parse(issuer), parse(subject)
     if issuer == subject and not any(unprepared(p) for x in a for p in x.attributes):
         return EQUAL
     if len(a) != len(b):
@@ -482,31 +529,63 @@ def compare(issuer, subject):
 
 # The counts.
 
-def string_type_ascii(issuer, subject):
+def string_type_ascii(issuer, subject, parse=parse_name):
     """Whether two names that differ only in string type differ only as
     PrintableString against UTF8String, in ASCII text: the measure of the
     table of ADR-0032."""
-    return alike(parse_name(issuer), parse_name(subject), ascii_typeless)
+    return alike(parse(issuer), parse(subject), ascii_typeless)
+
+
+class Names:
+    """The parsed names of one run, the most recently used kept for reuse
+    up to <most> attributes in all."""
+
+    def __init__(self, most):
+        self.most = most
+        self.kept = OrderedDict()
+        self.attributes = 0
+
+    def __call__(self, data):
+        if data in self.kept:
+            self.kept.move_to_end(data)
+            return self.kept[data][0]
+        parsed = parse_name(data)
+        number = sum(len(relative.attributes) for relative in parsed)
+        if number <= self.most:
+            self.kept[data] = (parsed, number)
+            self.attributes += number
+            while self.attributes > self.most:
+                _, (_, dropped) = self.kept.popitem(last=False)
+                self.attributes -= dropped
+        return parsed
 
 
 def count(certificates, most_pairs=MOST_PAIRS, most_listed=MOST_LISTED, most_work=MOST_WORK,
-          most_certificates=MOST_CERTIFICATES):
-    """The counts over (label, encoding) pairs, read one at a time, of
-    which only the names and key identifiers are kept. When a budget is
-    exceeded, "unavailable" names it and no pair is compared: more than
-    <most_certificates> certificates, which are then no longer read, more
-    than <most_pairs> pairs, or pairs whose names hold more than
-    <most_work> octets in all. At most <most_listed> pairs are kept to be
-    listed."""
+          most_certificates=MOST_CERTIFICATES, most_read=MOST_READ, most_attributes=MOST_ATTRIBUTES,
+          cached_attributes=CACHED_ATTRIBUTES):
+    """The counts over (label, encoding) pairs, read one at a time. Of each
+    certificate only the encodings of its names, their numbers of
+    attributes and its key identifiers are kept; its names are checked
+    without being parsed into values. When a budget is exceeded,
+    "unavailable" names it and no pair is compared: while reading, more
+    than <most_certificates> certificates, or names kept that hold more
+    than <most_read> octets, after which no further file is read; then,
+    more than <most_pairs> pairs, pairs whose names hold more than
+    <most_work> octets in all, or distinct names of the pairs that hold
+    more than <most_attributes> attributes. The names of the pairs are
+    then parsed, and kept for reuse up to <cached_attributes> attributes.
+    At most <most_listed> pairs are kept to be listed."""
     counts = {key: 0 for key in (
         "certificates", "unreadable", "with authority key identifier", "with candidate", "pairs",
         "equal", "string type", "string type ascii", "case or white space", "other",
         "rule equal", "rule different", "rule undetermined", "identical undetermined",
-        "without equal candidate", "differing total", "pairs found", "work",
+        "without equal candidate", "differing total", "pairs found", "work", "read", "attributes",
     )}
     counts.update({
         "unavailable": None, "most pairs": most_pairs, "most listed": most_listed, "most work": most_work,
-        "most certificates": most_certificates, "differing": [],
+        "most certificates": most_certificates, "most read": most_read, "most attributes": most_attributes,
+        "cached attributes": cached_attributes,
+        "differing": [],
     })
     read = {}
     for label, data in certificates:
@@ -515,9 +594,15 @@ def count(certificates, most_pairs=MOST_PAIRS, most_listed=MOST_LISTED, most_wor
             counts["unavailable"] = "certificates"
             return counts
         try:
-            read[label] = read_certificate(data)
+            certificate = read_certificate(data)
         except Unreadable:
             counts["unreadable"] += 1
+            continue
+        counts["read"] += len(certificate.issuer) + len(certificate.subject)
+        if counts["read"] > most_read:
+            counts["unavailable"] = "read"
+            return counts
+        read[label] = certificate
     by_key = {}
     for label, certificate in read.items():
         if certificate.ski is not None:
@@ -536,6 +621,18 @@ def count(certificates, most_pairs=MOST_PAIRS, most_listed=MOST_LISTED, most_wor
     if counts["work"] > most_work:
         counts["unavailable"] = "work"
         return counts
+    distinct = {}
+    for certificate in read.values():
+        if certificate.aki in by_key:
+            distinct[certificate.issuer] = certificate.issuer_attributes
+            for label in by_key[certificate.aki]:
+                distinct[read[label].subject] = read[label].subject_attributes
+    counts["attributes"] = sum(distinct.values())
+    del distinct
+    if counts["attributes"] > most_attributes:
+        counts["unavailable"] = "attributes"
+        return counts
+    parse = Names(cached_attributes)
     differing = counts["differing"]
     # Each distinct pair of names is compared once.
     compared = {}
@@ -554,9 +651,9 @@ def count(certificates, most_pairs=MOST_PAIRS, most_listed=MOST_LISTED, most_wor
             counts["pairs"] += 1
             names = (certificate.issuer, subject)
             if names not in compared:
-                row = difference(*names)
-                ascii_only = row == "string type" and string_type_ascii(*names)
-                compared[names] = (row, compare(*names), ascii_only)
+                row = difference(*names, parse=parse)
+                ascii_only = row == "string type" and string_type_ascii(*names, parse=parse)
+                compared[names] = (row, compare(*names, parse=parse), ascii_only)
             row, result, ascii_only = compared[names]
             counts[row] += 1
             if ascii_only:
@@ -580,11 +677,15 @@ def count(certificates, most_pairs=MOST_PAIRS, most_listed=MOST_LISTED, most_wor
 def section(counts):
     """The section of the report, as lines of Markdown."""
     unavailable = {
-        "certificates": f"more than {counts['most certificates']} certificates were found.",
-        "pairs": f"{counts['pairs found']} pairs of certificate and issuer candidate were found, more than the "
-                 f"budget of {counts['most pairs']}.",
-        "work": f"the {counts['pairs found']} pairs of certificate and issuer candidate hold {counts['work']} "
-                f"octets of names, more than the budget of {counts['most work']}.",
+        "certificates": f"more than {counts['most certificates']:,} certificates were found.",
+        "read": f"the names of the certificates read hold more than {counts['most read']:,} octets.",
+        "pairs": f"{counts['pairs found']:,} pairs of certificate and issuer candidate were found, more than the "
+                 f"budget of {counts['most pairs']:,}.",
+        "work": f"the {counts['pairs found']:,} pairs of certificate and issuer candidate hold {counts['work']:,} "
+                f"octets of names, more than the budget of {counts['most work']:,}.",
+        "attributes": f"the distinct names of the {counts['pairs found']:,} pairs of certificate and issuer "
+                      f"candidate hold {counts['attributes']:,} attributes, more than the budget of "
+                      f"{counts['most attributes']:,}.",
     }
     if counts["unavailable"] is not None:
         return [
@@ -604,9 +705,11 @@ def section(counts):
         "below it counts those that differ only as PrintableString against UTF8String in ASCII text, the measure "
         "of the table of ADR-0032. The comparison of ADR-0032 is applied by the script "
         "`certificates-in-use-names.py` until #210 implements it in sigillum-pki, with a reader of certificates "
-        f"of its own. At most {counts['most certificates']} certificates are read, and at most "
-        f"{counts['most pairs']} pairs, holding at most {counts['most work']} octets of names, are compared; at "
-        f"most {counts['most listed']} pairs are listed.",
+        f"of its own. At most {counts['most certificates']:,} certificates, holding at most "
+        f"{counts['most read']:,} octets of names, are read, and only their names and key identifiers are kept. "
+        f"At most {counts['most pairs']:,} pairs, holding at most {counts['most work']:,} octets of names and "
+        f"{counts['most attributes']:,} attributes in their distinct names, are compared; only the names of the "
+        f"pairs are parsed, and kept for reuse up to {counts['cached attributes']:,} attributes. At most {counts['most listed']:,} pairs are listed.",
         "",
         "| Measure | Count |",
         "| --- | ---: |",
@@ -660,11 +763,38 @@ def files(directory):
         yield entry[:-len(".der")], data
 
 
+def section_out_of_memory():
+    return [
+        "## Name comparison",
+        "",
+        f"The name comparison counts are not available: the script reached its limit of memory, "
+        f"{MOST_MEMORY >> 30} GiB.",
+    ]
+
+
+def limit_memory():
+    """Limits the address space of the script, where the platform allows
+    it, as a backstop to the budgets."""
+    if resource is None or not hasattr(resource, "RLIMIT_AS"):
+        return
+    try:
+        _, hard = resource.getrlimit(resource.RLIMIT_AS)
+        if hard == resource.RLIM_INFINITY or hard > MOST_MEMORY:
+            resource.setrlimit(resource.RLIMIT_AS, (MOST_MEMORY, hard))
+    except (ValueError, OSError):
+        pass
+
+
 def main(arguments):
     if len(arguments) != 1 or not os.path.isdir(arguments[0]):
         sys.stderr.write(__doc__)
         return 2
-    sys.stdout.write("".join(line + "\n" for line in section(count(files(arguments[0])))))
+    limit_memory()
+    try:
+        lines = section(count(files(arguments[0])))
+    except MemoryError:
+        lines = section_out_of_memory()
+    sys.stdout.write("".join(line + "\n" for line in lines))
     return 0
 
 

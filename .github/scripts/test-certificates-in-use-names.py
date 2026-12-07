@@ -18,6 +18,7 @@ import random
 import subprocess
 import sys
 import tempfile
+import tracemalloc
 
 UTF8 = 0x0C
 PRINTABLE = 0x13
@@ -269,6 +270,17 @@ def test_difference_and_comparison(m):
          "string type", "undetermined"),
         # One value within U+0020 to U+007E and the other outside it, with
         # different encodings: decision 4.
+        # The same text with a length in long form: not equal octet for
+        # octet, and outside ASCII, so undetermined.
+        ("length in long form", name(rdn(seq(oid(O), b"\x0c\x81\x05" + "Café".encode("utf-8"))))
+         , simple((O, UTF8, "Café")), "other", "undetermined"),
+        # Values that are not read in their string type: preparation fails.
+        ("identical UniversalString above U+10FFFF", simple((O, UNIVERSAL, b"\x00\x11\x00\x00")),
+         simple((O, UNIVERSAL, b"\x00\x11\x00\x00")), "equal", "undetermined"),
+        ("identical BMPString of an odd length", simple((O, BMP, b"\x00A\x00")), simple((O, BMP, b"\x00A\x00")),
+         "equal", "undetermined"),
+        ("identical UTF8String holding an encoded surrogate", simple((O, UTF8, b"A\xed\xa0\x80")),
+         simple((O, UTF8, b"A\xed\xa0\x80")), "equal", "undetermined"),
         ("one value outside ASCII", simple((CN, PRINTABLE, "Cafe")), simple((CN, UTF8, "Café")),
          "other", "undetermined"),
     ]
@@ -482,9 +494,13 @@ def test_budgets(m):
     expect("budget of listed pairs", 200, m.MOST_LISTED)
     expect("budget of octets of names", 20000000, m.MOST_WORK)
     expect("budget of certificates", 50000, m.MOST_CERTIFICATES)
+    expect("budget of octets of names read", 50000000, m.MOST_READ)
+    expect("budget of attributes", 500000, m.MOST_ATTRIBUTES)
     lines = m.section(m.count(sorted(corpus().items())))
-    stated = ("At most 50000 certificates are read, and at most 100000 pairs, holding at most 20000000 octets "
-              "of names, are compared; at most 200 pairs are listed.")
+    stated = ("At most 50,000 certificates, holding at most 50,000,000 octets of names, are read, and only their "
+              "names and key identifiers are kept. At most 100,000 pairs, holding at most 20,000,000 octets of "
+              "names and 500,000 attributes in their distinct names, are compared; only the names of the pairs are "
+              "parsed, and kept for reuse up to 20,000 attributes. At most 200 pairs are listed.")
     if stated not in " ".join(lines):
         failures.append("section: the budgets are not stated")
     # Six certificates of one key under six names, and five more issued
@@ -527,8 +543,8 @@ def test_budgets(m):
     counts = m.count(sorted(crowd.items()))
     expect("octets over the budget", 3600, counts["pairs found"])
     lines = m.section(counts)
-    expected = (f"The name comparison counts are not available: the 3600 pairs of certificate and issuer "
-                f"candidate hold {counts['work']} octets of names, more than the budget of 20000000.")
+    expected = (f"The name comparison counts are not available: the 3,600 pairs of certificate and issuer "
+                f"candidate hold {counts['work']:,} octets of names, more than the budget of 20,000,000.")
     expect("section over the budget of octets", expected, lines[2] if len(lines) > 2 else None)
     expect("octets of the large names", True, counts["work"] > 20000000)
     # Certificates: past the budget, no further file is read.
@@ -544,12 +560,69 @@ def test_budgets(m):
     expect("section over the budget of certificates",
            "The name comparison counts are not available: more than 5 certificates were found.",
            m.section(counts)[2])
+    # Names of many attributes: past the budget of attributes in the
+    # distinct names of the pairs, nothing is parsed for comparison.
+    many = simple(*((OU, PRINTABLE, "a") for _ in range(400)))
+    crowd = {"many ca": certificate(many, many, ski=key, aki=key)}
+    for index in range(3):
+        crowd[f"many leaf {index}"] = certificate(many, simple((CN, PRINTABLE, f"Leaf {index}")), aki=key)
+    counts = m.count(sorted(crowd.items()), most_attributes=399)
+    expect("attributes over the budget", ("attributes", 400), (counts["unavailable"], counts["attributes"]))
+    expect("section over the budget of attributes",
+           "The name comparison counts are not available: the distinct names of the 4 pairs of certificate and "
+           "issuer candidate hold 400 attributes, more than the budget of 399.", m.section(counts)[2])
+    expect("attributes at the budget", None, m.count(sorted(crowd.items()), most_attributes=400)["unavailable"])
+    # Large distinct names with no pair: reading stops once the names
+    # kept pass the budget of octets read.
+    taken = []
+
+    def large():
+        for index in range(1000):
+            taken.append(index)
+            big = simple((O, PRINTABLE, f"{index:04d}" + "y" * 30000), (CN, PRINTABLE, "z" * 1000))
+            yield f"big {index}", certificate(big, big)
+
+    counts = m.count(large())
+    expect("octets read over the budget", "read", counts["unavailable"])
+    expect("files read past the budget of octets read", True, len(taken) < 900)
+    expect("section over the budget of octets read",
+           "The name comparison counts are not available: the names of the certificates read hold more than "
+           "50,000,000 octets.", m.section(counts)[2])
     # A pair that differs in string type outside ASCII is not counted
     # with PrintableString against UTF8String.
     bmp = simple((CN, BMP, "Example CA".encode("utf-16-be")))
     utf8 = simple((CN, UTF8, "Example CA"))
     counts = m.count([("ca", certificate(utf8, utf8, ski=key)), ("leaf", certificate(bmp, utf8, aki=key))])
     expect("string type outside ASCII", (1, 0), (counts["string type"], counts["string type ascii"]))
+
+
+def test_memory(m):
+    # Within the budgets, only the names and key identifiers are kept:
+    # 50 certificates whose names hold 1,000 attributes each, all issued
+    # under the key of the first three, so that each has three
+    # candidates, keep the peak of memory under 15 MB: about 1 MB of
+    # names, and parsed names kept for reuse up to 20,000 attributes.
+    key = b"\x10" * 20
+    certificates = []
+    for index in range(50):
+        big = simple((CN, PRINTABLE, f"Many {index}"), *((OU, PRINTABLE, "a") for _ in range(999)))
+        certificates.append((f"many {index}", certificate(big, big, ski=key if index < 3 else None, aki=key)))
+    size = sum(len(der) for _, der in certificates)
+    tracemalloc.start()
+    try:
+        counts = m.count(iter(certificates))
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    expect("pairs within the budgets", (None, 150), (counts["unavailable"], counts["pairs"]))
+    expect(f"peak of memory {peak} for {size} octets of certificates", True, peak < 15000000)
+    # A run that meets the limit of memory gives a section, not a trace.
+    lines = m.section_out_of_memory()
+    expect("section out of memory", [
+        "## Name comparison",
+        "",
+        "The name comparison counts are not available: the script reached its limit of memory, 2 GiB.",
+    ], lines)
 
 
 def test_main(m, path):
@@ -623,6 +696,7 @@ def main(arguments):
     test_read(m)
     test_counts(m)
     test_budgets(m)
+    test_memory(m)
     test_main(m, arguments[0])
     test_mutations(m)
     for failure in failures:
