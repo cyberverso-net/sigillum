@@ -44,7 +44,8 @@
 # document type is not read.
 #
 # Exits with 2 on a usage error. Requires python3 for pointers, fetch,
-# extract and the name comparison counts of report, curl for fetch, and
+# extract and the name comparison counts of report, with timeout from GNU
+# coreutils for the latter, curl for fetch, and
 # openssl for report, which reads the subject and the issuer of refused
 # certificates.
 set -euo pipefail
@@ -246,13 +247,15 @@ name() {
 }
 
 # names <certificates>: the section of the name comparison counts of
-# ADR-0032, from certificates-in-use-names.py. The counts are
-# informational: when they cannot be computed, the section says so, the
-# error goes to standard error, and the report goes on.
+# ADR-0032, from certificates-in-use-names.py, which is stopped after
+# CERTIFICATES_IN_USE_NAMES_TIMEOUT seconds, 600 by default. The counts
+# are informational: when they cannot be computed in time, the section
+# says so, the error goes to standard error, and the report goes on.
 names() {
-  local section
-  if command -v python3 > /dev/null &&
-    section=$(python3 -I "$(dirname "${BASH_SOURCE[0]}")/certificates-in-use-names.py" "$1"); then
+  local section seconds=${CERTIFICATES_IN_USE_NAMES_TIMEOUT:-600}
+  [[ $seconds =~ ^[0-9]{1,6}$ ]] || usage
+  if command -v python3 > /dev/null && command -v timeout > /dev/null &&
+    section=$(timeout "$seconds" python3 -I "$(dirname "${BASH_SOURCE[0]}")/certificates-in-use-names.py" "$1"); then
     printf '%s\n' "$section"
   else
     echo "certificates-in-use.sh: the name comparison counts could not be computed" >&2

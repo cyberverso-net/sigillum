@@ -9,8 +9,12 @@ Usage:
     identifier of its authority key identifier, itself included, and
     prints, in Markdown, the counts of ADR-0032, decision 9, and the
     pairs whose names are not equal octet for octet or that the comparison
-    of ADR-0032 does not give as equal. A file that is not
-    read as a certificate is counted, and left out of the pairs.
+    of ADR-0032 does not give as equal. A file that is not read as a
+    certificate by the reader of this script is counted, and left out of
+    the pairs. The files are read one at a time, and the budgets
+    MOST_CERTIFICATES, MOST_PAIRS and MOST_WORK, checked before any
+    comparison, give a section that says the counts are not available
+    when one is exceeded.
 
 Each pair is put in one row, by the issuer name of the certificate
 against the subject name of the candidate:
@@ -40,16 +44,23 @@ the library.
 Exits with 2 on a usage error.
 """
 
+import bisect
+import functools
 import os
 import sys
 from collections import Counter, namedtuple
 
 # The certificate decoder of sigillum-pki reads at most 64 KiB.
 LARGEST = 1 << 16
-# The most pairs compared, far above the 3,170 of the measurement of
-# 2026-12-06, so that certificates that share one key identifier cannot
-# exhaust the runner, and the most pairs listed in the report.
+# Budgets, so that certificates that share one key identifier, or large
+# names, cannot exhaust the runner: the most certificates read, the most
+# pairs compared and the most octets of names in them, far above the
+# 5,173 certificates, 3,170 pairs and about 0.7 million octets of the
+# measurement of 2026-12-06, and the most pairs listed in the report.
+# They are checked before any comparison.
+MOST_CERTIFICATES = 50000
 MOST_PAIRS = 100000
+MOST_WORK = 20000000
 MOST_LISTED = 200
 SUBJECT_KEY_IDENTIFIER = bytes.fromhex("551d0e")
 AUTHORITY_KEY_IDENTIFIER = bytes.fromhex("551d23")
@@ -70,9 +81,12 @@ DECODERS = {
 
 Certificate = namedtuple("Certificate", "issuer subject ski aki")
 # One attribute of a name: its type, as the contents of the object
-# identifier, the tag of its value, the contents of the value, and the
-# encoding of the value.
-Attribute = namedtuple("Attribute", "kind tag contents encoding")
+# identifier, the tag of its value, the contents of the value, the
+# encoding of the value, and facts about the value worked out once: its
+# text, read from its string type, or None; whether it is a
+# PrintableString or UTF8String of characters U+0020 to U+007E only; and
+# whether its preparation under RFC 4518 fails.
+Attribute = namedtuple("Attribute", "kind tag contents encoding text ascii unprepared")
 # One relative distinguished name: its encoding and its attributes, in
 # the order of the encoding.
 Relative = namedtuple("Relative", "encoding attributes")
@@ -125,8 +139,11 @@ def expect(found, index, tag):
     return found[index]
 
 
+@functools.lru_cache(maxsize=None)
 def parse_name(data):
-    """The relative distinguished names of the encoding of a name."""
+    """The relative distinguished names of the encoding of a name, parsed
+    once for each distinct encoding."""
+    data = bytes(data)
     tag, start, end = element(data, 0, len(data))
     if tag != 0x30 or end != len(data):
         raise Unreadable("name")
@@ -141,13 +158,23 @@ def parse_name(data):
                 raise Unreadable("attribute")
             kind = data[parts[0][2]:parts[0][3]]
             value_tag, value_at, value_contents, value_end = parts[1]
-            attributes.append(
-                Attribute(kind, value_tag, data[value_contents:value_end], data[value_at:value_end])
-            )
+            attributes.append(attribute(kind, value_tag, data[value_contents:value_end], data[value_at:value_end]))
         if not attributes:
             raise Unreadable("empty relative distinguished name")
-        relatives.append(Relative(data[at:after], attributes))
-    return relatives
+        relatives.append(Relative(data[at:after], tuple(attributes)))
+    return tuple(relatives)
+
+
+def attribute(kind, tag, contents, encoding):
+    codec = DECODERS.get(tag)
+    value = None
+    if codec is not None:
+        try:
+            value = contents.decode(codec)
+        except UnicodeDecodeError:
+            value = None
+    ascii_text = tag in (PRINTABLE, UTF8) and all(0x20 <= octet <= 0x7E for octet in contents)
+    return Attribute(kind, tag, contents, encoding, value, ascii_text, fails_preparation(tag, contents))
 
 
 def read_certificate(data):
@@ -207,32 +234,28 @@ def read_certificate(data):
 
 # The rows of the pairs.
 
-def text(attribute):
-    """The text of a value, or None when its type is not a string type or
-    it is not read."""
-    codec = DECODERS.get(attribute.tag)
-    if codec is None:
-        return None
-    try:
-        return bytes(attribute.contents).decode(codec)
-    except UnicodeDecodeError:
-        return None
-
-
 def folded(attribute):
-    value = text(attribute)
-    if value is None:
-        return ("octets", attribute.tag, bytes(attribute.contents))
-    return ("text", attribute.tag, " ".join(value.casefold().split()))
+    if attribute.text is None:
+        return ("octets", attribute.tag, attribute.contents)
+    return ("text", attribute.tag, " ".join(attribute.text.casefold().split()))
 
 
 def typeless(attribute):
-    value = text(attribute)
-    return ("text", value) if value is not None else ("octets", attribute.tag, bytes(attribute.contents))
+    if attribute.text is None:
+        return ("octets", attribute.tag, attribute.contents)
+    return ("text", attribute.text)
+
+
+def ascii_typeless(attribute):
+    """The text of a PrintableString or UTF8String of ASCII characters,
+    and the tag and contents of any other value."""
+    if attribute.ascii:
+        return ("text", attribute.text)
+    return ("octets", attribute.tag, attribute.contents)
 
 
 def raw(attribute):
-    return (attribute.tag, bytes(attribute.contents))
+    return (attribute.tag, attribute.contents)
 
 
 def alike(a, b, key):
@@ -355,38 +378,58 @@ TABLES = {table: ranges(entries) for table, entries in TABLE_ENTRIES.items()}
 REPLACEMENT_CHARACTER = 0xFFFD
 
 
+def merged(tables):
+    """The ranges of all tables and U+FFFD, sorted, overlapping or adjacent
+    ranges joined."""
+    found = []
+    every = sorted([pair for table in tables.values() for pair in table] + [(REPLACEMENT_CHARACTER,) * 2])
+    for low, high in every:
+        if found and low <= found[-1][1] + 1:
+            found[-1] = (found[-1][0], max(found[-1][1], high))
+        else:
+            found.append((low, high))
+    return found
+
+
+PROHIBITED = merged(TABLES)
+PROHIBITED_STARTS = [low for low, _ in PROHIBITED]
+
+
 def prohibited(code):
-    """Whether RFC 4518, section 2.4, prohibits a code point."""
-    if code == REPLACEMENT_CHARACTER:
-        return True
-    return any(low <= code <= high for table in TABLES.values() for low, high in table)
+    """Whether RFC 4518, section 2.4, prohibits a code point, as ADR-0032,
+    decision 4, checks it."""
+    at = bisect.bisect_right(PROHIBITED_STARTS, code) - 1
+    return at >= 0 and code <= PROHIBITED[at][1]
 
 
-def code_points(attribute):
+def code_points(tag, contents):
     """The code points of a UTF8String, BMPString or UniversalString
     value, or None when the value is not read in its string type. A
     BMPString is read in code units of two octets."""
-    contents = bytes(attribute.contents)
-    if attribute.tag == UTF8:
+    if tag == UTF8:
         try:
             return [ord(character) for character in contents.decode("utf-8")]
         except UnicodeDecodeError:
             return None
-    width = {BMP: 2, UNIVERSAL: 4}[attribute.tag]
+    width = {BMP: 2, UNIVERSAL: 4}[tag]
     if len(contents) % width:
         return None
     return [int.from_bytes(contents[at:at + width], "big") for at in range(0, len(contents), width)]
 
 
 def unprepared(attribute):
+    return attribute.unprepared
+
+
+def fails_preparation(tag, contents):
     """Whether the preparation of RFC 4518 fails for a value: a
     UTF8String, BMPString or UniversalString value that holds a
     prohibited code point, or that is not read in its string type, which
     fails closed. PrintableString and IA5String hold no prohibited code
     point, and TeletexString is not transcoded (RFC 4518, section 2.1)."""
-    if attribute.tag not in (UTF8, BMP, UNIVERSAL):
+    if tag not in (UTF8, BMP, UNIVERSAL):
         return False
-    codes = code_points(attribute)
+    codes = code_points(tag, contents)
     return codes is None or any(code > 0x10FFFF or prohibited(code) for code in codes)
 
 
@@ -402,13 +445,7 @@ def prepared(contents):
 
 def compare_values(a, b):
     """Decisions 3 and 4."""
-    ascii_case = (
-        a.tag in (PRINTABLE, UTF8)
-        and b.tag in (PRINTABLE, UTF8)
-        and all(0x20 <= octet <= 0x7E for octet in a.contents)
-        and all(0x20 <= octet <= 0x7E for octet in b.contents)
-    )
-    if ascii_case:
+    if a.ascii and b.ascii:
         return EQUAL if prepared(a.contents) == prepared(b.contents) else DIFFERENT
     return EQUAL if a.encoding == b.encoding and not unprepared(a) else UNDETERMINED
 
@@ -445,22 +482,38 @@ def compare(issuer, subject):
 
 # The counts.
 
-def count(certificates, most_pairs=MOST_PAIRS, most_listed=MOST_LISTED):
-    """The counts over (label, encoding) pairs. When there are more than
-    <most_pairs> pairs, none is compared, and "over budget" gives their
-    number. At most <most_listed> pairs are kept to be listed."""
+def string_type_ascii(issuer, subject):
+    """Whether two names that differ only in string type differ only as
+    PrintableString against UTF8String, in ASCII text: the measure of the
+    table of ADR-0032."""
+    return alike(parse_name(issuer), parse_name(subject), ascii_typeless)
+
+
+def count(certificates, most_pairs=MOST_PAIRS, most_listed=MOST_LISTED, most_work=MOST_WORK,
+          most_certificates=MOST_CERTIFICATES):
+    """The counts over (label, encoding) pairs, read one at a time, of
+    which only the names and key identifiers are kept. When a budget is
+    exceeded, "unavailable" names it and no pair is compared: more than
+    <most_certificates> certificates, which are then no longer read, more
+    than <most_pairs> pairs, or pairs whose names hold more than
+    <most_work> octets in all. At most <most_listed> pairs are kept to be
+    listed."""
     counts = {key: 0 for key in (
         "certificates", "unreadable", "with authority key identifier", "with candidate", "pairs",
-        "equal", "string type", "case or white space", "other",
+        "equal", "string type", "string type ascii", "case or white space", "other",
         "rule equal", "rule different", "rule undetermined", "identical undetermined",
-        "without equal candidate", "differing total",
+        "without equal candidate", "differing total", "pairs found", "work",
     )}
-    counts["over budget"] = None
-    counts["most pairs"] = most_pairs
-    counts["most listed"] = most_listed
+    counts.update({
+        "unavailable": None, "most pairs": most_pairs, "most listed": most_listed, "most work": most_work,
+        "most certificates": most_certificates, "differing": [],
+    })
     read = {}
     for label, data in certificates:
         counts["certificates"] += 1
+        if counts["certificates"] > most_certificates:
+            counts["unavailable"] = "certificates"
+            return counts
         try:
             read[label] = read_certificate(data)
         except Unreadable:
@@ -469,13 +522,23 @@ def count(certificates, most_pairs=MOST_PAIRS, most_listed=MOST_LISTED):
     for label, certificate in read.items():
         if certificate.ski is not None:
             by_key.setdefault(certificate.ski, []).append(label)
-    differing = []
-    counts["differing"] = differing
-    # The pairs are counted before any is built.
-    total = sum(len(by_key.get(c.aki, [])) for c in read.values() if c.aki is not None)
-    if total > most_pairs:
-        counts["over budget"] = total
+    # The pairs and the octets of their names are counted before any pair
+    # is built.
+    subjects = {key: sum(len(read[label].subject) for label in labels) for key, labels in by_key.items()}
+    for certificate in read.values():
+        if certificate.aki in by_key:
+            number = len(by_key[certificate.aki])
+            counts["pairs found"] += number
+            counts["work"] += number * len(certificate.issuer) + subjects[certificate.aki]
+    if counts["pairs found"] > most_pairs:
+        counts["unavailable"] = "pairs"
         return counts
+    if counts["work"] > most_work:
+        counts["unavailable"] = "work"
+        return counts
+    differing = counts["differing"]
+    # Each distinct pair of names is compared once.
+    compared = {}
     for label in sorted(read):
         certificate = read[label]
         if certificate.aki is None:
@@ -489,9 +552,15 @@ def count(certificates, most_pairs=MOST_PAIRS, most_listed=MOST_LISTED):
         for candidate in candidates:
             subject = read[candidate].subject
             counts["pairs"] += 1
-            row = difference(certificate.issuer, subject)
-            result = compare(certificate.issuer, subject)
+            names = (certificate.issuer, subject)
+            if names not in compared:
+                row = difference(*names)
+                ascii_only = row == "string type" and string_type_ascii(*names)
+                compared[names] = (row, compare(*names), ascii_only)
+            row, result, ascii_only = compared[names]
             counts[row] += 1
+            if ascii_only:
+                counts["string type ascii"] += 1
             equal = equal or result == EQUAL
             if result == UNDETERMINED:
                 counts["rule undetermined"] += 1
@@ -510,12 +579,20 @@ def count(certificates, most_pairs=MOST_PAIRS, most_listed=MOST_LISTED):
 
 def section(counts):
     """The section of the report, as lines of Markdown."""
-    if counts["over budget"] is not None:
+    unavailable = {
+        "certificates": f"more than {counts['most certificates']} certificates were found.",
+        "pairs": f"{counts['pairs found']} pairs of certificate and issuer candidate were found, more than the "
+                 f"budget of {counts['most pairs']}.",
+        "work": f"the {counts['pairs found']} pairs of certificate and issuer candidate hold {counts['work']} "
+                f"octets of names, more than the budget of {counts['most work']}.",
+    }
+    if counts["unavailable"] is not None:
         return [
             "## Name comparison",
             "",
-            f"The name comparison counts are not available: {counts['over budget']} pairs of certificate and "
-            f"issuer candidate were found, more than the budget of {counts['most pairs']}.",
+            "The name comparison counts are not available: " + unavailable[counts["unavailable"]],
+            "",
+            f"Files not read by the name comparison: {counts['unreadable']}.",
         ]
     lines = [
         "## Name comparison",
@@ -523,21 +600,25 @@ def section(counts):
         "Each certificate paired with every certificate whose subject key identifier equals the key identifier "
         "of its authority key identifier, and its issuer name compared with the subject name of that candidate: "
         "the counts of ADR-0032, decision 9. A name that differs only in string type has the same text in every "
-        "value, read from each string type, whatever the types, BMPString against UTF8String included. The "
-        "comparison of ADR-0032 is applied by the script `certificates-in-use-names.py` until #210 implements it "
-        f"in sigillum-pki. At most {counts['most pairs']} pairs are compared, and at most "
-        f"{counts['most listed']} of them listed.",
+        "value, read from each string type, whatever the types, BMPString against UTF8String included; the row "
+        "below it counts those that differ only as PrintableString against UTF8String in ASCII text, the measure "
+        "of the table of ADR-0032. The comparison of ADR-0032 is applied by the script "
+        "`certificates-in-use-names.py` until #210 implements it in sigillum-pki, with a reader of certificates "
+        f"of its own. At most {counts['most certificates']} certificates are read, and at most "
+        f"{counts['most pairs']} pairs, holding at most {counts['most work']} octets of names, are compared; at "
+        f"most {counts['most listed']} pairs are listed.",
         "",
         "| Measure | Count |",
         "| --- | ---: |",
     ]
     rows = [
-        ("Files not read as a certificate", "unreadable"),
+        ("Files not read by the name comparison", "unreadable"),
         ("Certificates with an authority key identifier that holds a key identifier", "with authority key identifier"),
         ("Certificates with at least one candidate", "with candidate"),
         ("Pairs of certificate and issuer candidate", "pairs"),
         ("Names equal octet for octet", "equal"),
         ("Names that differ only in string type, the same text", "string type"),
+        ("... of which PrintableString against UTF8String, ASCII text only", "string type ascii"),
         ("Names that differ only in letter case or white space", "case or white space"),
         ("Names that differ otherwise", "other"),
         ("Comparisons that the rule of ADR-0032 gives as undetermined", "rule undetermined"),
@@ -562,12 +643,10 @@ def section(counts):
     return lines
 
 
-def main(arguments):
-    if len(arguments) != 1 or not os.path.isdir(arguments[0]):
-        sys.stderr.write(__doc__)
-        return 2
-    directory = arguments[0]
-    certificates = []
+def files(directory):
+    """The label and the encoding of each file <name>.der of <directory>,
+    read one at a time. A file that cannot be read, or that is larger than
+    the limit, is given as empty, so that it is counted as not read."""
     for entry in sorted(os.listdir(directory)):
         if not entry.endswith(".der"):
             continue
@@ -576,11 +655,16 @@ def main(arguments):
                 data = source.read(LARGEST + 1)
         except OSError:
             data = b""
-        # A file larger than the limit is not read as a certificate.
         if len(data) > LARGEST:
             data = b""
-        certificates.append((entry[:-len(".der")], data))
-    sys.stdout.write("".join(line + "\n" for line in section(count(certificates))))
+        yield entry[:-len(".der")], data
+
+
+def main(arguments):
+    if len(arguments) != 1 or not os.path.isdir(arguments[0]):
+        sys.stderr.write(__doc__)
+        return 2
+    sys.stdout.write("".join(line + "\n" for line in section(count(files(arguments[0])))))
     return 0
 
 

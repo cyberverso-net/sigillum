@@ -362,12 +362,17 @@ fi
 # a backslash.
 printf 'not a certificate' > "$run/certificates/$(printf x | sha256 | cut -c1-64).der"
 printf '%s\tMozilla\n' "$(printf x | sha256 | cut -c1-64)" >> "$run/membership.tsv"
-openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$scratch/bar.key" \
+# The extensions of the certificates written here are pinned, not left to
+# the defaults of OpenSSL: a subject key identifier and an authority key
+# identifier that holds it.
+printf '[req]\ndistinguished_name = dn\nx509_extensions = ext\n[dn]\n[ext]\nsubjectKeyIdentifier = hash\nauthorityKeyIdentifier = keyid:always\n' \
+  > "$scratch/req.cnf"
+openssl req -x509 -config "$scratch/req.cnf" -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$scratch/bar.key" \
   -subj '/CN=a|b' -days 1 -outform DER -out "$scratch/bar.der" 2> /dev/null
 bar=$(sha256 < "$scratch/bar.der" | cut -c1-64)
 cp "$scratch/bar.der" "$run/certificates/$bar.der"
 printf '%s\tEU\n' "$bar" >> "$run/membership.tsv"
-openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$scratch/empty.key" \
+openssl req -x509 -config "$scratch/req.cnf" -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$scratch/empty.key" \
   -subj '/' -days 1 -outform DER -out "$scratch/empty.der" 2> /dev/null
 empty_name=$(sha256 < "$scratch/empty.der" | cut -c1-64)
 cp "$scratch/empty.der" "$run/certificates/$empty_name.der"
@@ -405,17 +410,11 @@ issuer=$(openssl x509 -in "$root/testdata/pki/signer-p256.pem" -noout -issuer -n
 contains "refused signer" "$report" "| Mozilla | $(sha signer-p256) | $subject | $issuer |"
 contains "refused file" "$report" "| Mozilla | $(printf x | sha256 | cut -c1-64) | not read by OpenSSL | not read by OpenSSL |"
 # The name comparison of ADR-0032: the RSA CA pairs with the root CA, and
-# each certificate written here with itself when OpenSSL gives it an
-# authority key identifier; every name is equal octet for octet. The file
-# that is not a certificate is not read.
-pairs=1
-for file in "$scratch/bar.der" "$scratch/empty.der"; do
-  if [ -n "$(openssl x509 -inform DER -in "$file" -noout -ext authorityKeyIdentifier 2> /dev/null)" ]; then
-    pairs=$((pairs + 1))
-  fi
-done
+# each certificate written here with itself; every name is equal octet
+# for octet. The file that is not a certificate is not read.
+pairs=3
 contains "name comparison heading" "$report" "## Name comparison"
-contains "name comparison files" "$report" "| Files not read as a certificate | 1 |"
+contains "name comparison files" "$report" "| Files not read by the name comparison | 1 |"
 contains "name comparison pairs" "$report" "| Pairs of certificate and issuer candidate | $pairs |"
 contains "name comparison equal" "$report" "| Names equal octet for octet | $pairs |"
 contains "name comparison other" "$report" "| Names that differ otherwise | 0 |"
@@ -430,6 +429,15 @@ if PATH="$scratch/broken:$PATH" "$script" report "$run" "$run/decoded.tsv" > "$s
   contains "report without the name comparison" "$scratch/broken.md" "| All sources, distinct | | | 6 | 4 |"
 else
   fail "report with a broken name comparison failed"
+fi
+# A name comparison that runs past its time limit is stopped, and the
+# report says so.
+printf '#!/bin/sh\nexec sleep 30\n' > "$scratch/broken/python3"
+if PATH="$scratch/broken:$PATH" CERTIFICATES_IN_USE_NAMES_TIMEOUT=1 "$script" report "$run" "$run/decoded.tsv" \
+  > "$scratch/slow.md" 2> /dev/null; then
+  contains "name comparison past its time limit" "$scratch/slow.md" "The name comparison counts could not be computed"
+else
+  fail "report with a slow name comparison failed"
 fi
 # A certificate missing from the decoded list is a broken run.
 grep -v "$(sha root-ca)" "$run/decoded.tsv" > "$run/partial.tsv"

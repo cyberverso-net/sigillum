@@ -315,6 +315,12 @@ def test_tables(m):
                              (0xE000, True), (0xF8FF, True), (0xF900, False), (0xDC00, True), (0x200F, False), (0x0340, False),
                              (0x2010, False), (0x10FFFF, True), (0x1D400, False)]:
         expect(f"prohibited U+{code:04X}", prohibited, m.prohibited(code))
+    # The lookup agrees with the tables at both ends of every range.
+    for table in m.TABLES.values():
+        for low, high in table:
+            for code in (low - 1, low, high, high + 1):
+                inside = code == 0xFFFD or any(a <= code <= b for t in m.TABLES.values() for a, b in t)
+                expect(f"prohibited U+{code:04X} at a boundary", inside, m.prohibited(code))
 
 
 def test_ascii_range(m):
@@ -427,6 +433,7 @@ def test_counts(m):
         "pairs": 13,
         "equal": 5,
         "string type": 1,
+        "string type ascii": 1,
         "case or white space": 2,
         "other": 5,
         "rule equal": 2,
@@ -453,6 +460,7 @@ def test_counts(m):
         "| Pairs of certificate and issuer candidate | 13 |",
         "| Names equal octet for octet | 5 |",
         "| Names that differ only in string type, the same text | 1 |",
+        "| ... of which PrintableString against UTF8String, ASCII text only | 1 |",
         "| Certificates with an authority key identifier that holds a key identifier | 9 |",
         "| Names that differ only in letter case or white space | 2 |",
         "| Names that differ otherwise | 5 |",
@@ -462,7 +470,7 @@ def test_counts(m):
         "| Pairs not equal octet for octet that the rule gives as different | 5 |",
         "| Certificates with candidates, none of them equal under the rule | 2 |",
         "| private leaf | private ca | equal | undetermined |",
-        "| Files not read as a certificate | 1 |",
+        "| Files not read by the name comparison | 1 |",
         "| letter case | root | case or white space | equal |",
     ]:
         if line not in lines:
@@ -472,8 +480,12 @@ def test_counts(m):
 def test_budgets(m):
     expect("budget of pairs", 100000, m.MOST_PAIRS)
     expect("budget of listed pairs", 200, m.MOST_LISTED)
+    expect("budget of octets of names", 20000000, m.MOST_WORK)
+    expect("budget of certificates", 50000, m.MOST_CERTIFICATES)
     lines = m.section(m.count(sorted(corpus().items())))
-    if "At most 100000 pairs are compared, and at most 200 of them listed." not in " ".join(lines):
+    stated = ("At most 50000 certificates are read, and at most 100000 pairs, holding at most 20000000 octets "
+              "of names, are compared; at most 200 pairs are listed.")
+    if stated not in " ".join(lines):
         failures.append("section: the budgets are not stated")
     # Six certificates of one key under six names, and five more issued
     # under it: 11 certificates with six candidates each.
@@ -486,23 +498,58 @@ def test_budgets(m):
         crowd[f"leaf {index}"] = certificate(simple((CN, PRINTABLE, "Crowd CA 0")),
                                              simple((CN, PRINTABLE, f"Crowd leaf {index}")), aki=key)
     counts = m.count(sorted(crowd.items()), most_pairs=65)
-    expect("pairs over the budget", 66, counts["over budget"])
+    expect("pairs over the budget", ("pairs", 66), (counts["unavailable"], counts["pairs found"]))
     lines = m.section(counts)
     expect("section over the budget", [
         "## Name comparison",
         "",
         "The name comparison counts are not available: 66 pairs of certificate and issuer candidate were found, "
         "more than the budget of 65.",
+        "",
+        "Files not read by the name comparison: 0.",
     ], lines)
     counts = m.count(sorted(crowd.items()), most_pairs=66)
     expect("pairs at the budget", 66, counts["pairs"])
-    expect("no budget exceeded", None, counts["over budget"])
+    expect("no budget exceeded", None, counts["unavailable"])
     # Listed pairs: the first ones, then the number of the others.
     counts = m.count(sorted(crowd.items()), most_listed=3)
     expect("listed pairs", 3, len(counts["differing"]))
     expect("pairs to list", 6 * 5 + 5 * 5, counts["differing total"])
     if "And 52 more pairs." not in m.section(counts):
         failures.append("section: the pairs not listed are not counted")
+    # Large names: 60 certificates under one key, with names of about
+    # 3,000 octets, give 3,600 pairs and 21.6 million octets of names,
+    # past the budget of 20 million, without any comparison.
+    crowd = {}
+    for index in range(60):
+        issuer = simple((CN, PRINTABLE, "Large CA"), (O, UTF8, f"{index:04d}" + "x" * 2990))
+        crowd[f"large {index}"] = certificate(issuer, issuer, ski=key, aki=key)
+    counts = m.count(sorted(crowd.items()))
+    expect("octets over the budget", 3600, counts["pairs found"])
+    lines = m.section(counts)
+    expected = (f"The name comparison counts are not available: the 3600 pairs of certificate and issuer "
+                f"candidate hold {counts['work']} octets of names, more than the budget of 20000000.")
+    expect("section over the budget of octets", expected, lines[2] if len(lines) > 2 else None)
+    expect("octets of the large names", True, counts["work"] > 20000000)
+    # Certificates: past the budget, no further file is read.
+    taken = []
+
+    def files():
+        for item in sorted(corpus().items()):
+            taken.append(item[0])
+            yield item
+
+    counts = m.count(files(), most_certificates=5)
+    expect("files read past the budget of certificates", 6, len(taken))
+    expect("section over the budget of certificates",
+           "The name comparison counts are not available: more than 5 certificates were found.",
+           m.section(counts)[2])
+    # A pair that differs in string type outside ASCII is not counted
+    # with PrintableString against UTF8String.
+    bmp = simple((CN, BMP, "Example CA".encode("utf-16-be")))
+    utf8 = simple((CN, UTF8, "Example CA"))
+    counts = m.count([("ca", certificate(utf8, utf8, ski=key)), ("leaf", certificate(bmp, utf8, aki=key))])
+    expect("string type outside ASCII", (1, 0), (counts["string type"], counts["string type ascii"]))
 
 
 def test_main(m, path):
@@ -517,7 +564,7 @@ def test_main(m, path):
         expect("main exit", 0, done.returncode)
         out = done.stdout.decode("utf-8")
         for line in ["## Name comparison", "| Pairs of certificate and issuer candidate | 13 |",
-                     "| Files not read as a certificate | 1 |", "| letter-case | root | case or white space | equal |"]:
+                     "| Files not read by the name comparison | 1 |", "| letter-case | root | case or white space | equal |"]:
             if line not in out.splitlines():
                 failures.append(f"main: {line!r} missing")
         done = subprocess.run([sys.executable, "-I", path], capture_output=True, check=False)
@@ -526,6 +573,7 @@ def test_main(m, path):
 
 def test_mutations(m):
     seeds = [der for der in corpus().values() if der.startswith(b"\x30")]
+    mutated = list(corpus().items())
     rng = random.Random(271)
     for count in range(int(os.environ.get("CERTIFICATES_IN_USE_MUTATIONS", "30000"))):
         data = bytearray(rng.choice(seeds))
@@ -540,6 +588,8 @@ def test_mutations(m):
                 data[at:at] = bytes(rng.randrange(256) for _ in range(rng.randint(1, 4)))
             else:
                 data[at:at] = b"\x84\xff\xff\xff"
+        if count % 50 == 0:
+            mutated.append((f"mutation {count}", bytes(data)))
         try:
             read = m.read_certificate(bytes(data))
         except m.Unreadable:
@@ -553,6 +603,11 @@ def test_mutations(m):
         except Exception as error:
             failures.append(f"mutation {count}, comparison: {error!r}\n{bytes(data)!r}")
             return
+    # The counts over the certificates and a share of the mutations.
+    try:
+        m.section(m.count(mutated))
+    except Exception as error:
+        failures.append(f"counts over the mutations: {error!r}")
 
 
 def main(arguments):
