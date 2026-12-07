@@ -174,10 +174,10 @@ impl Prepared {
     /// data.
     ///
     /// It is meant for the format crates, not for callers, which receive
-    /// a `Prepared` from `prepare`. Phase 2 adds a constructor that also
-    /// takes the signer's public key, from which the message
-    /// representative of FIPS 204 is computed for ML-DSA (ADR-0029,
-    /// decision 4).
+    /// a `Prepared` from `prepare`. A constructor that also takes the
+    /// signer's public key, from which the message representative of
+    /// FIPS 204 is computed for ML-DSA (ADR-0029, decision 4), can be
+    /// added beside it without a breaking change.
     ///
     /// # Errors
     ///
@@ -300,8 +300,12 @@ pub trait Signer {
 /// (ADR-0026, decision 2).
 ///
 /// The level reached can be lower than the level requested, only where
-/// the context accepts it (ADR-0017, rule 7). More levels may be added
-/// before 1.0, such as LTA in phase 3.
+/// the context accepts it (ADR-0017, rule 7). More levels, such as LTA,
+/// can be added without a breaking change.
+///
+/// One type serves every format. A format that does not implement a
+/// level refuses a request for it as not supported
+/// ([`ErrorKind::NotSupported`](crate::ErrorKind::NotSupported)).
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SignatureLevel {
@@ -323,8 +327,8 @@ pub enum SignatureLevel {
 ///
 /// `SignedObject` is `#[non_exhaustive]` and has no public field, so that
 /// the algorithm inventory of ADR-0029, decision 6, and the statement of
-/// conformance to the profile of decision 5 can be added in phase 2
-/// without a breaking change. It is read through methods:
+/// conformance to the profile of decision 5 can be added later without
+/// a breaking change. It is read through methods:
 ///
 /// ```
 /// # use sigillum_pki::{SignatureLevel, SignedObject};
@@ -359,8 +363,9 @@ impl SignedObject {
     ///
     /// It is meant for the format crates, not for callers, which receive
     /// a `SignedObject` from `assemble`, `resume` or
-    /// [`sign_with`]. Phase 2 adds a constructor that also takes the
-    /// algorithm inventory of ADR-0029, decision 6.
+    /// [`sign_with`]. A constructor that also takes the algorithm
+    /// inventory of ADR-0029, decision 6, can be added beside it without
+    /// a breaking change.
     #[must_use]
     pub const fn new(object: Vec<u8>, level: SignatureLevel) -> Self {
         Self { object, level }
