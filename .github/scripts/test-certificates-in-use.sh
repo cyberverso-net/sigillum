@@ -404,6 +404,33 @@ subject=$(openssl x509 -in "$root/testdata/pki/signer-p256.pem" -noout -subject 
 issuer=$(openssl x509 -in "$root/testdata/pki/signer-p256.pem" -noout -issuer -nameopt RFC2253 | sed 's/^issuer= *//')
 contains "refused signer" "$report" "| Mozilla | $(sha signer-p256) | $subject | $issuer |"
 contains "refused file" "$report" "| Mozilla | $(printf x | sha256 | cut -c1-64) | not read by OpenSSL | not read by OpenSSL |"
+# The name comparison of ADR-0032: the RSA CA pairs with the root CA, and
+# each certificate written here with itself when OpenSSL gives it an
+# authority key identifier; every name is equal octet for octet. The file
+# that is not a certificate is not read.
+pairs=1
+for file in "$scratch/bar.der" "$scratch/empty.der"; do
+  if [ -n "$(openssl x509 -inform DER -in "$file" -noout -ext authorityKeyIdentifier 2> /dev/null)" ]; then
+    pairs=$((pairs + 1))
+  fi
+done
+contains "name comparison heading" "$report" "## Name comparison"
+contains "name comparison files" "$report" "| Files not read as a certificate | 1 |"
+contains "name comparison pairs" "$report" "| Pairs of certificate and issuer candidate | $pairs |"
+contains "name comparison equal" "$report" "| Names equal octet for octet | $pairs |"
+contains "name comparison other" "$report" "| Names that differ otherwise | 0 |"
+contains "name comparison undetermined" "$report" "| Comparisons that the rule of ADR-0032 gives as undetermined | 0 |"
+# The counts are informational: when they cannot be computed, the report
+# says so and the run goes on.
+mkdir -p "$scratch/broken"
+printf '#!/bin/sh\nexit 1\n' > "$scratch/broken/python3"
+chmod +x "$scratch/broken/python3"
+if PATH="$scratch/broken:$PATH" "$script" report "$run" "$run/decoded.tsv" > "$scratch/broken.md" 2> /dev/null; then
+  contains "name comparison not computed" "$scratch/broken.md" "The name comparison counts could not be computed"
+  contains "report without the name comparison" "$scratch/broken.md" "| All sources, distinct | | | 6 | 4 |"
+else
+  fail "report with a broken name comparison failed"
+fi
 # A certificate missing from the decoded list is a broken run.
 grep -v "$(sha root-ca)" "$run/decoded.tsv" > "$run/partial.tsv"
 if "$script" report "$run" "$run/partial.tsv" > /dev/null 2>&1; then
@@ -413,6 +440,10 @@ fi
 # The reader of XML, over mutations of the lists written here.
 python3 -I "$here/test-certificates-in-use-xml.py" "$here/certificates-in-use-xml.py" \
   "$scratch/lotl.xml" "$lists/lotl.xml" "$run/sources/AA.xml" || fail "mutations of the lists"
+
+# The name comparison counts, over names and certificates built by the
+# test.
+python3 -I "$here/test-certificates-in-use-names.py" "$here/certificates-in-use-names.py" || fail "name comparison counts"
 
 # Nesting up to 64 elements is read, deeper is refused.
 for depth in 64 65; do

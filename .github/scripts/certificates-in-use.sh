@@ -34,16 +34,19 @@
 #     certificate is found at all.
 #   certificates-in-use.sh report <directory> <decoded>
 #     Prints the report in Markdown, from <decoded>, the output of the
-#     example decode_certificates of sigillum-pki over the certificates.
-#     Fails when a certificate is missing from <decoded>.
+#     example decode_certificates of sigillum-pki over the certificates,
+#     with the name comparison counts of ADR-0032 that
+#     certificates-in-use-names.py gives. Fails when a certificate is
+#     missing from <decoded>; never fails on the name comparison counts.
 #
 # A trusted list is read as XML by certificates-in-use-xml.py, with the
 # expat parser of Python: one that is not well-formed or that declares a
 # document type is not read.
 #
-# Exits with 2 on a usage error. Requires python3 for pointers, fetch and
-# extract, curl for fetch, and openssl for report, which reads the
-# subject and the issuer of refused certificates.
+# Exits with 2 on a usage error. Requires python3 for pointers, fetch,
+# extract and the name comparison counts of report, curl for fetch, and
+# openssl for report, which reads the subject and the issuer of refused
+# certificates.
 set -euo pipefail
 # sort, uniq, comm and join compare octets alike.
 export LC_ALL=C
@@ -242,6 +245,23 @@ name() {
   cell "${text:-empty}"
 }
 
+# names <certificates>: the section of the name comparison counts of
+# ADR-0032, from certificates-in-use-names.py. The counts are
+# informational: when they cannot be computed, the section says so, the
+# error goes to standard error, and the report goes on.
+names() {
+  local section
+  if command -v python3 > /dev/null &&
+    section=$(python3 -I "$(dirname "${BASH_SOURCE[0]}")/certificates-in-use-names.py" "$1"); then
+    printf '%s\n' "$section"
+  else
+    echo "certificates-in-use.sh: the name comparison counts could not be computed" >&2
+    echo "## Name comparison"
+    echo
+    echo "The name comparison counts could not be computed: the log of the step gives the error."
+  fi
+}
+
 report() {
   local dir=$1 decoded=$2 table name location status count refused extra unreadable reason
   [ -f "$dir/malformed.tsv" ] || usage
@@ -312,6 +332,8 @@ report() {
     "$table/results" | sort | uniq -c | while read -r count kind; do
       echo "| $(cell "$kind") | $count |"
     done
+  echo
+  names "$dir/certificates"
   echo
   echo "## Refused certificates"
   awk -F '\t' '$3 == "refused" { print $4 "\t" $5 }' "$table/joined" | sort -u | while IFS=$'\t' read -r kind message; do

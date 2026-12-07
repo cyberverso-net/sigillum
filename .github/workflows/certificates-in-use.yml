@@ -8,7 +8,9 @@ name: Certificates in use
 # The job "Decode the certificates in use" is the only one of the
 # repository that fetches third-party certificates, and only on a schedule
 # or on demand; the decoder and its tests run offline. It is
-# informational: refusals do not fail it, only a broken run does.
+# informational: refusals do not fail it, only a broken run does. The
+# report also gives the name comparison counts of ADR-0032, decision 9,
+# which never fail it.
 # The certificates exist only on the runner and in the report artefact;
 # none is committed.
 #
