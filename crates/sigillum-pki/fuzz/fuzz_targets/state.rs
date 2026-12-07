@@ -137,7 +137,8 @@ fn visit_identifiers(data: &[u8]) {
 }
 
 /// Parses checked contents octets with `const-oid`, then formats the
-/// identifier and iterates its arcs, each below 2^28.
+/// identifier and iterates its arcs, each of which must be the
+/// matching component of the dotted form.
 fn format_and_iterate(contents: &[u8]) {
     if check_object_identifier(contents).is_err() {
         return;
@@ -148,7 +149,7 @@ fn format_and_iterate(contents: &[u8]) {
     let text = oid.to_string();
     let arcs: Vec<u32> = oid.arcs().collect();
     assert_eq!(text.split('.').count(), arcs.len());
-    for arc in arcs {
-        assert!(arc < 1 << 28, "{text}");
+    for (arc, part) in arcs.iter().zip(text.split('.')) {
+        assert_eq!(part, arc.to_string(), "{text}");
     }
 }

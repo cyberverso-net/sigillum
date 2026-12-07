@@ -635,14 +635,14 @@ fn the_length_walk_runs_before_decoding() -> TestResult {
         assert!(refused.is_some_and(|error| error.location().is_some()));
     }
     // What the walk refuses as not supported, an object identifier with an
-    // arc of 2^28 or a tag number of more than four octets, is not a
+    // arc of 2^32 or a tag number of more than four octets, is not a
     // state, which holds neither.
     let cases = [
         written(
             b"test",
             &[1],
             &[0],
-            &[tlv(0x06, &[0x2a, 0x81, 0x80, 0x80, 0x80, 0x00])],
+            &[tlv(0x06, &[0x2a, 0x90, 0x80, 0x80, 0x80, 0x00])],
         ),
         written(
             b"test",

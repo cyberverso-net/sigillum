@@ -132,12 +132,12 @@ fn the_corpus_is_accepted_as_it_is_and_once_encoded_again() -> TestResult {
     Ok(())
 }
 
-/// The DIV-2 fixture of `docs/design/divergences.md`, whose
-/// certificatePolicies extension the walk refuses as not supported.
-const LARGE_POLICY_ARC: &str = "pki/signer-large-policy-arc.pem";
+/// The DIV-2 fixture of `docs/design/divergences.md`, whose extended key
+/// usage extension the walk refuses as not supported.
+const TOO_LARGE_PURPOSE_ARC: &str = "pki/signer-too-large-purpose-arc.pem";
 
-/// id-ce-certificatePolicies (RFC 5280, section 4.2.1.4).
-const CERTIFICATE_POLICIES: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.32");
+/// id-ce-extKeyUsage (RFC 5280, section 4.2.1.12).
+const EXTENDED_KEY_USAGE: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.37");
 
 #[test]
 fn certificates_and_crls_encoded_by_x509_cert_are_accepted() -> TestResult {
@@ -165,14 +165,19 @@ fn certificates_and_crls_encoded_by_x509_cert_are_accepted() -> TestResult {
             {
                 let value = extension.extn_value.as_bytes();
                 let result = check(value, &Limits::new());
-                if path.ends_with(LARGE_POLICY_ARC) && extension.extn_id == CERTIFICATE_POLICIES {
-                    // The DIV-2 fixture: its policy identifier, at offset 4
-                    // of the extnValue, has the arc 2^28, a subidentifier
-                    // of five octets (ADR-0024, rule 4.4).
+                if path.ends_with(TOO_LARGE_PURPOSE_ARC) && extension.extn_id == EXTENDED_KEY_USAGE
+                {
+                    // The DIV-2 fixture: its key purpose, at offset 2 of
+                    // the extnValue, has the arc 2^32, a subidentifier of
+                    // five octets whose first octet is 0x90 (ADR-0024,
+                    // rule 4.4, and its note of 2026-12-07). The policy
+                    // arc 2^28 of pki/signer-large-policy-arc and the key
+                    // purpose arc 2^32 - 1 of
+                    // pki/signer-largest-purpose-arc are accepted.
                     large_arcs += 1;
                     assert_eq!(
                         result.map_err(|e| (e.kind(), e.location().cloned())),
-                        Err((ErrorKind::NotSupported, Some(Location::Offset(4)))),
+                        Err((ErrorKind::NotSupported, Some(Location::Offset(2)))),
                         "{}",
                         path.display()
                     );
@@ -214,7 +219,7 @@ fn value() -> impl Strategy<Value = Vec<u8>> {
         (
             0..=2u32,
             0..40u32,
-            proptest::collection::vec(0..(1u32 << 28), 0..8)
+            proptest::collection::vec(0..=u32::MAX, 0..8)
         )
             .prop_map(|(first, second, rest)| {
                 let arcs = [first, second].into_iter().chain(rest);

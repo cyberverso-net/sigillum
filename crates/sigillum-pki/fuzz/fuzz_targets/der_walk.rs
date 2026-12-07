@@ -120,7 +120,8 @@ fn visit(any: &Any) {
 
 /// Parses checked contents octets with `const-oid`, then formats the
 /// identifier and iterates its arcs (ADR-0024, rule 4.7). Every arc is
-/// below 2^28, which the check of four octets per subidentifier ensures.
+/// the matching component of the dotted form, and below 2^32, which the
+/// content check of the walk ensures.
 fn format_and_iterate(contents: &[u8]) {
     let Ok(oid) = ConstOid::from_bytes(contents) else {
         return;
@@ -130,7 +131,7 @@ fn format_and_iterate(contents: &[u8]) {
     let arcs: Vec<u32> = oid.arcs().collect();
     assert!(arcs.len() >= 2);
     assert_eq!(text.split('.').count(), arcs.len());
-    for arc in arcs.iter().skip(1) {
-        assert!(*arc < 1 << 28, "{text}");
+    for (arc, part) in arcs.iter().zip(text.split('.')) {
+        assert_eq!(part, arc.to_string(), "{text}");
     }
 }

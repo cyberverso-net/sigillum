@@ -981,13 +981,13 @@ fn an_empty_relative_distinguished_name_is_malformed() -> TestResult {
 
 #[test]
 fn attribute_types_go_through_object_identifier() -> TestResult {
-    // An arc of 2^28 in an attribute type is not supported (DIV-2); the
+    // An arc of 2^32 in an attribute type is not supported (DIV-2); the
     // walk refuses it first.
     let mut parts = Parts::valid();
     parts.subject = seq(&[&tlv(
         0x31,
         &seq(&[
-            &tlv(0x06, &[0x2b, 0x81, 0x80, 0x80, 0x80, 0x00]),
+            &tlv(0x06, &[0x2b, 0x90, 0x80, 0x80, 0x80, 0x00]),
             &utf8("x"),
         ]),
     )]);
@@ -1102,10 +1102,10 @@ fn every_recognised_extension_value_is_walked() -> TestResult {
             u64::try_from(at)?
         )]
     );
-    // An object identifier with an arc of 2^28 in it, as in the policies
-    // of pki/signer-large-policy-arc, is not supported (DIV-2) in the
-    // value of a recognised extension, here a key purpose.
-    let large = seq(&[&tlv(0x06, &[0x2b, 0x06, 0x81, 0x80, 0x80, 0x80, 0x00])]);
+    // An object identifier with an arc of 2^32 in it, as in the extended
+    // key usage of pki/signer-arc-above-limit, is not supported (DIV-2) in
+    // the value of a recognised extension, here a key purpose.
+    let large = seq(&[&tlv(0x06, &[0x2b, 0x06, 0x90, 0x80, 0x80, 0x80, 0x00])]);
     let parts = Parts::valid().with_extension(4, extension(EKU, false, &large));
     let der = parts.der();
     let error = Certificate::from_der(&der, &Limits::new())
@@ -1479,11 +1479,35 @@ fn general_names_are_converted() -> TestResult {
     assert!(matches!(registered, GeneralName::RegisteredId(id)
         if Some(id) == ObjectIdentifier::known("1.3.6.1.4.1.32473.3").as_ref()));
     // A registeredID under its implicit tag is checked as the walk checks
-    // object identifiers (ADR-0024, rule 4.4).
+    // object identifiers (ADR-0024, rule 4.4): 1.3.2^32 - 1, at the bound,
+    // is accepted.
+    let largest = [0x2b, 0x8f, 0xff, 0xff, 0xff, 0x7f];
+    let point = seq(&[&tlv(0xa0, &tlv(0xa0, &tlv(0x88, &largest)))]);
+    let parts = Parts::valid().with_extension(5, extension(CRLDP, false, &crldp_value(&[point])));
+    let certificate = parts.decode()?;
+    let names: Vec<&GeneralName> = certificate
+        .crl_distribution_points()
+        .ok_or("none")?
+        .iter()
+        .filter_map(|point| match point.distribution_point() {
+            Some(DistributionPointName::FullName(names)) => names.first(),
+            _ => None,
+        })
+        .collect();
+    assert!(matches!(names.as_slice(), [GeneralName::RegisteredId(id)]
+        if Some(id) == ObjectIdentifier::known("1.3.4294967295").as_ref()));
     for (contents, kind) in [
         (vec![0x2b, 0x80, 0x01], ErrorKind::Malformed),
         (
-            vec![0x2b, 0x81, 0x80, 0x80, 0x80, 0x00],
+            vec![0x2b, 0x80, 0x80, 0x80, 0x80, 0x01],
+            ErrorKind::Malformed,
+        ),
+        (
+            vec![0x2b, 0x90, 0x80, 0x80, 0x80, 0x00],
+            ErrorKind::NotSupported,
+        ),
+        (
+            vec![0x2b, 0x81, 0x80, 0x80, 0x80, 0x80, 0x00],
             ErrorKind::NotSupported,
         ),
     ] {

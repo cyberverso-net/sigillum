@@ -1,5 +1,6 @@
 //! The certificates of the corpus under `testdata/pki`: every one decodes,
-//! except the DIV-2 fixture, its issuer is the subject of the certificate
+//! except the DIV-2 fixture, which is not supported, its issuer is the
+//! subject of the certificate
 //! that `testdata/manifest.toml` links as its issuer, and its fields are
 //! those that OpenSSL reads.
 //!
@@ -28,8 +29,16 @@ const VARIABLE: &str = "SIGILLUM_PKI_OPENSSL";
 /// The variable that, set to `1`, makes a missing program a failure.
 const REQUIRED: &str = "SIGILLUM_PKI_OPENSSL_REQUIRED";
 
-/// The DIV-2 fixture, whose certificate policies hold an arc of 2^28.
+/// The fixture whose certificate policies hold an arc of 2^28, supported
+/// since #270.
 const LARGE_POLICY_ARC: &str = "pki/signer-large-policy-arc";
+
+/// The DIV-2 fixture, whose extended key usage holds an arc of 2^32.
+const TOO_LARGE_PURPOSE_ARC: &str = "pki/signer-too-large-purpose-arc";
+
+/// The fixture at the bound of DIV-2, whose extended key usage holds an
+/// arc of 2^32 - 1.
+const LARGEST_PURPOSE_ARC: &str = "pki/signer-largest-purpose-arc";
 
 fn testdata() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata")
@@ -99,10 +108,13 @@ fn der_of(path: &Path) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     blocks.pop().ok_or_else(|| "no PEM block".into())
 }
 
-/// Every certificate of the manifest, decoded.
+/// Every certificate of the manifest, decoded, except the DIV-2 fixture.
 fn decoded() -> Result<BTreeMap<String, (Entry, Certificate)>, Box<dyn std::error::Error>> {
     let mut certificates = BTreeMap::new();
     for entry in manifest()? {
+        if entry.id == TOO_LARGE_PURPOSE_ARC {
+            continue;
+        }
         let der = der_of(&entry.path)?;
         let certificate = Certificate::from_der(&der, &Limits::new())
             .map_err(|error| format!("{}: {error}", entry.id))?;
@@ -118,9 +130,9 @@ fn known(text: &str) -> Result<ObjectIdentifier, String> {
 #[test]
 fn every_certificate_of_the_corpus_decodes() -> TestResult {
     let entries = manifest()?;
-    assert_eq!(entries.len(), 34);
+    assert_eq!(entries.len(), 36);
     let certificates = decoded()?;
-    assert_eq!(certificates.len(), 34);
+    assert_eq!(certificates.len(), 35);
     for (entry, certificate) in certificates.values() {
         let der = der_of(&entry.path)?;
         assert_eq!(certificate.as_der(), der.as_slice(), "{}", entry.id);
@@ -133,14 +145,54 @@ fn every_certificate_of_the_corpus_decodes() -> TestResult {
 }
 
 #[test]
-fn the_div_2_fixture_is_accepted_with_its_policies_unread() -> TestResult {
-    // Its identifier with an arc of 2^28 lies in the certificate policies,
-    // which sigillum does not recognise: their value is kept as octets,
-    // and is well-formed, so nothing is recorded.
+fn the_div_2_fixture_is_not_supported() -> TestResult {
+    // Its key purpose has the arc 2^32, which the walk refuses in the
+    // value of the extended key usage, an extension that sigillum reads
+    // (ADR-0024, rule 4, and its note of 2026-12-07).
+    let entry = manifest()?
+        .into_iter()
+        .find(|entry| entry.id == TOO_LARGE_PURPOSE_ARC)
+        .ok_or("no DIV-2 fixture")?;
+    let der = der_of(&entry.path)?;
+    let error = Certificate::from_der(&der, &Limits::new())
+        .err()
+        .ok_or("the DIV-2 fixture is accepted")?;
+    assert_eq!(error.kind(), ErrorKind::NotSupported);
+    assert_eq!(
+        error.message(),
+        "an object identifier subidentifier is 2^32 or more"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_boundary_fixture_of_div_2_is_decoded() -> TestResult {
+    // Its key purpose has the arc 2^32 - 1, the largest that sigillum
+    // supports, and is decoded with it.
+    let certificates = decoded()?;
+    let (_, certificate) = certificates
+        .get(LARGEST_PURPOSE_ARC)
+        .ok_or("no boundary fixture")?;
+    let purpose = known("1.3.6.1.4.1.32473.1.4.4294967295")?;
+    assert_eq!(
+        certificate
+            .extended_key_usage()
+            .map(<[ObjectIdentifier]>::to_vec),
+        Some(vec![purpose])
+    );
+    assert!(certificate.deviations().is_empty());
+    Ok(())
+}
+
+#[test]
+fn the_large_policy_arc_fixture_is_accepted_with_its_policies_unread() -> TestResult {
+    // Its identifier with an arc of 2^28, supported since #270, lies in
+    // the certificate policies, which sigillum does not recognise: their
+    // value is kept as octets, and is well-formed, so nothing is recorded.
     let entry = manifest()?
         .into_iter()
         .find(|entry| entry.id == LARGE_POLICY_ARC)
-        .ok_or("no DIV-2 fixture")?;
+        .ok_or("no fixture with the policy arc 2^28")?;
     let der = der_of(&entry.path)?;
     let certificate = Certificate::from_der(&der, &Limits::new())?;
     assert_eq!(certificate.as_der(), der.as_slice());
@@ -172,7 +224,7 @@ fn each_issuer_is_the_subject_of_the_linked_issuer() -> TestResult {
             entry.id
         );
     }
-    assert_eq!(linked, 33);
+    assert_eq!(linked, 34);
     // The Ed25519 key of small order of DIV-8 is refused when it is used
     // to verify, not when the certificate is decoded.
     assert!(certificates.contains_key("pki/signer-ed25519-small-order"));
@@ -453,6 +505,10 @@ fn own_fields(
         let names = [
             ("1.3.6.1.5.5.7.3.9", "OCSP Signing"),
             ("1.3.6.1.5.5.7.3.8", "Time Stamping"),
+            (
+                "1.3.6.1.4.1.32473.1.4.4294967295",
+                "1.3.6.1.4.1.32473.1.4.4294967295",
+            ),
         ];
         let mut text = Vec::new();
         for purpose in purposes {

@@ -38,9 +38,17 @@ pub enum Role {
     /// implementation knows, [`super::issue::UNKNOWN_CRITICAL_EXTENSION`].
     SignerWithUnknownCriticalExtension,
     /// An end-entity signing certificate with a policy identifier whose
-    /// last arc is 2^28, [`super::issue::LARGE_ARC_POLICIES`]: the DIV-2
-    /// fixture.
+    /// last arc is 2^28, [`super::issue::LARGE_ARC_POLICIES`], which
+    /// sigillum supports since `const-oid` 0.10.3.
     SignerWithLargePolicyArc,
+    /// An end-entity signing certificate with a key purpose whose last arc
+    /// is 2^32 - 1, [`super::issue::LARGEST_ARC_PURPOSES`]: the boundary of
+    /// DIV-2.
+    SignerWithLargestPurposeArc,
+    /// An end-entity signing certificate with a key purpose whose last arc
+    /// is 2^32, [`super::issue::TOO_LARGE_ARC_PURPOSES`]: the DIV-2
+    /// fixture.
+    SignerWithTooLargePurposeArc,
     /// A timestamping authority.
     TimeStamping,
     /// A delegated OCSP responder.
@@ -304,7 +312,7 @@ pub(super) const fn ca(
 
 /// Every certificate of the test PKI, each issuer before the certificates
 /// it issues.
-pub const CERTIFICATES: [CertSpec; 34] = [
+pub const CERTIFICATES: [CertSpec; 36] = [
     CertSpec {
         issuer: None,
         role: Role::Root,
@@ -621,7 +629,7 @@ pub const CERTIFICATES: [CertSpec; 34] = [
     CertSpec {
         role: Role::SignerWithLargePolicyArc,
         notes: Some(
-            "Its non-critical certificatePolicies extension holds one policy, 1.3.6.1.4.1.32473.1.3.268435456, whose last arc is 2^28, a subidentifier of five octets (ITU-T X.690 (02/2021), clause 8.19). The certificate is otherwise valid, so DSS 6.5.1 is predicted to accept the identifier and give PASSED, which the fixture verification with DSS is to confirm. sigillum does not support an object identifier with an arc of 2^28 or more (ADR-0024, rule 4; DIV-2 in docs/design/divergences.md), but it does not recognise the certificatePolicies extension and keeps its value as octets without reading it (ADR-0028, decision 2), so the identifier is not refused here, and sigillum is to give PASSED too.",
+            "Its non-critical certificatePolicies extension holds one policy, 1.3.6.1.4.1.32473.1.3.268435456, whose last arc is 2^28, a subidentifier of five octets (ITU-T X.690 (02/2021), clause 8.19). The certificate is otherwise valid, so DSS 6.5.1 is predicted to accept the identifier and give PASSED. sigillum supports arcs up to 2^32 - 1 since const-oid 0.10.3 (ADR-0024, note of 2026-12-07), and it does not recognise the certificatePolicies extension, whose value it keeps as octets without reading it (ADR-0028, decision 2), so it is to give PASSED too.",
         ),
         ..signer(
             "signer-large-policy-arc",
@@ -631,6 +639,36 @@ pub const CERTIFICATES: [CertSpec; 34] = [
             Sig::EcdsaSha384,
             0x120C,
             "End-entity signing certificate with a policy identifier whose last arc is 2^28.",
+        )
+    },
+    CertSpec {
+        role: Role::SignerWithLargestPurposeArc,
+        notes: Some(
+            "Its non-critical extended key usage extension holds one key purpose, 1.3.6.1.4.1.32473.1.4.4294967295, whose last arc is 2^32 - 1, a subidentifier of five octets whose first octet is 0x8f (ITU-T X.690 (02/2021), clause 8.19). It is the largest arc that sigillum supports (ADR-0024, note of 2026-12-07), the boundary of DIV-2 in docs/design/divergences.md. sigillum reads the extended key usage and decodes the identifier. The certificate is otherwise valid, so DSS 6.5.1 and sigillum are both predicted to give PASSED, which the fixture verification with DSS is to confirm for DSS.",
+        ),
+        ..signer(
+            "signer-largest-purpose-arc",
+            "sigillum test signer with largest purpose arc",
+            P256,
+            "ca-ecdsa",
+            Sig::EcdsaSha384,
+            0x120D,
+            "End-entity signing certificate with a key purpose whose last arc is 2^32 - 1.",
+        )
+    },
+    CertSpec {
+        role: Role::SignerWithTooLargePurposeArc,
+        notes: Some(
+            "Its non-critical extended key usage extension holds one key purpose, 1.3.6.1.4.1.32473.1.4.4294967296, whose last arc is 2^32, a subidentifier of five octets whose first octet is 0x90 (ITU-T X.690 (02/2021), clause 8.19). The certificate is otherwise valid, so DSS 6.5.1 is predicted to accept the identifier and give PASSED, which the fixture verification with DSS is to confirm. sigillum reads the extended key usage and does not support an object identifier with an arc of 2^32 or more: it reports INDETERMINATE with \"not supported\" (ADR-0024, rule 4), a class 3 divergence recorded as DIV-2 in docs/design/divergences.md.",
+        ),
+        ..signer(
+            "signer-too-large-purpose-arc",
+            "sigillum test signer with too large purpose arc",
+            P256,
+            "ca-ecdsa",
+            Sig::EcdsaSha384,
+            0x120E,
+            "End-entity signing certificate with a key purpose whose last arc is 2^32.",
         )
     },
     CertSpec {

@@ -754,10 +754,10 @@ fn the_original_is_checked_before_a_refusal_is_not_supported() {
     }
 }
 
-/// The object identifier `1.2.268435456`, whose arc of 2^28 the walk does
-/// not support (DIV-2).
+/// The object identifier `1.2.4294967296`, whose arc of 2^32 the walk
+/// does not support (DIV-2).
 fn large_arc() -> Vec<u8> {
-    tlv(0x06, &[0x2a, 0x81, 0x80, 0x80, 0x80, 0x00])
+    tlv(0x06, &[0x2a, 0x90, 0x80, 0x80, 0x80, 0x00])
 }
 
 /// `2.999.3`, which const-oid does not parse.
@@ -791,7 +791,7 @@ fn an_identifier_the_walk_does_not_support_hides_no_malformed_value() {
     parts.subject = seq(&[&tlv(0x31, &seq(&[&large_arc(), &tlv(0x0c, b"x")]))]);
     assert_eq!(
         parts.decode().err().map(|e| e.message()),
-        Some("an object identifier subidentifier has more than four octets")
+        Some("an object identifier subidentifier is 2^32 or more")
     );
     parts
         .extensions
@@ -987,10 +987,10 @@ fn the_bound_on_values_comes_before_any_substitution() {
         .extensions
         .push(extension("1.3.6.1.4.1.32473.9", &tlv(0x30, &contents)));
     assert!(Certificate::from_der(&parts.der(), &large()).is_ok());
-    // Many distinct identifiers 1.2.(2^28 + n) in one shallow extension.
+    // Many distinct identifiers 1.2.(2^32 + n) in one shallow extension.
     let mut contents = Vec::new();
-    for n in 0..5000u32 {
-        let arc = (1u32 << 28) + n;
+    for n in 0..5000u64 {
+        let arc = (1u64 << 32) + n;
         let mut octets = vec![0x2a];
         let mut groups = Vec::new();
         let mut rest = arc;
@@ -1075,7 +1075,7 @@ fn the_original_extension_value_is_checked_before_its_stand_ins() {
     // form below 128.
     assert_eq!(
         in_extension(&[
-            0x30, 0x09, 0x06, 0x81, 0x06, 0x2a, 0x81, 0x80, 0x80, 0x80, 0x00
+            0x30, 0x09, 0x06, 0x81, 0x06, 0x2a, 0x90, 0x80, 0x80, 0x80, 0x00
         ]),
         Some(ErrorKind::Malformed)
     );
@@ -1117,10 +1117,10 @@ fn a_serial_number_of_21_octets_without_a_leading_zero_is_not_supported() {
     assert_eq!(kind(&parts), None);
 }
 
-/// `registeredID` `1.2.268435456`, under its implicit tag `[8]`, which
+/// `registeredID` `1.2.4294967296`, under its implicit tag `[8]`, which
 /// the walk does not see and the conversion does not support.
 fn large_registered_id() -> Vec<u8> {
-    tlv(0x88, &[0x2a, 0x81, 0x80, 0x80, 0x80, 0x00])
+    tlv(0x88, &[0x2a, 0x90, 0x80, 0x80, 0x80, 0x00])
 }
 
 /// A directoryName whose only relative distinguished name is empty.

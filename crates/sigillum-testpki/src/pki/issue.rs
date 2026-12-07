@@ -78,6 +78,41 @@ pub const LARGE_ARC_POLICIES: [u8; 21] = [
     0x81, 0x80, 0x80, 0x80, 0x00,
 ];
 
+/// The value of the extended key usage extension of
+/// `pki/signer-largest-purpose-arc`, the boundary of DIV-2 in
+/// `docs/design/divergences.md`: one key purpose,
+/// `1.3.6.1.4.1.32473.1.4.4294967295`, under the arc
+/// `1.3.6.1.4.1.32473.1.4` of [`TEST_ARC`] (RFC 5280, section 4.2.1.12).
+///
+/// The bytes are written by hand, as for [`LARGE_ARC_POLICIES`]:
+/// `const-oid` 0.9.6, which this crate uses, refuses the arc 2^32 - 1 in
+/// DER and mishandles it in dotted text (ADR-0024).
+///
+/// - `30 11`: ExtKeyUsageSyntax, a SEQUENCE of 17 octets.
+/// - `06 0f`: the KeyPurposeId, an OBJECT IDENTIFIER of 15 contents
+///   octets:
+///   - `2b 06 01 04 01 81 fd 59 01`: 1.3.6.1.4.1.32473.1, as in
+///     [`LARGE_ARC_POLICIES`];
+///   - `04`: the arc 4;
+///   - `8f ff ff ff 7f`: 4294967295 = 2^32 - 1, that is 15 * 128^4 plus
+///     127 * (128^3 + 128^2 + 128 + 1), the largest subidentifier of five
+///     octets that is below 2^32.
+pub const LARGEST_ARC_PURPOSES: [u8; 19] = [
+    0x30, 0x11, 0x06, 0x0f, 0x2b, 0x06, 0x01, 0x04, 0x01, 0x81, 0xfd, 0x59, 0x01, 0x04, 0x8f, 0xff,
+    0xff, 0xff, 0x7f,
+];
+
+/// The value of the extended key usage extension of the DIV-2 fixture of
+/// `docs/design/divergences.md`, `pki/signer-too-large-purpose-arc`: one
+/// key purpose, `1.3.6.1.4.1.32473.1.4.4294967296`, encoded as
+/// [`LARGEST_ARC_PURPOSES`] but for its last subidentifier, `90 80 80 80
+/// 00`: 4294967296 = 2^32 = 16 * 128^4, the smallest subidentifier of
+/// five octets that is not below 2^32.
+pub const TOO_LARGE_ARC_PURPOSES: [u8; 19] = [
+    0x30, 0x11, 0x06, 0x0f, 0x2b, 0x06, 0x01, 0x04, 0x01, 0x81, 0xfd, 0x59, 0x01, 0x04, 0x90, 0x80,
+    0x80, 0x80, 0x00,
+];
+
 /// The issuer of a certificate: its specification, key and certificate.
 pub struct Issuer<'a> {
     /// The specification of the issuer's certificate.
@@ -149,8 +184,10 @@ pub(super) fn spki_of(key: &KeyPair) -> Result<SubjectPublicKeyInfoOwned, PkiErr
 /// - Basic constraints, critical, in CA certificates (RFC 5280,
 ///   section 4.2.1.9).
 /// - Extended key usage (RFC 5280, section 4.2.1.12): `id-kp-timeStamping`,
-///   critical, for the timestamping authority (RFC 3161, section 2.3), and
-///   `id-kp-OCSPSigning` for the OCSP responder (RFC 6960, section 4.2.2.2).
+///   critical, for the timestamping authority (RFC 3161, section 2.3),
+///   `id-kp-OCSPSigning` for the OCSP responder (RFC 6960, section 4.2.2.2),
+///   and, non-critical, [`LARGEST_ARC_PURPOSES`] and
+///   [`TOO_LARGE_ARC_PURPOSES`] for the cases of DIV-2.
 /// - CRL distribution points (RFC 5280, section 4.2.1.13) and authority
 ///   information access (RFC 5280, section 4.2.2.1), both non-critical,
 ///   except in the root.
@@ -187,7 +224,11 @@ fn extensions(
         }
         Role::Signer
         | Role::SignerWithUnknownCriticalExtension
-        | Role::SignerWithLargePolicyArc => KeyUsages::DigitalSignature | KeyUsages::NonRepudiation,
+        | Role::SignerWithLargePolicyArc
+        | Role::SignerWithLargestPurposeArc
+        | Role::SignerWithTooLargePurposeArc => {
+            KeyUsages::DigitalSignature | KeyUsages::NonRepudiation
+        }
         Role::SignerWithoutNonRepudiation | Role::TimeStamping | Role::OcspSigning => {
             KeyUsages::DigitalSignature.into()
         }
@@ -223,6 +264,21 @@ fn extensions(
             critical,
             &ExtendedKeyUsage(vec![purpose]),
         )?);
+    }
+    let large_purposes = match spec.role {
+        Role::SignerWithLargestPurposeArc => Some(&LARGEST_ARC_PURPOSES),
+        Role::SignerWithTooLargePurposeArc => Some(&TOO_LARGE_ARC_PURPOSES),
+        _ => None,
+    };
+    if let Some(value) = large_purposes {
+        // Non-critical, so that the certificate is valid for a verifier
+        // that does not process the key purpose (RFC 5280,
+        // section 4.2.1.12).
+        extensions.push(Extension {
+            extn_id: rfc5280::ID_CE_EXT_KEY_USAGE,
+            critical: false,
+            extn_value: OctetString::new(value.to_vec()).map_err(|_| PkiError::Encoding)?,
+        });
     }
     if let Some(issuer) = issuer {
         let crl = DistributionPoint {

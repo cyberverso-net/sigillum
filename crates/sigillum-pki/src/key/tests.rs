@@ -684,8 +684,8 @@ fn the_ecdsa_value_is_walked_at_the_der_depth_of_the_limits() -> TestResult {
         Some(ErrorKind::Malformed)
     );
     // An object identifier that the walk does not support, with an arc of
-    // 2^28, makes the value malformed, not unsupported.
-    let with_oid = tlv(0x30, &tlv(0x06, &[0x2a, 0x81, 0x80, 0x80, 0x80, 0x00]));
+    // 2^32, makes the value malformed, not unsupported.
+    let with_oid = tlv(0x30, &tlv(0x06, &[0x2a, 0x90, 0x80, 0x80, 0x80, 0x00]));
     assert_eq!(
         verify(S::Ecdsa(D::Sha256), &key, data, &with_oid),
         Some(ErrorKind::Malformed)

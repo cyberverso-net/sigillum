@@ -1088,9 +1088,9 @@ fn an_unrecognised_extension_value_is_kept_opaque() -> TestResult {
         tlv(0x09, &[0x00]),
         tlv(0x15, b"abc"),
         // Nesting beyond the depth limit, and an identifier with an arc
-        // of 2^28 (DIV-2): neither is read, so neither is refused.
+        // of 2^32 (DIV-2): neither is read, so neither is refused.
         deep,
-        tlv(0x06, &[0x2a, 0x81, 0x80, 0x80, 0x80, 0x00]),
+        tlv(0x06, &[0x2a, 0x90, 0x80, 0x80, 0x80, 0x00]),
         // More values than a certificate may hold: they are not decoded,
         // so they do not count.
         tlv(0x30, &[0x05, 0x00].repeat(Certificate::MAXIMUM_VALUES)),
