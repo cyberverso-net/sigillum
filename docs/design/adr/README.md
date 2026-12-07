@@ -69,4 +69,5 @@ When the lead maintainer accepts an ADR directly, without a *Proposed* stage, th
 | [0028](0028-classify-refused-certificate-encodings.md) | Classify refused certificate encodings as malformed or not supported | Accepted |
 | [0029](0029-adopt-a-staged-post-quantum-strategy.md) | Adopt a staged post-quantum strategy with named cryptographic profiles | Accepted |
 | [0030](0030-openssl-as-post-quantum-oracle.md) | Use OpenSSL and known-answer vectors as the oracle for the post-quantum stages | Proposed |
+| [0031](0031-post-quantum-backend-crates.md) | Use the RustCrypto crates for ML-DSA and ML-KEM, and choose the SLH-DSA crate before stage C | Proposed |
 

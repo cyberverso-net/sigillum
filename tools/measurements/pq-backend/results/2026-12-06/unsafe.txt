@@ -1,0 +1,446 @@
+repository tree: c5cf038c92d12794677777869302eab5634dc20f
+commit: 03b41b39123d0ebf8caa73cd001664967c5afb64
+cargo 1.100.1 (3acc79c0c 2026-11-05)
+
+== ml-dsa
+target: aarch64-apple-ios
+roots: ml-dsa 0.1.2
+crates in the tree: 22, of which absent from the baseline: 3
+tree: autocfg 1.5.1, block-buffer 0.12.1, cfg-if 1.0.5, cmov 0.5.4, const-oid 0.10.2, cpufeatures 0.3.1, crypto-common 0.2.2, ctutils 0.4.8, digest 0.11.3, hybrid-array 0.4.15, keccak 0.2.2, libc 0.2.191, ml-dsa 0.1.2, module-lattice 0.2.4, num-traits 0.2.19, rand_core 0.10.1, shake 0.1.0, signature 3.0.0, sponge-cursor 0.1.0, subtle 2.6.1, typenum 1.20.1, zeroize 1.9.1
+crate	version	before	run time	blocks	fns	impls	traits	externs	other	total
+block-buffer	0.12.1	run time	yes	18	3	0	0	0	0	21
+cmov	0.5.4	run time	yes	21	4	0	0	0	0	25
+const-oid	0.10.2	run time	yes	1	0	0	0	0	0	1
+cpufeatures	0.3.1	run time	yes	8	3	0	0	0	0	11
+hybrid-array	0.4.15	run time	yes	29	2	5	1	0	0	37
+keccak	0.2.2	run time	yes	4	6	0	0	0	0	10
+libc	0.2.191	run time	yes	159	622	10	0	0	8	799
+num-traits	0.2.19	run time	yes	1	0	0	0	0	0	1
+sponge-cursor	0.1.0	run time	yes	5	0	0	0	0	0	5
+subtle	2.6.1	run time	yes	2	0	0	0	0	0	2
+zeroize	1.9.1	run time	yes	15	2	0	0	0	0	17
+crates with unsafe, all: 11, unsafe 929
+crates with unsafe, run time: 11, unsafe 929
+crates with unsafe, new: 0, unsafe 0
+crates with unsafe, new at run time: 0, unsafe 0
+unresolved module declarations: 0
+digest: 0.11.3
+der: none
+
+== ml-dsa
+target: wasm32-unknown-unknown
+roots: ml-dsa 0.1.2
+crates in the tree: 20, of which absent from the baseline: 3
+tree: autocfg 1.5.1, block-buffer 0.12.1, cfg-if 1.0.5, cmov 0.5.4, const-oid 0.10.2, crypto-common 0.2.2, ctutils 0.4.8, digest 0.11.3, hybrid-array 0.4.15, keccak 0.2.2, ml-dsa 0.1.2, module-lattice 0.2.4, num-traits 0.2.19, rand_core 0.10.1, shake 0.1.0, signature 3.0.0, sponge-cursor 0.1.0, subtle 2.6.1, typenum 1.20.1, zeroize 1.9.1
+crate	version	before	run time	blocks	fns	impls	traits	externs	other	total
+block-buffer	0.12.1	run time	yes	18	3	0	0	0	0	21
+cmov	0.5.4	run time	yes	21	4	0	0	0	0	25
+const-oid	0.10.2	run time	yes	1	0	0	0	0	0	1
+hybrid-array	0.4.15	run time	yes	29	2	5	1	0	0	37
+keccak	0.2.2	run time	yes	4	6	0	0	0	0	10
+num-traits	0.2.19	run time	yes	1	0	0	0	0	0	1
+sponge-cursor	0.1.0	run time	yes	5	0	0	0	0	0	5
+subtle	2.6.1	run time	yes	2	0	0	0	0	0	2
+zeroize	1.9.1	run time	yes	15	2	0	0	0	0	17
+crates with unsafe, all: 9, unsafe 119
+crates with unsafe, run time: 9, unsafe 119
+crates with unsafe, new: 0, unsafe 0
+crates with unsafe, new at run time: 0, unsafe 0
+unresolved module declarations: 0
+digest: 0.11.3
+der: none
+
+== ml-kem
+target: aarch64-apple-ios
+roots: ml-kem 0.3.4
+crates in the tree: 23, of which absent from the baseline: 4
+tree: autocfg 1.5.1, block-buffer 0.12.1, cfg-if 1.0.5, cmov 0.5.4, const-oid 0.10.2, cpufeatures 0.3.1, crypto-common 0.2.2, ctutils 0.4.8, digest 0.11.3, hybrid-array 0.4.15, keccak 0.2.2, kem 0.3.0, libc 0.2.191, ml-kem 0.3.4, module-lattice 0.2.4, num-traits 0.2.19, rand_core 0.10.1, sha3 0.12.0, shake 0.1.0, sponge-cursor 0.1.0, subtle 2.6.1, typenum 1.20.1, zeroize 1.9.1
+crate	version	before	run time	blocks	fns	impls	traits	externs	other	total
+block-buffer	0.12.1	run time	yes	18	3	0	0	0	0	21
+cmov	0.5.4	run time	yes	21	4	0	0	0	0	25
+const-oid	0.10.2	run time	yes	1	0	0	0	0	0	1
+cpufeatures	0.3.1	run time	yes	8	3	0	0	0	0	11
+hybrid-array	0.4.15	run time	yes	29	2	5	1	0	0	37
+keccak	0.2.2	run time	yes	4	6	0	0	0	0	10
+libc	0.2.191	run time	yes	159	622	10	0	0	8	799
+num-traits	0.2.19	run time	yes	1	0	0	0	0	0	1
+sponge-cursor	0.1.0	run time	yes	5	0	0	0	0	0	5
+subtle	2.6.1	run time	yes	2	0	0	0	0	0	2
+zeroize	1.9.1	run time	yes	15	2	0	0	0	0	17
+crates with unsafe, all: 11, unsafe 929
+crates with unsafe, run time: 11, unsafe 929
+crates with unsafe, new: 0, unsafe 0
+crates with unsafe, new at run time: 0, unsafe 0
+unresolved module declarations: 0
+digest: 0.11.3
+der: none
+
+== ml-kem
+target: wasm32-unknown-unknown
+roots: ml-kem 0.3.4
+crates in the tree: 21, of which absent from the baseline: 4
+tree: autocfg 1.5.1, block-buffer 0.12.1, cfg-if 1.0.5, cmov 0.5.4, const-oid 0.10.2, crypto-common 0.2.2, ctutils 0.4.8, digest 0.11.3, hybrid-array 0.4.15, keccak 0.2.2, kem 0.3.0, ml-kem 0.3.4, module-lattice 0.2.4, num-traits 0.2.19, rand_core 0.10.1, sha3 0.12.0, shake 0.1.0, sponge-cursor 0.1.0, subtle 2.6.1, typenum 1.20.1, zeroize 1.9.1
+crate	version	before	run time	blocks	fns	impls	traits	externs	other	total
+block-buffer	0.12.1	run time	yes	18	3	0	0	0	0	21
+cmov	0.5.4	run time	yes	21	4	0	0	0	0	25
+const-oid	0.10.2	run time	yes	1	0	0	0	0	0	1
+hybrid-array	0.4.15	run time	yes	29	2	5	1	0	0	37
+keccak	0.2.2	run time	yes	4	6	0	0	0	0	10
+num-traits	0.2.19	run time	yes	1	0	0	0	0	0	1
+sponge-cursor	0.1.0	run time	yes	5	0	0	0	0	0	5
+subtle	2.6.1	run time	yes	2	0	0	0	0	0	2
+zeroize	1.9.1	run time	yes	15	2	0	0	0	0	17
+crates with unsafe, all: 9, unsafe 119
+crates with unsafe, run time: 9, unsafe 119
+crates with unsafe, new: 0, unsafe 0
+crates with unsafe, new at run time: 0, unsafe 0
+unresolved module declarations: 0
+digest: 0.11.3
+der: none
+
+== ml-dsa-and-ml-kem
+target: aarch64-apple-ios
+roots: ml-dsa 0.1.2, ml-kem 0.3.4
+crates in the tree: 25, of which absent from the baseline: 5
+tree: autocfg 1.5.1, block-buffer 0.12.1, cfg-if 1.0.5, cmov 0.5.4, const-oid 0.10.2, cpufeatures 0.3.1, crypto-common 0.2.2, ctutils 0.4.8, digest 0.11.3, hybrid-array 0.4.15, keccak 0.2.2, kem 0.3.0, libc 0.2.191, ml-dsa 0.1.2, ml-kem 0.3.4, module-lattice 0.2.4, num-traits 0.2.19, rand_core 0.10.1, sha3 0.12.0, shake 0.1.0, signature 3.0.0, sponge-cursor 0.1.0, subtle 2.6.1, typenum 1.20.1, zeroize 1.9.1
+crate	version	before	run time	blocks	fns	impls	traits	externs	other	total
+block-buffer	0.12.1	run time	yes	18	3	0	0	0	0	21
+cmov	0.5.4	run time	yes	21	4	0	0	0	0	25
+const-oid	0.10.2	run time	yes	1	0	0	0	0	0	1
+cpufeatures	0.3.1	run time	yes	8	3	0	0	0	0	11
+hybrid-array	0.4.15	run time	yes	29	2	5	1	0	0	37
+keccak	0.2.2	run time	yes	4	6	0	0	0	0	10
+libc	0.2.191	run time	yes	159	622	10	0	0	8	799
+num-traits	0.2.19	run time	yes	1	0	0	0	0	0	1
+sponge-cursor	0.1.0	run time	yes	5	0	0	0	0	0	5
+subtle	2.6.1	run time	yes	2	0	0	0	0	0	2
+zeroize	1.9.1	run time	yes	15	2	0	0	0	0	17
+crates with unsafe, all: 11, unsafe 929
+crates with unsafe, run time: 11, unsafe 929
+crates with unsafe, new: 0, unsafe 0
+crates with unsafe, new at run time: 0, unsafe 0
+unresolved module declarations: 0
+digest: 0.11.3
+der: none
+
+== ml-dsa-and-ml-kem
+target: wasm32-unknown-unknown
+roots: ml-dsa 0.1.2, ml-kem 0.3.4
+crates in the tree: 23, of which absent from the baseline: 5
+tree: autocfg 1.5.1, block-buffer 0.12.1, cfg-if 1.0.5, cmov 0.5.4, const-oid 0.10.2, crypto-common 0.2.2, ctutils 0.4.8, digest 0.11.3, hybrid-array 0.4.15, keccak 0.2.2, kem 0.3.0, ml-dsa 0.1.2, ml-kem 0.3.4, module-lattice 0.2.4, num-traits 0.2.19, rand_core 0.10.1, sha3 0.12.0, shake 0.1.0, signature 3.0.0, sponge-cursor 0.1.0, subtle 2.6.1, typenum 1.20.1, zeroize 1.9.1
+crate	version	before	run time	blocks	fns	impls	traits	externs	other	total
+block-buffer	0.12.1	run time	yes	18	3	0	0	0	0	21
+cmov	0.5.4	run time	yes	21	4	0	0	0	0	25
+const-oid	0.10.2	run time	yes	1	0	0	0	0	0	1
+hybrid-array	0.4.15	run time	yes	29	2	5	1	0	0	37
+keccak	0.2.2	run time	yes	4	6	0	0	0	0	10
+num-traits	0.2.19	run time	yes	1	0	0	0	0	0	1
+sponge-cursor	0.1.0	run time	yes	5	0	0	0	0	0	5
+subtle	2.6.1	run time	yes	2	0	0	0	0	0	2
+zeroize	1.9.1	run time	yes	15	2	0	0	0	0	17
+crates with unsafe, all: 9, unsafe 119
+crates with unsafe, run time: 9, unsafe 119
+crates with unsafe, new: 0, unsafe 0
+crates with unsafe, new at run time: 0, unsafe 0
+unresolved module declarations: 0
+digest: 0.11.3
+der: none
+
+== slh-dsa
+target: aarch64-apple-ios
+roots: slh-dsa 0.2.0
+crates in the tree: 34, of which absent from the baseline: 4
+tree: base64ct 1.8.3, block-buffer 0.12.1, cfg-if 1.0.5, cmov 0.5.4, const-oid 0.10.2, cpufeatures 0.3.1, crypto-common 0.2.2, ctutils 0.4.8, der 0.8.3, der_derive 0.8.0, digest 0.11.3, flagset 0.4.7, hmac 0.13.0, hybrid-array 0.4.15, keccak 0.2.2, libc 0.2.191, pem-rfc7468 1.0.0, pkcs8 0.11.0, proc-macro2 1.0.107, quote 1.0.47, rand_core 0.10.1, sha2 0.11.1, shake 0.1.0, signature 3.0.0, slh-dsa 0.2.0, spki 0.8.1, sponge-cursor 0.1.0, subtle 2.6.1, syn 2.0.119, typenum 1.20.1, unicode-ident 1.0.27, zerocopy 0.8.63, zerocopy-derive 0.8.63, zeroize 1.9.1
+crate	version	before	run time	blocks	fns	impls	traits	externs	other	total
+base64ct	1.8.3	run time	yes	4	0	0	0	0	0	4
+block-buffer	0.12.1	run time	yes	18	3	0	0	0	0	21
+cmov	0.5.4	run time	yes	21	4	0	0	0	0	25
+const-oid	0.10.2	run time	yes	1	0	0	0	0	0	1
+cpufeatures	0.3.1	run time	yes	8	3	0	0	0	0	11
+der	0.8.3	run time	yes	4	0	0	0	0	0	4
+flagset	0.4.7	run time	yes	1	1	0	0	0	0	2
+hybrid-array	0.4.15	run time	yes	29	2	5	1	0	0	37
+keccak	0.2.2	run time	yes	4	6	0	0	0	0	10
+libc	0.2.191	run time	yes	159	622	10	0	0	8	799
+pem-rfc7468	1.0.0	run time	yes	1	0	0	0	0	0	1
+proc-macro2	1.0.107	build time	no	3	3	0	0	0	0	6
+sha2	0.11.1	run time	yes	39	0	0	0	0	0	39
+sponge-cursor	0.1.0	run time	yes	5	0	0	0	0	0	5
+subtle	2.6.1	run time	yes	2	0	0	0	0	0	2
+syn	2.0.119	build time	no	31	2	3	0	0	31	67
+unicode-ident	1.0.27	build time	no	2	0	0	0	0	0	2
+zerocopy	0.8.63	absent	yes	297	56	108	29	0	0	490
+zerocopy-derive	0.8.63	absent	no	3	1	4	0	0	0	8
+zeroize	1.9.1	run time	yes	15	2	0	0	0	0	17
+crates with unsafe, all: 20, unsafe 1551
+crates with unsafe, run time: 16, unsafe 1468
+crates with unsafe, new: 2, unsafe 498
+crates with unsafe, new at run time: 1, unsafe 490
+unresolved module declarations: 0
+digest: 0.11.3
+der: 0.8.3
+
+== slh-dsa
+target: wasm32-unknown-unknown
+roots: slh-dsa 0.2.0
+crates in the tree: 32, of which absent from the baseline: 4
+tree: base64ct 1.8.3, block-buffer 0.12.1, cfg-if 1.0.5, cmov 0.5.4, const-oid 0.10.2, crypto-common 0.2.2, ctutils 0.4.8, der 0.8.3, der_derive 0.8.0, digest 0.11.3, flagset 0.4.7, hmac 0.13.0, hybrid-array 0.4.15, keccak 0.2.2, pem-rfc7468 1.0.0, pkcs8 0.11.0, proc-macro2 1.0.107, quote 1.0.47, rand_core 0.10.1, sha2 0.11.1, shake 0.1.0, signature 3.0.0, slh-dsa 0.2.0, spki 0.8.1, sponge-cursor 0.1.0, subtle 2.6.1, syn 2.0.119, typenum 1.20.1, unicode-ident 1.0.27, zerocopy 0.8.63, zerocopy-derive 0.8.63, zeroize 1.9.1
+crate	version	before	run time	blocks	fns	impls	traits	externs	other	total
+base64ct	1.8.3	run time	yes	4	0	0	0	0	0	4
+block-buffer	0.12.1	run time	yes	18	3	0	0	0	0	21
+cmov	0.5.4	run time	yes	21	4	0	0	0	0	25
+const-oid	0.10.2	run time	yes	1	0	0	0	0	0	1
+der	0.8.3	run time	yes	4	0	0	0	0	0	4
+flagset	0.4.7	run time	yes	1	1	0	0	0	0	2
+hybrid-array	0.4.15	run time	yes	29	2	5	1	0	0	37
+keccak	0.2.2	run time	yes	4	6	0	0	0	0	10
+pem-rfc7468	1.0.0	run time	yes	1	0	0	0	0	0	1
+proc-macro2	1.0.107	build time	no	3	3	0	0	0	0	6
+sha2	0.11.1	run time	yes	39	0	0	0	0	0	39
+sponge-cursor	0.1.0	run time	yes	5	0	0	0	0	0	5
+subtle	2.6.1	run time	yes	2	0	0	0	0	0	2
+syn	2.0.119	build time	no	31	2	3	0	0	31	67
+unicode-ident	1.0.27	build time	no	2	0	0	0	0	0	2
+zerocopy	0.8.63	absent	yes	297	56	108	29	0	0	490
+zerocopy-derive	0.8.63	absent	no	3	1	4	0	0	0	8
+zeroize	1.9.1	run time	yes	15	2	0	0	0	0	17
+crates with unsafe, all: 18, unsafe 741
+crates with unsafe, run time: 14, unsafe 658
+crates with unsafe, new: 2, unsafe 498
+crates with unsafe, new at run time: 1, unsafe 490
+unresolved module declarations: 0
+digest: 0.11.3
+der: 0.8.3
+
+== fips203
+target: aarch64-apple-ios
+roots: fips203 0.5.0
+crates in the tree: 19, of which absent from the baseline: 11
+tree: block-buffer 0.10.4, cpufeatures 0.2.17, crypto-common 0.1.7, digest 0.10.7, fips203 0.5.0, generic-array 0.14.7, keccak 0.1.6, libc 0.2.191, proc-macro2 1.0.107, quote 1.0.47, rand_core 0.6.4, sha3 0.10.9, subtle 2.6.1, syn 2.0.119, typenum 1.20.1, unicode-ident 1.0.27, version_check 0.9.5, zeroize 1.9.1, zeroize_derive 1.5.0
+crate	version	before	run time	blocks	fns	impls	traits	externs	other	total
+block-buffer	0.10.4	absent	yes	4	0	0	0	0	0	4
+cpufeatures	0.2.17	absent	yes	6	3	0	0	0	0	9
+generic-array	0.14.7	absent	yes	44	6	20	8	0	0	78
+keccak	0.1.6	absent	yes	4	1	0	0	0	0	5
+libc	0.2.191	run time	yes	159	622	10	0	0	8	799
+proc-macro2	1.0.107	build time	no	3	3	0	0	0	0	6
+rand_core	0.6.4	absent	yes	2	0	0	0	0	0	2
+subtle	2.6.1	run time	yes	2	0	0	0	0	0	2
+syn	2.0.119	build time	no	31	2	3	0	0	31	67
+unicode-ident	1.0.27	build time	no	2	0	0	0	0	0	2
+zeroize	1.9.1	run time	yes	15	2	0	0	0	0	17
+crates with unsafe, all: 11, unsafe 991
+crates with unsafe, run time: 8, unsafe 916
+crates with unsafe, new: 5, unsafe 98
+crates with unsafe, new at run time: 5, unsafe 98
+unresolved module declarations: 0
+digest: 0.10.7
+der: none
+
+== fips203
+target: wasm32-unknown-unknown
+roots: fips203 0.5.0
+crates in the tree: 17, of which absent from the baseline: 10
+tree: block-buffer 0.10.4, crypto-common 0.1.7, digest 0.10.7, fips203 0.5.0, generic-array 0.14.7, keccak 0.1.6, proc-macro2 1.0.107, quote 1.0.47, rand_core 0.6.4, sha3 0.10.9, subtle 2.6.1, syn 2.0.119, typenum 1.20.1, unicode-ident 1.0.27, version_check 0.9.5, zeroize 1.9.1, zeroize_derive 1.5.0
+crate	version	before	run time	blocks	fns	impls	traits	externs	other	total
+block-buffer	0.10.4	absent	yes	4	0	0	0	0	0	4
+generic-array	0.14.7	absent	yes	44	6	20	8	0	0	78
+keccak	0.1.6	absent	yes	4	1	0	0	0	0	5
+proc-macro2	1.0.107	build time	no	3	3	0	0	0	0	6
+rand_core	0.6.4	absent	yes	2	0	0	0	0	0	2
+subtle	2.6.1	run time	yes	2	0	0	0	0	0	2
+syn	2.0.119	build time	no	31	2	3	0	0	31	67
+unicode-ident	1.0.27	build time	no	2	0	0	0	0	0	2
+zeroize	1.9.1	run time	yes	15	2	0	0	0	0	17
+crates with unsafe, all: 9, unsafe 183
+crates with unsafe, run time: 6, unsafe 108
+crates with unsafe, new: 4, unsafe 89
+crates with unsafe, new at run time: 4, unsafe 89
+unresolved module declarations: 0
+digest: 0.10.7
+der: none
+
+== fips204
+target: aarch64-apple-ios
+roots: fips204 0.5.0
+crates in the tree: 18, of which absent from the baseline: 11
+tree: block-buffer 0.10.4, cpufeatures 0.2.17, crypto-common 0.1.7, digest 0.10.7, fips204 0.5.0, generic-array 0.14.7, keccak 0.1.6, libc 0.2.191, proc-macro2 1.0.107, quote 1.0.47, rand_core 0.6.4, sha3 0.10.9, syn 2.0.119, typenum 1.20.1, unicode-ident 1.0.27, version_check 0.9.5, zeroize 1.9.1, zeroize_derive 1.5.0
+crate	version	before	run time	blocks	fns	impls	traits	externs	other	total
+block-buffer	0.10.4	absent	yes	4	0	0	0	0	0	4
+cpufeatures	0.2.17	absent	yes	6	3	0	0	0	0	9
+generic-array	0.14.7	absent	yes	44	6	20	8	0	0	78
+keccak	0.1.6	absent	yes	4	1	0	0	0	0	5
+libc	0.2.191	run time	yes	159	622	10	0	0	8	799
+proc-macro2	1.0.107	build time	no	3	3	0	0	0	0	6
+rand_core	0.6.4	absent	yes	2	0	0	0	0	0	2
+syn	2.0.119	build time	no	31	2	3	0	0	31	67
+unicode-ident	1.0.27	build time	no	2	0	0	0	0	0	2
+zeroize	1.9.1	run time	yes	15	2	0	0	0	0	17
+crates with unsafe, all: 10, unsafe 989
+crates with unsafe, run time: 7, unsafe 914
+crates with unsafe, new: 5, unsafe 98
+crates with unsafe, new at run time: 5, unsafe 98
+unresolved module declarations: 0
+digest: 0.10.7
+der: none
+
+== fips204
+target: wasm32-unknown-unknown
+roots: fips204 0.5.0
+crates in the tree: 16, of which absent from the baseline: 10
+tree: block-buffer 0.10.4, crypto-common 0.1.7, digest 0.10.7, fips204 0.5.0, generic-array 0.14.7, keccak 0.1.6, proc-macro2 1.0.107, quote 1.0.47, rand_core 0.6.4, sha3 0.10.9, syn 2.0.119, typenum 1.20.1, unicode-ident 1.0.27, version_check 0.9.5, zeroize 1.9.1, zeroize_derive 1.5.0
+crate	version	before	run time	blocks	fns	impls	traits	externs	other	total
+block-buffer	0.10.4	absent	yes	4	0	0	0	0	0	4
+generic-array	0.14.7	absent	yes	44	6	20	8	0	0	78
+keccak	0.1.6	absent	yes	4	1	0	0	0	0	5
+proc-macro2	1.0.107	build time	no	3	3	0	0	0	0	6
+rand_core	0.6.4	absent	yes	2	0	0	0	0	0	2
+syn	2.0.119	build time	no	31	2	3	0	0	31	67
+unicode-ident	1.0.27	build time	no	2	0	0	0	0	0	2
+zeroize	1.9.1	run time	yes	15	2	0	0	0	0	17
+crates with unsafe, all: 8, unsafe 181
+crates with unsafe, run time: 5, unsafe 106
+crates with unsafe, new: 4, unsafe 89
+crates with unsafe, new at run time: 4, unsafe 89
+unresolved module declarations: 0
+digest: 0.10.7
+der: none
+
+== fips205
+target: aarch64-apple-ios
+roots: fips205 0.5.0
+crates in the tree: 20, of which absent from the baseline: 12
+tree: block-buffer 0.10.4, cfg-if 1.0.5, cpufeatures 0.2.17, crypto-common 0.1.7, digest 0.10.7, fips205 0.5.0, generic-array 0.14.7, keccak 0.1.6, libc 0.2.191, proc-macro2 1.0.107, quote 1.0.47, rand_core 0.6.4, sha2 0.10.9, sha3 0.10.9, syn 2.0.119, typenum 1.20.1, unicode-ident 1.0.27, version_check 0.9.5, zeroize 1.9.1, zeroize_derive 1.5.0
+crate	version	before	run time	blocks	fns	impls	traits	externs	other	total
+block-buffer	0.10.4	absent	yes	4	0	0	0	0	0	4
+cpufeatures	0.2.17	absent	yes	6	3	0	0	0	0	9
+generic-array	0.14.7	absent	yes	44	6	20	8	0	0	78
+keccak	0.1.6	absent	yes	4	1	0	0	0	0	5
+libc	0.2.191	run time	yes	159	622	10	0	0	8	799
+proc-macro2	1.0.107	build time	no	3	3	0	0	0	0	6
+rand_core	0.6.4	absent	yes	2	0	0	0	0	0	2
+sha2	0.10.9	absent	yes	10	19	0	0	0	0	29
+syn	2.0.119	build time	no	31	2	3	0	0	31	67
+unicode-ident	1.0.27	build time	no	2	0	0	0	0	0	2
+zeroize	1.9.1	run time	yes	15	2	0	0	0	0	17
+crates with unsafe, all: 11, unsafe 1018
+crates with unsafe, run time: 8, unsafe 943
+crates with unsafe, new: 6, unsafe 127
+crates with unsafe, new at run time: 6, unsafe 127
+unresolved module declarations: 0
+digest: 0.10.7
+der: none
+
+== fips205
+target: wasm32-unknown-unknown
+roots: fips205 0.5.0
+crates in the tree: 18, of which absent from the baseline: 11
+tree: block-buffer 0.10.4, cfg-if 1.0.5, crypto-common 0.1.7, digest 0.10.7, fips205 0.5.0, generic-array 0.14.7, keccak 0.1.6, proc-macro2 1.0.107, quote 1.0.47, rand_core 0.6.4, sha2 0.10.9, sha3 0.10.9, syn 2.0.119, typenum 1.20.1, unicode-ident 1.0.27, version_check 0.9.5, zeroize 1.9.1, zeroize_derive 1.5.0
+crate	version	before	run time	blocks	fns	impls	traits	externs	other	total
+block-buffer	0.10.4	absent	yes	4	0	0	0	0	0	4
+generic-array	0.14.7	absent	yes	44	6	20	8	0	0	78
+keccak	0.1.6	absent	yes	4	1	0	0	0	0	5
+proc-macro2	1.0.107	build time	no	3	3	0	0	0	0	6
+rand_core	0.6.4	absent	yes	2	0	0	0	0	0	2
+sha2	0.10.9	absent	yes	10	19	0	0	0	0	29
+syn	2.0.119	build time	no	31	2	3	0	0	31	67
+unicode-ident	1.0.27	build time	no	2	0	0	0	0	0	2
+zeroize	1.9.1	run time	yes	15	2	0	0	0	0	17
+crates with unsafe, all: 9, unsafe 210
+crates with unsafe, run time: 6, unsafe 135
+crates with unsafe, new: 5, unsafe 118
+crates with unsafe, new at run time: 5, unsafe 118
+unresolved module declarations: 0
+digest: 0.10.7
+der: none
+
+== libcrux-ml-dsa
+target: aarch64-apple-ios
+roots: libcrux-ml-dsa 0.0.12
+crates in the tree: 14, of which absent from the baseline: 9
+tree: libc 0.2.191, libcrux-intrinsics 0.0.10, libcrux-macros 0.0.4, libcrux-ml-dsa 0.0.12, libcrux-platform 0.0.4, libcrux-secrets 0.0.8, libcrux-sha3 0.0.12, libcrux-traits 0.0.10, proc-macro2 1.0.107, quote 1.0.47, rand 0.10.3, rand_core 0.10.1, syn 3.0.10, unicode-ident 1.0.27
+crate	version	before	run time	blocks	fns	impls	traits	externs	other	total
+libc	0.2.191	run time	yes	159	622	10	0	0	8	799
+libcrux-intrinsics	0.0.10	absent	yes	192	0	0	0	0	0	192
+libcrux-ml-dsa	0.0.12	absent	yes	11	24	0	0	0	0	35
+libcrux-platform	0.0.4	absent	yes	2	0	0	0	0	0	2
+libcrux-secrets	0.0.8	absent	yes	18	0	0	0	0	0	18
+libcrux-traits	0.0.10	absent	yes	4	0	0	0	0	0	4
+proc-macro2	1.0.107	build time	no	3	3	0	0	0	0	6
+rand	0.10.3	absent	yes	15	1	0	0	0	0	16
+syn	3.0.10	absent	no	32	2	3	0	0	40	77
+unicode-ident	1.0.27	build time	no	2	0	0	0	0	0	2
+crates with unsafe, all: 10, unsafe 1151
+crates with unsafe, run time: 7, unsafe 1066
+crates with unsafe, new: 7, unsafe 344
+crates with unsafe, new at run time: 6, unsafe 267
+unresolved module declarations: 0
+digest: none
+der: none
+
+== libcrux-ml-dsa
+target: wasm32-unknown-unknown
+roots: libcrux-ml-dsa 0.0.12
+crates in the tree: 14, of which absent from the baseline: 10
+tree: libc 0.2.191, libcrux-intrinsics 0.0.10, libcrux-macros 0.0.4, libcrux-ml-dsa 0.0.12, libcrux-platform 0.0.4, libcrux-secrets 0.0.8, libcrux-sha3 0.0.12, libcrux-traits 0.0.10, proc-macro2 1.0.107, quote 1.0.47, rand 0.10.3, rand_core 0.10.1, syn 3.0.10, unicode-ident 1.0.27
+crate	version	before	run time	blocks	fns	impls	traits	externs	other	total
+libc	0.2.191	absent	yes	159	622	10	0	0	8	799
+libcrux-intrinsics	0.0.10	absent	yes	192	0	0	0	0	0	192
+libcrux-ml-dsa	0.0.12	absent	yes	11	24	0	0	0	0	35
+libcrux-platform	0.0.4	absent	yes	2	0	0	0	0	0	2
+libcrux-secrets	0.0.8	absent	yes	18	0	0	0	0	0	18
+libcrux-traits	0.0.10	absent	yes	4	0	0	0	0	0	4
+proc-macro2	1.0.107	build time	no	3	3	0	0	0	0	6
+rand	0.10.3	absent	yes	15	1	0	0	0	0	16
+syn	3.0.10	absent	no	32	2	3	0	0	40	77
+unicode-ident	1.0.27	build time	no	2	0	0	0	0	0	2
+crates with unsafe, all: 10, unsafe 1151
+crates with unsafe, run time: 7, unsafe 1066
+crates with unsafe, new: 8, unsafe 1143
+crates with unsafe, new at run time: 7, unsafe 1066
+unresolved module declarations: 0
+digest: none
+der: none
+
+== libcrux-ml-kem
+target: aarch64-apple-ios
+roots: libcrux-ml-kem 0.0.12
+crates in the tree: 9, of which absent from the baseline: 7
+tree: libc 0.2.191, libcrux-intrinsics 0.0.10, libcrux-ml-kem 0.0.12, libcrux-platform 0.0.4, libcrux-secrets 0.0.8, libcrux-sha3 0.0.12, libcrux-traits 0.0.10, rand 0.10.3, rand_core 0.10.1
+crate	version	before	run time	blocks	fns	impls	traits	externs	other	total
+libc	0.2.191	run time	yes	159	622	10	0	0	8	799
+libcrux-intrinsics	0.0.10	absent	yes	192	0	0	0	0	0	192
+libcrux-ml-kem	0.0.12	absent	yes	24	12	0	0	0	14	50
+libcrux-platform	0.0.4	absent	yes	2	0	0	0	0	0	2
+libcrux-secrets	0.0.8	absent	yes	18	0	0	0	0	0	18
+libcrux-traits	0.0.10	absent	yes	4	0	0	0	0	0	4
+rand	0.10.3	absent	yes	15	1	0	0	0	0	16
+crates with unsafe, all: 7, unsafe 1081
+crates with unsafe, run time: 7, unsafe 1081
+crates with unsafe, new: 6, unsafe 282
+crates with unsafe, new at run time: 6, unsafe 282
+unresolved module declarations: 0
+digest: none
+der: none
+
+== libcrux-ml-kem
+target: wasm32-unknown-unknown
+roots: libcrux-ml-kem 0.0.12
+crates in the tree: 9, of which absent from the baseline: 8
+tree: libc 0.2.191, libcrux-intrinsics 0.0.10, libcrux-ml-kem 0.0.12, libcrux-platform 0.0.4, libcrux-secrets 0.0.8, libcrux-sha3 0.0.12, libcrux-traits 0.0.10, rand 0.10.3, rand_core 0.10.1
+crate	version	before	run time	blocks	fns	impls	traits	externs	other	total
+libc	0.2.191	absent	yes	159	622	10	0	0	8	799
+libcrux-intrinsics	0.0.10	absent	yes	192	0	0	0	0	0	192
+libcrux-ml-kem	0.0.12	absent	yes	24	12	0	0	0	14	50
+libcrux-platform	0.0.4	absent	yes	2	0	0	0	0	0	2
+libcrux-secrets	0.0.8	absent	yes	18	0	0	0	0	0	18
+libcrux-traits	0.0.10	absent	yes	4	0	0	0	0	0	4
+rand	0.10.3	absent	yes	15	1	0	0	0	0	16
+crates with unsafe, all: 7, unsafe 1081
+crates with unsafe, run time: 7, unsafe 1081
+crates with unsafe, new: 7, unsafe 1081
+crates with unsafe, new at run time: 7, unsafe 1081
+unresolved module declarations: 0
+digest: none
+der: none
+
