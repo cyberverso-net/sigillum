@@ -1,0 +1,11 @@
+[[artefact]]
+id = "pki/leaf"
+path = "pki/laaf.pem"
+sha128 = ""
+purose = "End entity"
+ected-openssl = "p"
+es = { }
+dss-divergence = { entry = "DIV-5", indication= "OUT_NDS_D" }
+lis = { issuechain = ["pki/rt"] }
+nCOM0s = "sinatuwrapg"
+links=  { openssl-versionissu = "pot", chain = ["pki/root"] }

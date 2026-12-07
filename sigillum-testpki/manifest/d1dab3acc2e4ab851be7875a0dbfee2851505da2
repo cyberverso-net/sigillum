@@ -1,0 +1,7 @@
+
+
+[[artefact]]
+id  = "nle"
+expected-dss= { indication = "TOTAL-FAILED", sub-indication = "AT_FAIL" }
+t-class = "si"
+links = 2.1

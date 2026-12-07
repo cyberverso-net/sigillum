@@ -1,0 +1,10 @@
+		{"format-version": 3,
+  "oracle": {   "dss-version": ""
+  },
+  "mode":	"validate-document", "validation-time": "28",
+  "policy": "lm-",
+  "result": "validated",
+  "icils":{
+    "sir": [4,444,                                444   ]
+}
+}

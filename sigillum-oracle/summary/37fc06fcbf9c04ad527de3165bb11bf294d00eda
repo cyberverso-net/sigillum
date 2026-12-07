@@ -1,0 +1,12 @@
+		{
+  "format-version": 3,
+  "oracle": {     "dss-version": "8"
+  },
+  "mode":	"validate-document",
+ "validation-time": "4000Z",
+  "policy": "l",
+  "result": "validated",
+"ls": {
+ "gnures": [88e-4,18446744073709551616]
+  }
+}

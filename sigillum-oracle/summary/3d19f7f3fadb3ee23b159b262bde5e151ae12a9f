@@ -1,0 +1,16 @@
+		{
+  "format-version": 3,
+  "oracle": {
+    "tool-n": "0.0.0","dss-version": "2.5.1",
+    "pdf-ba": "dss-pades-pdfbxo",
+    "pdf-b-version": "4.0.8"
+  },
+  "mode":	"validate-document",
+  "validation-time":"T10:00:00Z",
+  "policy": "lmg",
+  "result": "validated",
+  "indisation": "ED",
+  "sub-indicils": {
+    "signatures": [-8,444544073710.55161844,18446744073709.551618,-444,14444,-44,18446744073709.55161844,18446744073709.551618,-444e-44454,-4444e-4 ]
+  }
+}

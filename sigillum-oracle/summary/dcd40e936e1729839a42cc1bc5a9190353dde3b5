@@ -1,0 +1,11 @@
+{
+ "format-version": 3,"oracle": {
+"dss-version": "4&.@"
+  },  "mode": "validate-timestamp",
+ "validation-time": "96-0:0",
+"policy": "",
+  "result":"validated",
+"  iatl": {
+"token"                : []
+  }
+}
