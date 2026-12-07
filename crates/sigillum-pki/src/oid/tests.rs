@@ -683,6 +683,41 @@ proptest! {
     }
 
     #[test]
+    fn every_arc_up_to_2_to_the_32_minus_1_passes_and_every_larger_one_is_not_supported(
+        arc in prop_oneof![
+            (1u64 << 28)..=u64::from(u32::MAX),
+            (1u64 << 32)..(1u64 << 36),
+            (1u64 << 36)..=u64::MAX,
+        ],
+        position in 0..3usize,
+    ) {
+        // The arc in third place, under 1.2, or after a test arc.
+        let arcs = match position {
+            0 => vec![1, 2, arc],
+            1 => vec![1, 3, 6, 1, 4, 1, 32_473, 1, 4, arc],
+            _ => vec![2, 5, arc, 1],
+        };
+        let text = dotted(&arcs);
+        if arc <= u64::from(u32::MAX) {
+            let contents = reference_contents(&arcs);
+            let oid = ObjectIdentifier::from_dotted(&text);
+            prop_assert_eq!(oid.as_ref().map(ObjectIdentifier::as_contents), Ok(&contents[..]));
+            prop_assert_eq!(ObjectIdentifier::from_contents(&contents), oid.clone());
+            prop_assert_eq!(ObjectIdentifier::known(&text), oid.ok());
+        } else {
+            prop_assert_eq!(
+                ObjectIdentifier::from_dotted(&text),
+                Err(not_supported("an object identifier arc in dotted text is 2^32 or more"))
+            );
+            prop_assert_eq!(ObjectIdentifier::known(&text), None);
+            prop_assert_eq!(
+                ObjectIdentifier::from_contents(&reference_contents(&arcs)),
+                Err(not_supported("an object identifier subidentifier is 2^32 or more"))
+            );
+        }
+    }
+
+    #[test]
     fn any_text_is_refused_or_passes_in_both_directions(text in "[0-9.]{0,24}|\\PC{0,24}") {
         match ObjectIdentifier::from_dotted(&text) {
             Ok(oid) => {
