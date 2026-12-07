@@ -11,9 +11,11 @@ running the test again; CERTIFICATES_IN_USE_MUTATIONS sets their number,
 30000 by default. Prints every check that fails, and exits with 1.
 """
 
-import importlib.util
-import os
+import contextlib
 import hashlib
+import importlib.util
+import io
+import os
 import random
 import subprocess
 import sys
@@ -91,7 +93,10 @@ def extension(kind, value):
     return seq(oid(kind), tlv(0x04, value))
 
 
-def certificate(issuer, subject, ski=None, aki=None, extensions=None):
+def certificate(issuer, subject, ski=None, aki=None, extensions=None, before=(), after=(), wrapped=None):
+    """A certificate: <before> goes between the public key and the
+    extensions, <after> after the extensions, and <wrapped>, when given,
+    is the whole contents of the element [3]."""
     extensions = list(extensions or [])
     if ski is not None:
         extensions.append(extension(SKI, tlv(0x04, ski)))
@@ -106,7 +111,10 @@ def certificate(issuer, subject, ski=None, aki=None, extensions=None):
         seq(tlv(0x17, b"260101000000Z"), tlv(0x17, b"270101000000Z")),
         subject,
         seq(seq(oid("1.2.840.10045.2.1")), tlv(0x03, b"\x00\x04")),
+        *before,
         *([tlv(0xA3, seq(*extensions))] if extensions else []),
+        *([tlv(0xA3, wrapped)] if wrapped is not None else []),
+        *after,
     )
     return seq(tbs, algorithm, tlv(0x03, b"\x00\x30"))
 
@@ -370,6 +378,16 @@ def test_read(m):
         extension("1.3.6.1.4.1.99999.1", b"\x16\x1aA truncated"),
     ]))
     expect("read with an extension that is not DER", b"\x03", read.aki)
+    # [1] and [2] before [3]; 200 extensions; key identifiers of 1,024
+    # octets. A certificate in use has a subject key identifier of 294
+    # octets, the whole of its public key.
+    read = m.read_certificate(certificate(ROOT, ROOT, ski=b"\x05", before=[tlv(0x81, b"\x00"), tlv(0x82, b"\x00")]))
+    expect("read with unique identifiers", b"\x05", read.ski)
+    read = m.read_certificate(certificate(ROOT, ROOT, ski=b"\x06", extensions=[
+        extension(f"1.3.6.1.4.1.99999.{index}", b"") for index in range(199)]))
+    expect("read with 200 extensions", b"\x06", read.ski)
+    read = m.read_certificate(certificate(ROOT, ROOT, ski=b"\x07" * 1024, aki=b"\x08" * 1024))
+    expect("read with key identifiers of 1,024 octets", (b"\x07" * 1024, b"\x08" * 1024), (read.ski, read.aki))
     unread = {
         "empty": b"",
         "truncated": der[:-1],
@@ -381,6 +399,29 @@ def test_read(m):
         "subject key identifier not an octet string": certificate(ROOT, ROOT, extensions=[
             extension(SKI, tlv(0x02, b"\x01"))]),
         "empty relative distinguished name": certificate(name(tlv(0x31, b"")), ROOT),
+        # The structure of RFC 5280, section 4.1: after the public key, only
+        # [1], [2] and [3], in this order, each at most once.
+        "NULL after the public key": certificate(ROOT, ROOT, after=[tlv(0x05, b"")]),
+        "NULL after the extensions": certificate(ROOT, ROOT, ski=b"\x01", after=[tlv(0x05, b"")]),
+        "many NULLs after the public key": certificate(ROOT, ROOT, after=[tlv(0x05, b"")] * 32000),
+        "two elements [3]": certificate(ROOT, ROOT, ski=b"\x01", wrapped=seq(extension(AKI, seq()))),
+        "[1] after [2]": certificate(ROOT, ROOT, before=[tlv(0x82, b"\x00"), tlv(0x81, b"\x00")]),
+        # Malformed extensions.
+        "[3] holding two sequences": certificate(ROOT, ROOT, wrapped=seq() + seq()),
+        "[3] holding an octet string": certificate(ROOT, ROOT, wrapped=tlv(0x04, b"")),
+        "extension without its value": certificate(ROOT, ROOT, extensions=[seq(oid(SKI))]),
+        "extension of four elements": certificate(ROOT, ROOT, extensions=[
+            seq(oid(SKI), tlv(0x01, b"\xff"), tlv(0x04, b""), tlv(0x04, b""))]),
+        "extension whose criticality is not a boolean": certificate(ROOT, ROOT, extensions=[
+            seq(oid(SKI), tlv(0x02, b"\x01"), tlv(0x04, tlv(0x04, b"\x01")))]),
+        "extension that is not a sequence": certificate(ROOT, ROOT, extensions=[tlv(0x31, oid(SKI))]),
+        "authority key identifier not a sequence": certificate(ROOT, ROOT, extensions=[
+            extension(AKI, tlv(0x04, b"\x01"))]),
+        "more than 200 extensions": certificate(ROOT, ROOT, extensions=[
+            extension(f"1.3.6.1.4.1.99999.{index}", b"") for index in range(201)]),
+        # A key identifier of more than 1,024 octets.
+        "subject key identifier of 1,025 octets": certificate(ROOT, ROOT, ski=b"\x01" * 1025),
+        "authority key identifier of 1,025 octets": certificate(ROOT, ROOT, aki=b"\x01" * 1025),
     }
     for description, data in unread.items():
         try:
@@ -497,8 +538,8 @@ def test_budgets(m):
     expect("budget of octets of names read", 50000000, m.MOST_READ)
     expect("budget of attributes", 500000, m.MOST_ATTRIBUTES)
     lines = m.section(m.count(sorted(corpus().items())))
-    stated = ("At most 50,000 certificates, holding at most 50,000,000 octets of names, are read, and only their "
-              "names and key identifiers are kept. At most 100,000 pairs, holding at most 20,000,000 octets of "
+    stated = ("At most 50,000 files, holding at most 50,000,000 octets of names and key identifiers, are read, and "
+              "only their names and key identifiers are kept. At most 100,000 pairs, holding at most 20,000,000 octets of "
               "names and 500,000 attributes in their distinct names, are compared; only the names of the pairs are "
               "parsed, and kept for reuse up to 20,000 attributes. At most 200 pairs are listed.")
     if stated not in " ".join(lines):
@@ -558,7 +599,7 @@ def test_budgets(m):
     counts = m.count(files(), most_certificates=5)
     expect("files read past the budget of certificates", 6, len(taken))
     expect("section over the budget of certificates",
-           "The name comparison counts are not available: more than 5 certificates were found.",
+           "The name comparison counts are not available: more than 5 files were found.",
            m.section(counts)[2])
     # Names of many attributes: past the budget of attributes in the
     # distinct names of the pairs, nothing is parsed for comparison.
@@ -586,8 +627,11 @@ def test_budgets(m):
     expect("octets read over the budget", "read", counts["unavailable"])
     expect("files read past the budget of octets read", True, len(taken) < 900)
     expect("section over the budget of octets read",
-           "The name comparison counts are not available: the names of the certificates read hold more than "
-           "50,000,000 octets.", m.section(counts)[2])
+           "The name comparison counts are not available: the names and key identifiers of the certificates read "
+           "hold more than 50,000,000 octets.", m.section(counts)[2])
+    # The key identifiers kept are counted with the names read.
+    one = certificate(ROOT, ROOT, ski=b"\x09" * 20, aki=b"\x0a" * 30)
+    expect("octets read", 2 * len(ROOT) + 50, m.count([("one", one)])["read"])
     # A pair that differs in string type outside ASCII is not counted
     # with PrintableString against UTF8String.
     bmp = simple((CN, BMP, "Example CA".encode("utf-16-be")))
@@ -630,6 +674,9 @@ def test_main(m, path):
         for label, der in corpus().items():
             with open(os.path.join(scratch, label.replace(" ", "-") + ".der"), "wb") as target:
                 target.write(der)
+        # A file larger than 64 KiB is not read as a certificate.
+        with open(os.path.join(scratch, "large.der"), "wb") as target:
+            target.write(certificate(ROOT, ROOT, after=[tlv(0x04, b"\x00" * 65000)])[:65537].ljust(65537, b"\x00"))
         # A file of another extension is not read.
         with open(os.path.join(scratch, "notes.txt"), "wb") as target:
             target.write(b"x")
@@ -637,11 +684,26 @@ def test_main(m, path):
         expect("main exit", 0, done.returncode)
         out = done.stdout.decode("utf-8")
         for line in ["## Name comparison", "| Pairs of certificate and issuer candidate | 13 |",
-                     "| Files not read by the name comparison | 1 |", "| letter-case | root | case or white space | equal |"]:
+                     "| Files not read by the name comparison | 2 |", "| letter-case | root | case or white space | equal |"]:
             if line not in out.splitlines():
                 failures.append(f"main: {line!r} missing")
         done = subprocess.run([sys.executable, "-I", path], capture_output=True, check=False)
         expect("main without a directory", 2, done.returncode)
+        # A run that meets its limit of memory prints the section that
+        # says so.
+        count, limit = m.count, m.limit_memory
+
+        def exhausted(*_, **__):
+            raise MemoryError
+
+        m.count, m.limit_memory = exhausted, (lambda: None)
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out):
+                code = m.main([scratch])
+        finally:
+            m.count, m.limit_memory = count, limit
+        expect("main out of memory", (0, "\n".join(m.section_out_of_memory()) + "\n"), (code, out.getvalue()))
 
 
 def test_mutations(m):

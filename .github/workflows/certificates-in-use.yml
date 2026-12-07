@@ -70,8 +70,9 @@ jobs:
     name: Decode the certificates in use
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    # The downloads take at most 60 seconds each, 102 at most.
-    timeout-minutes: 120
+    # The downloads take at most 60 seconds each, 102 at most, and the
+    # name comparison of the report at most 10 minutes and 10 seconds.
+    timeout-minutes: 135
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

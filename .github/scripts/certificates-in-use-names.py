@@ -14,8 +14,10 @@ Usage:
     the pairs. The files are read one at a time; of each certificate
     only the encodings of its names, their numbers of attributes and its
     key identifiers are kept, the names checked without being parsed into
-    values. The budgets bound the work and the memory: MOST_CERTIFICATES
-    and MOST_READ while reading, after which no further file is read;
+    values; a certificate past MOST_EXTENSIONS or LONGEST_KEY_IDENTIFIER
+    is not read. The budgets bound the work and the memory:
+    MOST_CERTIFICATES files and MOST_READ octets of names and key
+    identifiers kept while reading, after which no further file is read;
     MOST_PAIRS, MOST_WORK and MOST_ATTRIBUTES before any comparison; then
     each distinct name of the pairs is parsed, and parsed names are kept
     for reuse up to CACHED_ATTRIBUTES attributes. When a budget is
@@ -66,9 +68,9 @@ LARGEST = 1 << 16
 # names, cannot exhaust the runner, far above the 5,173 certificates,
 # 1.3 million octets of names, 3,170 pairs, 0.7 million octets of names
 # over the pairs and 14 attributes in a name of the measurement of
-# 2026-12-06. While the files are read: the most certificates, and the
-# most octets of the names kept, the only part of a certificate kept
-# with its key identifiers. Before any comparison: the most pairs, the
+# 2026-12-06. While the files are read: the most files, and the most
+# octets of the names and key identifiers kept, the only parts of a
+# certificate kept. Before any comparison: the most pairs, the
 # most octets of names over the pairs, and the most attributes in the
 # distinct names of the pairs. Then the most attributes of the parsed
 # names kept for reuse, and the most pairs listed in the report.
@@ -79,6 +81,16 @@ MOST_WORK = 20000000
 MOST_ATTRIBUTES = 500000
 CACHED_ATTRIBUTES = 20000
 MOST_LISTED = 200
+# The most extensions of a certificate, and the longest key identifier,
+# read: a certificate past either is not read by the name comparison. A
+# certificate in use has a subject key identifier of 294 octets, the
+# whole of its public key.
+MOST_EXTENSIONS = 200
+LONGEST_KEY_IDENTIFIER = 1024
+# The elements that may follow the public key in a TBSCertificate (RFC
+# 5280, section 4.1), in this order, each at most once: issuerUniqueID,
+# subjectUniqueID and extensions.
+TRAILING = (0x81, 0x82, 0xA3)
 # The limit of the address space of the script, where the platform sets
 # one, far above what the budgets allow: past it, the section says that
 # the counts are not available.
@@ -144,12 +156,15 @@ def element(data, at, end):
     return tag, at, at + length
 
 
-def elements(data, start, end):
+def elements(data, start, end, most=None):
     """The elements from <start> to <end>, as (tag, start of the element,
-    start of the contents, end)."""
+    start of the contents, end); more than <most> are refused, without
+    reading past the one too many."""
     found = []
     at = start
     while at < end:
+        if most is not None and len(found) == most:
+            raise Unreadable(f"more than {most} elements")
         tag, contents, after = element(data, at, end)
         found.append((tag, at, contents, after))
         at = after
@@ -234,7 +249,9 @@ def read_certificate(data):
     if len(outer) != 3:
         raise Unreadable("certificate")
     _, _, start, end = expect(outer, 0, 0x30)
-    tbs = elements(data, start, end)
+    # At most 10 elements: version, serial number, signature, issuer,
+    # validity, subject, public key, and the three of TRAILING.
+    tbs = elements(data, start, end, most=10)
     index = 1 if tbs and tbs[0][0] == 0xA0 else 0
     expect(tbs, index, 0x02)
     expect(tbs, index + 1, 0x30)
@@ -248,16 +265,21 @@ def read_certificate(data):
     subject_attributes = validate_name(subject)
     ski = aki = None
     seen = set()
+    trailing = [tag for tag, _, _, _ in tbs[index + 6:]]
+    if any(tag not in TRAILING for tag in trailing) or trailing != sorted(set(trailing), key=TRAILING.index):
+        raise Unreadable("elements after the public key")
     for tag, _, contents, after in tbs[index + 6:]:
         if tag != 0xA3:
             continue
-        inner = elements(data, contents, after)
+        inner = elements(data, contents, after, most=1)
         if len(inner) != 1 or inner[0][0] != 0x30:
             raise Unreadable("extensions")
-        for tag, _, at, last in elements(data, inner[0][2], inner[0][3]):
-            parts = elements(data, at, last) if tag == 0x30 else []
+        for tag, _, at, last in elements(data, inner[0][2], inner[0][3], most=MOST_EXTENSIONS):
+            parts = elements(data, at, last, most=3) if tag == 0x30 else []
             if len(parts) not in (2, 3) or parts[0][0] != 0x06 or parts[-1][0] != 0x04:
                 raise Unreadable("extension")
+            if len(parts) == 3 and parts[1][0] != 0x01:
+                raise Unreadable("criticality of an extension")
             kind = bytes(data[parts[0][2]:parts[0][3]])
             if kind in seen:
                 raise Unreadable("extension present twice")
@@ -265,7 +287,7 @@ def read_certificate(data):
             # Only the values of the key identifiers are read.
             if kind not in (SUBJECT_KEY_IDENTIFIER, AUTHORITY_KEY_IDENTIFIER):
                 continue
-            value = elements(data, parts[-1][2], parts[-1][3])
+            value = elements(data, parts[-1][2], parts[-1][3], most=1)
             if kind == SUBJECT_KEY_IDENTIFIER:
                 if len(value) != 1 or value[0][0] != 0x04:
                     raise Unreadable("subject key identifier")
@@ -273,9 +295,11 @@ def read_certificate(data):
             elif kind == AUTHORITY_KEY_IDENTIFIER:
                 if len(value) != 1 or value[0][0] != 0x30:
                     raise Unreadable("authority key identifier")
-                for tag, _, at, last in elements(data, value[0][2], value[0][3]):
+                for tag, _, at, last in elements(data, value[0][2], value[0][3], most=3):
                     if tag == 0x80:
                         aki = bytes(data[at:last])
+    if len(ski or b"") > LONGEST_KEY_IDENTIFIER or len(aki or b"") > LONGEST_KEY_IDENTIFIER:
+        raise Unreadable("key identifier too long")
     return Certificate(issuer, subject, ski, aki, issuer_attributes, subject_attributes)
 
 
@@ -568,8 +592,9 @@ def count(certificates, most_pairs=MOST_PAIRS, most_listed=MOST_LISTED, most_wor
     attributes and its key identifiers are kept; its names are checked
     without being parsed into values. When a budget is exceeded,
     "unavailable" names it and no pair is compared: while reading, more
-    than <most_certificates> certificates, or names kept that hold more
-    than <most_read> octets, after which no further file is read; then,
+    than <most_certificates> files, or names and key identifiers kept that
+    hold more than <most_read> octets, after which no further file is
+    read; then,
     more than <most_pairs> pairs, pairs whose names hold more than
     <most_work> octets in all, or distinct names of the pairs that hold
     more than <most_attributes> attributes. The names of the pairs are
@@ -598,7 +623,7 @@ def count(certificates, most_pairs=MOST_PAIRS, most_listed=MOST_LISTED, most_wor
         except Unreadable:
             counts["unreadable"] += 1
             continue
-        counts["read"] += len(certificate.issuer) + len(certificate.subject)
+        counts["read"] += sum(len(part or b"") for part in certificate[:4])
         if counts["read"] > most_read:
             counts["unavailable"] = "read"
             return counts
@@ -677,8 +702,9 @@ def count(certificates, most_pairs=MOST_PAIRS, most_listed=MOST_LISTED, most_wor
 def section(counts):
     """The section of the report, as lines of Markdown."""
     unavailable = {
-        "certificates": f"more than {counts['most certificates']:,} certificates were found.",
-        "read": f"the names of the certificates read hold more than {counts['most read']:,} octets.",
+        "certificates": f"more than {counts['most certificates']:,} files were found.",
+        "read": f"the names and key identifiers of the certificates read hold more than {counts['most read']:,} "
+                f"octets.",
         "pairs": f"{counts['pairs found']:,} pairs of certificate and issuer candidate were found, more than the "
                  f"budget of {counts['most pairs']:,}.",
         "work": f"the {counts['pairs found']:,} pairs of certificate and issuer candidate hold {counts['work']:,} "
@@ -705,8 +731,9 @@ def section(counts):
         "below it counts those that differ only as PrintableString against UTF8String in ASCII text, the measure "
         "of the table of ADR-0032. The comparison of ADR-0032 is applied by the script "
         "`certificates-in-use-names.py` until #210 implements it in sigillum-pki, with a reader of certificates "
-        f"of its own. At most {counts['most certificates']:,} certificates, holding at most "
-        f"{counts['most read']:,} octets of names, are read, and only their names and key identifiers are kept. "
+        f"of its own. At most {counts['most certificates']:,} files, holding at most "
+        f"{counts['most read']:,} octets of names and key identifiers, are read, and only their names and key "
+        f"identifiers are kept. "
         f"At most {counts['most pairs']:,} pairs, holding at most {counts['most work']:,} octets of names and "
         f"{counts['most attributes']:,} attributes in their distinct names, are compared; only the names of the "
         f"pairs are parsed, and kept for reuse up to {counts['cached attributes']:,} attributes. At most {counts['most listed']:,} pairs are listed.",

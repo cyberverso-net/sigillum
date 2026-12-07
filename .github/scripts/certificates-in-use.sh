@@ -44,10 +44,9 @@
 # document type is not read.
 #
 # Exits with 2 on a usage error. Requires python3 for pointers, fetch,
-# extract and the name comparison counts of report, with timeout from GNU
-# coreutils for the latter, curl for fetch, and
-# openssl for report, which reads the subject and the issuer of refused
-# certificates.
+# extract and the name comparison counts of report, timeout from GNU
+# coreutils for the latter, curl for fetch, and openssl for report, which
+# reads the subject and the issuer of refused certificates.
 set -euo pipefail
 # sort, uniq, comm and join compare octets alike.
 export LC_ALL=C
