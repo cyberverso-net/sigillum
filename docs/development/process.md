@@ -68,6 +68,8 @@ A queued merge does not change the pull request branch. The independent review o
 
 The checks "Developer Certificate of Origin" and "Verified commit signatures" read the commits of a pull request. In a merge group they pass without checking its commits, as `.github/workflows/ci.yml` states. The merge group holds commits that the queue creates, not the contributor's commits, and those were already checked on the pull request before it could be queued. The ruleset on `main` still requires a verified signature on every commit that reaches `main`.
 
+The checks "Test (macos-latest)" and "Mobile targets" need a macOS runner, whose capacity on GitHub is limited. In a merge group they pass on an Ubuntu runner without running, so that a merge group never waits for a macOS runner. They ran on macOS on the pull request before it could be queued, and they run again on macOS on `main` after the merge. A failure that only the combination with `main` causes on macOS is therefore found on `main`, after the merge. The maintainer checks the runs of `main` every week, and opens a bug for a failed run. The Linux and Windows tests still run on every merge group.
+
 Every workflow that reports a required check has the `merge_group` trigger. A check that is not reported for a merge group blocks the queue until the status check timeout. A new required check therefore needs the trigger, and it must not depend on a `paths` filter, before it is added to the ruleset.
 
 ## Definition of Done
