@@ -5,7 +5,7 @@ use sigillum_pki::{EncodingKind, Error, ErrorKind, InputKind, Limits};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-const KINDS: [InputKind; 10] = [
+const KINDS: [InputKind; 11] = [
     InputKind::Document,
     InputKind::Certificate,
     InputKind::Crl,
@@ -16,6 +16,7 @@ const KINDS: [InputKind; 10] = [
     InputKind::AlgorithmIdentifier,
     InputKind::SubjectPublicKeyInfo,
     InputKind::SignatureValue,
+    InputKind::Url,
 ];
 
 const ENCODINGS: [EncodingKind; 2] = [EncodingKind::Der, EncodingKind::Json];
@@ -41,6 +42,7 @@ fn defaults_are_the_documented_values() {
     assert_eq!(limits.rounds(), Limits::DEFAULT_ROUNDS);
     assert_eq!(limits.requests(), Limits::DEFAULT_REQUESTS);
     assert_eq!(limits.response_size(), Limits::DEFAULT_RESPONSE_SIZE);
+    assert_eq!(limits.chain_length(), Limits::DEFAULT_CHAIN_LENGTH);
     for kind in KINDS {
         assert_eq!(limits.input_size(kind), kind.default_size(), "{kind:?}");
     }
@@ -65,6 +67,10 @@ fn documented_values_are_fixed() {
         (Limits::DEFAULT_RESPONSE_SIZE, Limits::MAXIMUM_RESPONSE_SIZE),
         (16 * MIB, 256 * MIB)
     );
+    assert_eq!(
+        (Limits::DEFAULT_CHAIN_LENGTH, Limits::MAXIMUM_CHAIN_LENGTH),
+        (8, 32)
+    );
     let sizes = [
         (InputKind::Document, 64 * MIB, GIB),
         (InputKind::Certificate, 64 * KIB, MIB),
@@ -76,6 +82,7 @@ fn documented_values_are_fixed() {
         (InputKind::AlgorithmIdentifier, 4 * KIB, 64 * KIB),
         (InputKind::SubjectPublicKeyInfo, 16 * KIB, 64 * KIB),
         (InputKind::SignatureValue, 4 * KIB, 64 * KIB),
+        (InputKind::Url, 4 * KIB, 64 * KIB),
     ];
     for (kind, default, maximum) in sizes {
         assert_eq!(kind.default_size(), default, "{kind:?}");
@@ -88,7 +95,8 @@ fn every_default_is_within_its_maximum() -> TestResult {
     let mut limits = Limits::default()
         .with_rounds(Limits::DEFAULT_ROUNDS)?
         .with_requests(Limits::DEFAULT_REQUESTS)?
-        .with_response_size(Limits::DEFAULT_RESPONSE_SIZE)?;
+        .with_response_size(Limits::DEFAULT_RESPONSE_SIZE)?
+        .with_chain_length(Limits::DEFAULT_CHAIN_LENGTH)?;
     for encoding in ENCODINGS {
         assert!(encoding.default_depth() <= encoding.maximum_depth());
         limits = limits.with_depth(encoding, encoding.default_depth())?;
@@ -106,7 +114,8 @@ fn maxima_are_accepted() -> TestResult {
     let mut limits = Limits::default()
         .with_rounds(Limits::MAXIMUM_ROUNDS)?
         .with_requests(Limits::MAXIMUM_REQUESTS)?
-        .with_response_size(Limits::MAXIMUM_RESPONSE_SIZE)?;
+        .with_response_size(Limits::MAXIMUM_RESPONSE_SIZE)?
+        .with_chain_length(Limits::MAXIMUM_CHAIN_LENGTH)?;
     for encoding in ENCODINGS {
         limits = limits.with_depth(encoding, encoding.maximum_depth())?;
     }
@@ -123,6 +132,7 @@ fn maxima_are_accepted() -> TestResult {
     assert_eq!(limits.rounds(), Limits::MAXIMUM_ROUNDS);
     assert_eq!(limits.requests(), Limits::MAXIMUM_REQUESTS);
     assert_eq!(limits.response_size(), Limits::MAXIMUM_RESPONSE_SIZE);
+    assert_eq!(limits.chain_length(), Limits::MAXIMUM_CHAIN_LENGTH);
     for kind in KINDS {
         assert_eq!(limits.input_size(kind), kind.maximum_size(), "{kind:?}");
     }
@@ -134,7 +144,8 @@ fn zero_is_accepted() -> TestResult {
     let mut limits = Limits::default()
         .with_rounds(0)?
         .with_requests(0)?
-        .with_response_size(0)?;
+        .with_response_size(0)?
+        .with_chain_length(0)?;
     for encoding in ENCODINGS {
         limits = limits.with_depth(encoding, 0)?;
     }
@@ -146,6 +157,7 @@ fn zero_is_accepted() -> TestResult {
     }
     assert_eq!((limits.rounds(), limits.requests()), (0, 0));
     assert_eq!(limits.response_size(), 0);
+    assert_eq!(limits.chain_length(), 0);
     for kind in KINDS {
         assert_eq!(limits.input_size(kind), 0, "{kind:?}");
     }
@@ -181,6 +193,10 @@ fn values_above_the_maximum_are_refused() {
         invalid
     );
     assert_eq!(refused_kind(limits.with_response_size(u64::MAX)), invalid);
+    assert_eq!(
+        refused_kind(limits.with_chain_length(Limits::MAXIMUM_CHAIN_LENGTH + 1)),
+        invalid
+    );
     for kind in KINDS {
         assert_eq!(
             refused_kind(limits.with_input_size(kind, kind.maximum_size() + 1)),
@@ -204,6 +220,7 @@ fn refusals_carry_no_location_and_distinct_messages() {
         limits.with_rounds(u32::MAX).err(),
         limits.with_requests(u32::MAX).err(),
         limits.with_response_size(u64::MAX).err(),
+        limits.with_chain_length(u32::MAX).err(),
         limits.with_input_size(InputKind::Document, u64::MAX).err(),
     ];
     let mut messages = Vec::new();
@@ -283,6 +300,53 @@ fn a_zero_limit_refuses_every_non_empty_input() -> TestResult {
     assert_eq!(
         refused_kind(limits.check_input_size(InputKind::State, 1)),
         Some(ErrorKind::LimitExceeded)
+    );
+    Ok(())
+}
+
+#[test]
+fn a_signer_chain_is_checked_against_its_length_and_certificate_size() -> TestResult {
+    let limits = Limits::default()
+        .with_chain_length(3)?
+        .with_input_size(InputKind::Certificate, 4)?;
+    let certificate = |len: usize| vec![0x30; len];
+    // Within both limits, at each boundary, and empty: the length and the
+    // sizes are all that is checked.
+    for chain in [
+        Vec::new(),
+        vec![certificate(4)],
+        vec![certificate(4), certificate(0), certificate(4)],
+    ] {
+        limits.check_signer_chain(&chain)?;
+    }
+    // One certificate too many, or one certificate too large.
+    for chain in [
+        vec![certificate(1); 4],
+        vec![certificate(5)],
+        vec![certificate(1), certificate(1), certificate(5)],
+    ] {
+        let error = limits.check_signer_chain(&chain).err().ok_or("accepted")?;
+        assert_eq!(error.kind(), ErrorKind::LimitExceeded);
+        assert_eq!(error.location(), None);
+    }
+    // The length is checked before any size, so a long chain is refused
+    // whatever its certificates.
+    let long = limits
+        .check_signer_chain(&vec![certificate(9); 4])
+        .err()
+        .ok_or("accepted")?;
+    let large = limits
+        .check_signer_chain(&[certificate(9)])
+        .err()
+        .ok_or("accepted")?;
+    assert_ne!(long.message(), large.message());
+    assert_eq!(
+        long.message(),
+        limits
+            .check_signer_chain(&vec![certificate(1); 4])
+            .err()
+            .ok_or("accepted")?
+            .message()
     );
     Ok(())
 }

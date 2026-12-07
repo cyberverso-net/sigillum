@@ -89,6 +89,13 @@ pub enum InputKind {
     /// section 8.1.1), an ECDSA value in DER takes at most 141 octets on
     /// P-521, and an Ed25519 value 64 octets (RFC 8032, section 5.1.6).
     SignatureValue,
+    /// One URL of an evidence request, given to
+    /// [`EvidenceRequest::new`](crate::EvidenceRequest::new), as taken from
+    /// a certificate extension (RFC 5280, sections 4.2.1.13 and 4.2.2.1) or
+    /// from the options. Default 4 KiB, maximum 64 KiB. The URLs of
+    /// distribution points and access descriptions take some tens of
+    /// octets; the default leaves room for long query strings.
+    Url,
 }
 
 impl InputKind {
@@ -102,7 +109,7 @@ impl InputKind {
             }
             Self::Crl => 16 * MIB,
             Self::State => 32 * MIB,
-            Self::AlgorithmIdentifier | Self::SignatureValue => 4 * KIB,
+            Self::AlgorithmIdentifier | Self::SignatureValue | Self::Url => 4 * KIB,
             Self::SubjectPublicKeyInfo => 16 * KIB,
         }
     }
@@ -115,9 +122,10 @@ impl InputKind {
             Self::Document | Self::State => GIB,
             Self::Certificate | Self::OcspResponse | Self::TimestampToken | Self::JoseHeader => MIB,
             Self::Crl => 256 * MIB,
-            Self::AlgorithmIdentifier | Self::SubjectPublicKeyInfo | Self::SignatureValue => {
-                64 * KIB
-            }
+            Self::AlgorithmIdentifier
+            | Self::SubjectPublicKeyInfo
+            | Self::SignatureValue
+            | Self::Url => 64 * KIB,
         }
     }
 }
@@ -180,6 +188,10 @@ impl EncodingKind {
 /// without altering it. A caller that alters it only runs more requests
 /// that it performs itself. The driver `sign_with` keeps its own count
 /// outside the state.
+///
+/// The number of certificates of the signer chain, and the size of each,
+/// are bounded too, before the chain is copied or decoded
+/// ([`check_signer_chain`](Self::check_signer_chain)).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Limits {
     der_depth: u32,
@@ -187,6 +199,7 @@ pub struct Limits {
     rounds: u32,
     requests: u32,
     response_size: u64,
+    chain_length: u32,
     document: u64,
     certificate: u64,
     crl: u64,
@@ -197,6 +210,7 @@ pub struct Limits {
     algorithm_identifier: u64,
     subject_public_key_info: u64,
     signature_value: u64,
+    url: u64,
 }
 
 impl Limits {
@@ -221,6 +235,13 @@ impl Limits {
     /// The largest response size that can be set, in bytes: 256 MiB, the
     /// maximum size of a CRL.
     pub const MAXIMUM_RESPONSE_SIZE: u64 = 256 * MIB;
+    /// The default number of certificates of the signer chain: 8. A chain
+    /// from an end-entity certificate to a qualified trust anchor has
+    /// three or four certificates.
+    pub const DEFAULT_CHAIN_LENGTH: u32 = 8;
+    /// The largest number of certificates of the signer chain that can be
+    /// set: 32.
+    pub const MAXIMUM_CHAIN_LENGTH: u32 = 32;
 
     /// Creates the limits with every default.
     #[must_use]
@@ -231,6 +252,7 @@ impl Limits {
             rounds: Self::DEFAULT_ROUNDS,
             requests: Self::DEFAULT_REQUESTS,
             response_size: Self::DEFAULT_RESPONSE_SIZE,
+            chain_length: Self::DEFAULT_CHAIN_LENGTH,
             document: InputKind::Document.default_size(),
             certificate: InputKind::Certificate.default_size(),
             crl: InputKind::Crl.default_size(),
@@ -241,6 +263,7 @@ impl Limits {
             algorithm_identifier: InputKind::AlgorithmIdentifier.default_size(),
             subject_public_key_info: InputKind::SubjectPublicKeyInfo.default_size(),
             signature_value: InputKind::SignatureValue.default_size(),
+            url: InputKind::Url.default_size(),
         }
     }
 
@@ -346,6 +369,51 @@ impl Limits {
         Ok(self)
     }
 
+    /// Returns the largest number of certificates of the signer chain.
+    #[must_use]
+    pub const fn chain_length(&self) -> u32 {
+        self.chain_length
+    }
+
+    /// Sets the largest number of certificates of the signer chain. Zero
+    /// refuses every chain that is not empty.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::InvalidInput`] if `certificates` is above
+    /// [`MAXIMUM_CHAIN_LENGTH`](Self::MAXIMUM_CHAIN_LENGTH).
+    pub fn with_chain_length(mut self, certificates: u32) -> Result<Self, Error> {
+        if certificates > Self::MAXIMUM_CHAIN_LENGTH {
+            return Err(above_maximum(
+                "the signer chain length limit is above its maximum",
+            ));
+        }
+        self.chain_length = certificates;
+        Ok(self)
+    }
+
+    /// Checks the signer chain against the chain length limit, then each
+    /// certificate against the size limit of
+    /// [`InputKind::Certificate`], before the chain is copied or decoded
+    /// (ADR-0024, rule 1). It reads the lengths only, so a chain that
+    /// passes may still be refused when its certificates are decoded.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::LimitExceeded`] if the chain has more certificates
+    /// than the limit, or if a certificate is larger than its size limit.
+    pub fn check_signer_chain(&self, chain: &[Vec<u8>]) -> Result<(), Error> {
+        if u32::try_from(chain.len()).map_or(true, |len| len > self.chain_length) {
+            return Err(Error::new(
+                ErrorKind::LimitExceeded,
+                "the signer chain has more certificates than its limit",
+            ));
+        }
+        chain.iter().try_for_each(|certificate| {
+            self.check_input_size(InputKind::Certificate, certificate.len())
+        })
+    }
+
     /// Returns the size limit of one input of `kind`, in bytes.
     #[must_use]
     pub const fn input_size(&self, kind: InputKind) -> u64 {
@@ -360,6 +428,7 @@ impl Limits {
             InputKind::AlgorithmIdentifier => self.algorithm_identifier,
             InputKind::SubjectPublicKeyInfo => self.subject_public_key_info,
             InputKind::SignatureValue => self.signature_value,
+            InputKind::Url => self.url,
         }
     }
 
@@ -385,6 +454,7 @@ impl Limits {
             InputKind::AlgorithmIdentifier => &mut self.algorithm_identifier,
             InputKind::SubjectPublicKeyInfo => &mut self.subject_public_key_info,
             InputKind::SignatureValue => &mut self.signature_value,
+            InputKind::Url => &mut self.url,
         };
         *field = bytes;
         Ok(self)

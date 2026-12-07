@@ -248,6 +248,7 @@ fn build_library_errors() -> Vec<Error> {
         InputKind::AlgorithmIdentifier,
         InputKind::SubjectPublicKeyInfo,
         InputKind::SignatureValue,
+        InputKind::Url,
     ];
     let limits = Limits::default();
     let mut errors = vec![
@@ -256,6 +257,8 @@ fn build_library_errors() -> Vec<Error> {
         limits.with_rounds(u32::MAX).err(),
         limits.with_requests(u32::MAX).err(),
         limits.with_response_size(u64::MAX).err(),
+        limits.with_chain_length(u32::MAX).err(),
+        limits.check_signer_chain(&vec![Vec::new(); 9]).err(),
         UnixTime::from_seconds(u64::MAX).err(),
         UnixTime::from_seconds(0)
             .ok()
@@ -271,7 +274,7 @@ fn build_library_errors() -> Vec<Error> {
 
 #[test]
 fn every_refusal_of_the_library_is_collected() {
-    assert_eq!(library_errors().len(), 7 + 2 * 10);
+    assert_eq!(library_errors().len(), 9 + 2 * 11);
 }
 
 /// Checks that no formatted form of `error` reproduces more than four

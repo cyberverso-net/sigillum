@@ -75,6 +75,13 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "evidence_request"
+path = "fuzz_targets/evidence_request.rs"
+test = false
+doc = false
+bench = false
+
 # The fuzz targets form their own workspace, built with the nightly toolchain.
 [workspace]
 members = ["."]
