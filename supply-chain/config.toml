@@ -189,7 +189,7 @@ criteria = "safe-to-run"
 notes = "Tooling dependency, exempted until reviewed before release 0.1 (#63)."
 
 [[exemptions.serde_json]]
-version = "1.0.154"
+version = "1.0.157"
 criteria = "safe-to-run"
 notes = "Tooling dependency, exempted until reviewed before release 0.1 (#63)."
 
