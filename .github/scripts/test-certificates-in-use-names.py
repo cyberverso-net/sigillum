@@ -93,10 +93,12 @@ def extension(kind, value):
     return seq(oid(kind), tlv(0x04, value))
 
 
-def certificate(issuer, subject, ski=None, aki=None, extensions=None, before=(), after=(), wrapped=None):
+def certificate(issuer, subject, ski=None, aki=None, extensions=None, before=(), after=(), wrapped=None,
+                version=3):
     """A certificate: <before> goes between the public key and the
     extensions, <after> after the extensions, and <wrapped>, when given,
-    is the whole contents of the element [3]."""
+    is the whole contents of the element [3]. A certificate of version 1
+    has no element [0], as DER leaves out the default value."""
     extensions = list(extensions or [])
     if ski is not None:
         extensions.append(extension(SKI, tlv(0x04, ski)))
@@ -104,7 +106,7 @@ def certificate(issuer, subject, ski=None, aki=None, extensions=None, before=(),
         extensions.append(extension(AKI, seq(tlv(0x80, aki))))
     algorithm = seq(oid("1.2.840.10045.4.3.2"))
     tbs = seq(
-        tlv(0xA0, tlv(0x02, b"\x02")),
+        *([tlv(0xA0, tlv(0x02, bytes([version - 1])))] if version != 1 else []),
         tlv(0x02, b"\x01"),
         algorithm,
         issuer,
@@ -383,6 +385,12 @@ def test_read(m):
     # octets, the whole of its public key.
     read = m.read_certificate(certificate(ROOT, ROOT, ski=b"\x05", before=[tlv(0x81, b"\x00"), tlv(0x82, b"\x00")]))
     expect("read with unique identifiers", b"\x05", read.ski)
+    # A certificate of version 1: no [0] and no extensions.
+    read = m.read_certificate(certificate(ROOT, simple((CN, PRINTABLE, "Version 1")), version=1))
+    expect("read of version 1", (ROOT, None, None), (read.issuer, read.ski, read.aki))
+    # [1] and [2] without [3], in a certificate of version 2.
+    read = m.read_certificate(certificate(ROOT, ROOT, before=[tlv(0x81, b"\x00"), tlv(0x82, b"\x00")], version=2))
+    expect("read with unique identifiers and no extensions", (ROOT, None, None), (read.subject, read.ski, read.aki))
     read = m.read_certificate(certificate(ROOT, ROOT, ski=b"\x06", extensions=[
         extension(f"1.3.6.1.4.1.99999.{index}", b"") for index in range(199)]))
     expect("read with 200 extensions", b"\x06", read.ski)
