@@ -218,7 +218,8 @@ END
 }
 
 /// Every artefact that does not expect PASSED or TOTAL-PASSED, and every
-/// recorded divergence, is reported with its run, and counted.
+/// recorded divergence whose result of DSS is not PASSED or TOTAL-PASSED, is
+/// reported with its run, and counted.
 #[cfg(unix)]
 #[test]
 fn verify_with_dss_reports_each_artefact_not_as_expected() -> Result<(), Box<dyn std::error::Error>>
@@ -268,6 +269,7 @@ fn verify_with_dss_reports_each_artefact_not_as_expected() -> Result<(), Box<dyn
         .iter()
         .filter(|a| a.dss_divergence.is_some() && passing(a))
         .count();
+    assert_eq!(divergent_passing, 3);
     let stderr = text(&output.stderr);
     assert!(
         stderr.contains(

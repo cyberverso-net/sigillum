@@ -1434,8 +1434,8 @@ fn every_file_has_a_manifest_entry() -> TestResult {
             Kind::Certificate => {
                 assert_eq!(path, format!("{}.pem", artefact.id));
                 // OpenSSL verifies the certificates predicted to pass. For
-                // the fixtures of DIV-19 it compares the names as DSS does,
-                // so it agrees with the result recorded for DSS instead.
+                // the fixtures of DIV-19 it agrees with DSS on these names,
+                // so it is compared with the result recorded for DSS instead.
                 let dss = match &artefact.dss_divergence {
                     Some(divergence) if divergence.entry == "DIV-19" => divergence.indication,
                     _ => match &artefact.expected_dss {
