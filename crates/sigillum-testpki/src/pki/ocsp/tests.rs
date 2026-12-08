@@ -1010,12 +1010,16 @@ fn the_name_hash_is_that_of_the_issuer_name_of_the_covered_certificate() -> Test
             CertIdForm::Correct | CertIdForm::WrongIssuerKeyHash => name_hash.clone(),
         };
         assert_eq!(id.issuer_name_hash, expected, "{form:?}");
-        let key_hash_ok = id.issuer_key_hash == key_hash(&issuer)?;
-        assert_eq!(
-            key_hash_ok,
-            form != CertIdForm::WrongIssuerKeyHash,
-            "{form:?}"
-        );
+        let issuer_key_hash = key_hash(&issuer)?;
+        let mut inverted_key = issuer_key_hash.as_bytes().to_vec();
+        if let Some(last) = inverted_key.last_mut() {
+            *last = !*last;
+        }
+        let expected_key = match form {
+            CertIdForm::WrongIssuerKeyHash => OctetString::new(inverted_key)?,
+            CertIdForm::Correct | CertIdForm::WrongIssuerNameHash => issuer_key_hash.clone(),
+        };
+        assert_eq!(id.issuer_key_hash, expected_key, "{form:?}");
     }
     Ok(())
 }
