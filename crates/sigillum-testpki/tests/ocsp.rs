@@ -159,9 +159,12 @@ fn each_response_agrees_with_its_manifest_entry() -> TestResult {
             assert_eq!(basic.certs, Some(vec![responder]), "{}", artefact.id);
         }
         // The CertID names the issuer of the covered certificate, except in
-        // the two fixtures of threat K10, which each spoil one hash.
+        // the two fixtures of threat K10, which each spoil one hash. The
+        // name hash is that of the issuer name of the covered certificate
+        // (RFC 6960, section 4.1.1), which may differ in encoding from the
+        // subject of the issuer.
         let name_hash = single.cert_id.issuer_name_hash.as_bytes()
-            == Sha1::digest(issuer.tbs_certificate.subject.to_der()?).as_slice();
+            == Sha1::digest(covered.tbs_certificate.issuer.to_der()?).as_slice();
         let issuer_key = issuer
             .tbs_certificate
             .subject_public_key_info
