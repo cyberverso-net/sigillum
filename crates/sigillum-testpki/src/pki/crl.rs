@@ -33,7 +33,7 @@ use x509_cert::ext::pkix::crl::CrlNumber;
 use x509_cert::serial_number::SerialNumber;
 use x509_cert::time::Time;
 
-use super::hierarchy::{self, CERTIFICATES, CertSpec, ExpectedDss, Offset};
+use super::hierarchy::{self, CERTIFICATES, CertSpec, DssDivergence, ExpectedDss, Offset};
 use super::issue;
 use super::keys::{KeyPair, SignatureAlgorithm, to_der};
 use super::{GenerateError, GeneratedFile, PkiError, Summary, certificate_id, sha256_hex};
@@ -103,6 +103,10 @@ pub struct CrlSpec {
     pub expected_dss: ExpectedDss,
     /// Remarks for the manifest, after the covered certificate.
     pub notes: Option<&'static str>,
+    /// The result that DSS gives in place of `expected_dss`, recorded as a
+    /// divergence, or `None` when DSS gives the expected result: that of
+    /// the covered certificate.
+    pub dss_divergence: Option<DssDivergence>,
 }
 
 /// The covered certificate passes (ETSI EN 319 102-1 V1.4.1, clause
@@ -165,6 +169,7 @@ const fn current(
         expected_openssl: OpensslResult::Verified,
         expected_dss: PASSED,
         notes: None,
+        dss_divergence: None,
     }
 }
 
@@ -244,9 +249,9 @@ pub const CRLS: [CrlSpec; 15] = [
         )
     },
     CrlSpec {
-        expected_dss: hierarchy::NO_CHAIN,
+        dss_divergence: Some(hierarchy::DIV_19_NON_ASCII_CASE),
         notes: Some(
-            "The issuer name of the CRL is the subject of pki/ca-non-ascii-case, whose common name ends in U+00C4. The covered certificate names its issuer with U+00E4 in its place, and its notes give its results, which do not depend on this CRL.",
+            "The issuer name of the CRL is the subject of pki/ca-non-ascii-case, whose common name ends in U+00C4. The covered certificate names its issuer with U+00E4 in its place. RFC 5280, section 7.1, makes the two names equal, so the CRL applies to the certificate (section 6.3.3, step (b)) and the result predicted for it, PASSED, holds with this CRL. DSS 6.5.1 is predicted to give the result it gives for the certificate, INDETERMINATE with NO_CERTIFICATE_CHAIN_FOUND, the case (a) of DIV-19 in docs/design/divergences.md, whose notes on the certificate give the conditions.",
         ),
         ..current(
             "ca-non-ascii-case",
@@ -256,8 +261,10 @@ pub const CRLS: [CrlSpec; 15] = [
         )
     },
     CrlSpec {
+        expected_dss: hierarchy::NO_CHAIN,
+        dss_divergence: Some(hierarchy::DIV_19_AFTER_UNICODE_3_2),
         notes: Some(
-            "The issuer name of the CRL is the subject of pki/ca-after-unicode-3-2, whose common name ends in U+20B9, a character assigned after Unicode 3.2.",
+            "The issuer name of the CRL is the subject of pki/ca-after-unicode-3-2, whose common name ends in U+20B9, a character assigned after Unicode 3.2. The result predicted for the covered certificate, INDETERMINATE with NO_CERTIFICATE_CHAIN_FOUND, does not depend on this CRL: no prospective certificate chain can be built. DSS 6.5.1 is predicted to give PASSED, the case (b) of DIV-19 in docs/design/divergences.md.",
         ),
         ..current(
             "ca-after-unicode-3-2",
@@ -560,7 +567,7 @@ fn crl_file(spec: &CrlSpec, der: Vec<u8>) -> Result<GeneratedFile, PkiError> {
             timestamp_chain: Vec::new(),
         },
         attack_class: None,
-        dss_divergence: None,
+        dss_divergence: spec.dss_divergence.map(DssDivergence::to_manifest),
         notes: Some(match spec.notes {
             Some(notes) => format!("{} {notes}", covered_note(spec)),
             None => covered_note(spec),

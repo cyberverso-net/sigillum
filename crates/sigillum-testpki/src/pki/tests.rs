@@ -1272,8 +1272,8 @@ fn the_non_ascii_case_fixture_differs_from_its_ca_only_in_case() -> TestResult {
                 .map(|pair| (*oid, pair)),
         );
     }
-    assert_eq!(differences, [(rfc4519::CN, ('\u{e4}', '\u{c4}'))]);
-    assert_eq!('\u{c4}'.to_lowercase().collect::<String>(), "\u{e4}");
+    let (capital, small) = TABLE_B_2_A_DIAERESIS;
+    assert_eq!(differences, [(rfc4519::CN, (small, capital))]);
     assert_eq!(
         subject.last().map(|(_, _, text)| text.as_str()),
         Some(spec("ca-non-ascii-case")?.common_name)
@@ -1287,20 +1287,29 @@ fn the_non_ascii_case_fixture_differs_from_its_ca_only_in_case() -> TestResult {
         &cert.tbs_certificate.to_der()?,
         cert.signature.raw_bytes()
     )?);
+    // Section 7.1 makes the names equal, so a valid path is predicted.
     // OpenSSL folds the case of ASCII letters only, and DSS 6.5.1 looks
-    // up and checks the issuer by the encoding of its name.
+    // up the issuer by the encoding of its name.
     assert_eq!(fixture.expected_openssl, OpensslResult::Rejected);
     assert_eq!(
         (
             fixture.expected_dss.indication,
             fixture.expected_dss.sub_indication
         ),
+        (Indication::Passed, None)
+    );
+    let divergence = fixture.dss_divergence.ok_or("no divergence")?;
+    assert_eq!(divergence.entry, "DIV-19");
+    assert_eq!(
+        (
+            divergence.result.indication,
+            divergence.result.sub_indication
+        ),
         (
             Indication::Indeterminate,
             Some("NO_CERTIFICATE_CHAIN_FOUND")
         )
     );
-    assert_eq!(fixture.dss_divergence, None);
     // Only this certificate names its issuer otherwise than by a copy of
     // the subject of its issuer.
     let renamed: Vec<&str> = CERTIFICATES
@@ -1315,6 +1324,11 @@ fn the_non_ascii_case_fixture_differs_from_its_ca_only_in_case() -> TestResult {
     }
     Ok(())
 }
+
+/// The line `00C4; 00E4; Case map` of table B.2 of RFC 3454: U+00C4
+/// LATIN CAPITAL LETTER A WITH DIAERESIS is mapped to U+00E4 LATIN SMALL
+/// LETTER A WITH DIAERESIS.
+const TABLE_B_2_A_DIAERESIS: (char, char) = ('\u{c4}', '\u{e4}');
 
 /// U+20B9 INDIAN RUPEE SIGN, assigned in Unicode 6.0 (`DerivedAge.txt` of
 /// the Unicode Character Database).
@@ -1358,16 +1372,29 @@ fn the_late_unicode_fixture_has_the_same_name_in_issuer_and_ca() -> TestResult {
     // UTF-8 of U+20B9 (RFC 3629, section 3).
     let der = subject.to_der()?;
     assert!(der.windows(3).any(|w| w == [0xe2, 0x82, 0xb9]));
-    // OpenSSL and DSS 6.5.1 find the issuer by its identical name.
+    // The preparation fails, so no prospective chain is built (ETSI EN
+    // 319 102-1 V1.4.1, clause 5.2.6.4, step 2 a)). OpenSSL and DSS 6.5.1
+    // find the issuer by its identical name.
     assert_eq!(fixture.expected_openssl, OpensslResult::Verified);
     assert_eq!(
         (
             fixture.expected_dss.indication,
             fixture.expected_dss.sub_indication
         ),
+        (
+            Indication::Indeterminate,
+            Some("NO_CERTIFICATE_CHAIN_FOUND")
+        )
+    );
+    let divergence = fixture.dss_divergence.ok_or("no divergence")?;
+    assert_eq!(divergence.entry, "DIV-19");
+    assert_eq!(
+        (
+            divergence.result.indication,
+            divergence.result.sub_indication
+        ),
         (Indication::Passed, None)
     );
-    assert_eq!(fixture.dss_divergence, None);
     let notes = fixture.notes.ok_or("no notes")?;
     for named in ["DIV-19", "ADR-0032", "U+20B9", "A.1 of RFC 3454"] {
         assert!(notes.contains(named), "{notes}");
@@ -1406,15 +1433,22 @@ fn every_file_has_a_manifest_entry() -> TestResult {
             }
             Kind::Certificate => {
                 assert_eq!(path, format!("{}.pem", artefact.id));
-                assert_eq!(artefact.expected_openssl == OpensslResult::Verified, {
-                    matches!(
-                        artefact.expected_dss,
-                        DssResult::Indication {
-                            indication: Indication::Passed,
-                            ..
-                        }
-                    )
-                });
+                // OpenSSL verifies the certificates predicted to pass. For
+                // the fixtures of DIV-19 it compares the names as DSS does,
+                // so it agrees with the result recorded for DSS instead.
+                let dss = match &artefact.dss_divergence {
+                    Some(divergence) if divergence.entry == "DIV-19" => divergence.indication,
+                    _ => match &artefact.expected_dss {
+                        DssResult::Indication { indication, .. } => *indication,
+                        _ => return Err(format!("{} has no indication", artefact.id).into()),
+                    },
+                };
+                assert_eq!(
+                    artefact.expected_openssl == OpensslResult::Verified,
+                    dss == Indication::Passed,
+                    "{}",
+                    artefact.id
+                );
             }
             Kind::PrivateKey => {
                 assert!(path.starts_with("pki/keys/"), "{path}");

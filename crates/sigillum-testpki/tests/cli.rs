@@ -261,6 +261,13 @@ fn verify_with_dss_reports_each_artefact_not_as_expected() -> Result<(), Box<dyn
         .count();
     assert!(divergent > 0);
     assert!(mismatches > divergent);
+    // A divergence whose result of DSS is PASSED, such as the case (b) of
+    // DIV-19, is as expected when DSS passes everything.
+    let divergent_passing = manifest
+        .artefacts
+        .iter()
+        .filter(|a| a.dss_divergence.is_some() && passing(a))
+        .count();
     let stderr = text(&output.stderr);
     assert!(
         stderr.contains(
@@ -281,7 +288,7 @@ fn verify_with_dss_reports_each_artefact_not_as_expected() -> Result<(), Box<dyn
     assert_eq!(
         text(&output.stdout),
         format!(
-            "sigillum-testpki verify --dss: DSS 6.5.1, {} artefacts, {} as expected (0 with a recorded divergence), {mismatches} not as expected\n",
+            "sigillum-testpki verify --dss: DSS 6.5.1, {} artefacts, {} as expected ({divergent_passing} with a recorded divergence), {mismatches} not as expected\n",
             manifest.artefacts.len(),
             manifest.artefacts.len() - mismatches
         )

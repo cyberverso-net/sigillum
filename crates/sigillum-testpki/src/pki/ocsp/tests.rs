@@ -683,11 +683,12 @@ fn every_response_is_produced_within_the_validity_of_its_signer() -> TestResult 
             spec.name
         );
         // A response for an end entity whose signer is not valid at the
-        // validation time is expected to be rejected by OpenSSL, and only
-        // such a response, besides the one for the end entity whose issuer
-        // name differs from the subject of its CA, which another test
-        // covers. The corpus has one: pki/ca-expired signed at the instant
-        // it expired.
+        // validation time is expected to be rejected by OpenSSL, and every
+        // other such response is expected to verify. The corpus has one
+        // such signer: pki/ca-expired, which signed at the instant it
+        // expired. The response for pki/signer-under-ca-non-ascii-case,
+        // rejected for its issuer name, is left out here and checked by
+        // the_responses_for_the_name_comparison_cases_name_div_19.
         let valid = not_before <= VALIDATION_TIME && VALIDATION_TIME <= not_after;
         let renamed = hierarchy::find(spec.covered).is_some_and(|c| c.issuer_common_name.is_some());
         if spec.covered == spec.name && !renamed {
@@ -1120,26 +1121,36 @@ fn the_response_for_the_large_policy_arc_case_names_div_2() -> TestResult {
 /// that signs it in the case of a non-ASCII letter.
 #[test]
 fn the_responses_for_the_name_comparison_cases_name_div_19() -> TestResult {
-    for (name, openssl, dss) in [
+    let chain_not_found = indication(
+        Indication::Indeterminate,
+        Some("NO_CERTIFICATE_CHAIN_FOUND"),
+    );
+    let passed = indication(Indication::Passed, None);
+    for (name, openssl, dss, divergence) in [
         (
             "signer-under-ca-non-ascii-case",
             OpensslResult::Rejected,
-            indication(
-                Indication::Indeterminate,
-                Some("NO_CERTIFICATE_CHAIN_FOUND"),
-            ),
+            passed.clone(),
+            chain_not_found.clone(),
         ),
         (
             "signer-under-ca-after-unicode-3-2",
             OpensslResult::Verified,
-            indication(Indication::Passed, None),
+            chain_not_found.clone(),
+            passed.clone(),
         ),
     ] {
         let spec = spec(name)?;
         assert_eq!(spec.covered, name);
         assert_eq!(spec.expected_openssl, openssl, "{name}");
         assert_eq!(spec.expected_dss, dss, "{name}");
-        assert_eq!(spec.dss_divergence, None);
+        let recorded = spec.dss_divergence.clone().ok_or("no divergence")?;
+        assert_eq!(recorded.entry, "DIV-19");
+        assert_eq!(
+            indication(recorded.indication, recorded.sub_indication.as_deref()),
+            divergence,
+            "{name}"
+        );
         let notes = spec.notes.as_deref().ok_or("no notes")?;
         assert!(notes.contains("DIV-19"), "{notes}");
         assert!(notes.contains("name comparison not supported"), "{notes}");

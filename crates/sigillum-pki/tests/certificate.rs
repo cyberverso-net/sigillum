@@ -570,7 +570,7 @@ fn the_fields_are_those_that_openssl_reads() -> TestResult {
         );
         checked += 1;
     }
-    assert_eq!(checked, 34);
+    assert_eq!(checked, 38);
     Ok(())
 }
 
