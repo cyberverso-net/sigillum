@@ -32,7 +32,7 @@ type Error = Box<dyn std::error::Error>;
 
 /// Every end entity of the test PKI other than the responder, in the
 /// order of `CERTIFICATES`.
-const END_ENTITIES: [&str; 24] = [
+const END_ENTITIES: [&str; 26] = [
     "signer-rsa-2048",
     "signer-rsa-3072",
     "signer-rsa-sha3-256",
@@ -49,6 +49,8 @@ const END_ENTITIES: [&str; 24] = [
     "signer-without-non-repudiation",
     "signer-under-ca-without-ca-flag",
     "signer-under-ca-without-basic-constraints",
+    "signer-under-ca-non-ascii-case",
+    "signer-under-ca-after-unicode-3-2",
     "signer-unknown-critical-extension",
     "signer-large-policy-arc",
     "signer-ed25519-small-order",
@@ -86,9 +88,11 @@ fn expected_signer(name: &str) -> Result<(&'static str, SignatureAlgorithm), Err
         "ca-rsa-pss" => (issuer, SignatureAlgorithm::RsaPssSha256),
         "ca-ecdsa-p521" => (issuer, SignatureAlgorithm::EcdsaSha512),
         "ca-ed25519" => (issuer, SignatureAlgorithm::Ed25519),
-        "ca-expired" | "ca-without-ca-flag" | "ca-without-basic-constraints" => {
-            (issuer, SignatureAlgorithm::EcdsaSha256)
-        }
+        "ca-expired"
+        | "ca-without-ca-flag"
+        | "ca-without-basic-constraints"
+        | "ca-non-ascii-case"
+        | "ca-after-unicode-3-2" => (issuer, SignatureAlgorithm::EcdsaSha256),
         other => return Err(format!("unexpected issuer {other}").into()),
     })
 }
@@ -201,7 +205,10 @@ fn check_signed_with(
             .transpose()?,
         Some(vec![0x05, 0x00])
     );
-    let name_hash = sha1(&issuer.tbs_certificate.subject.to_der()?)?;
+    // RFC 6960, section 4.1.1: the hash of "the issuer's name field in the
+    // certificate being checked", which differs from the subject of the
+    // issuer for pki/signer-under-ca-non-ascii-case.
+    let name_hash = sha1(&subject.tbs_certificate.issuer.to_der()?)?;
     let key_hash_of_issuer = key_hash(&issuer)?;
     let (name_ok, key_ok) = match form {
         CertIdForm::Correct => (true, true),
@@ -592,9 +599,13 @@ fn the_expected_results_follow_the_documented_convention() -> TestResult {
         let spec = spec(name)?;
         let certificate = hierarchy::find(name).ok_or("no certificate")?;
         // OpenSSL checks the signer at the validation time, and rejects
-        // a response whose signer has expired then.
+        // a response whose signer has expired then, or whose CertID names
+        // an issuer that its signer's subject does not match octet for
+        // octet once OpenSSL has folded the case of ASCII letters.
         let signer = hierarchy::find(expected_signer(name)?.0).ok_or("no signer")?;
-        let openssl = if signer.not_after.from(VALIDATION_TIME)? < VALIDATION_TIME {
+        let openssl = if signer.not_after.from(VALIDATION_TIME)? < VALIDATION_TIME
+            || certificate.issuer_common_name.is_some()
+        {
             OpensslResult::Rejected
         } else {
             OpensslResult::Verified
@@ -673,10 +684,13 @@ fn every_response_is_produced_within_the_validity_of_its_signer() -> TestResult 
         );
         // A response for an end entity whose signer is not valid at the
         // validation time is expected to be rejected by OpenSSL, and only
-        // such a response. The corpus has one: pki/ca-expired signed at the
-        // instant it expired.
+        // such a response, besides the one for the end entity whose issuer
+        // name differs from the subject of its CA, which another test
+        // covers. The corpus has one: pki/ca-expired signed at the instant
+        // it expired.
         let valid = not_before <= VALIDATION_TIME && VALIDATION_TIME <= not_after;
-        if spec.covered == spec.name {
+        let renamed = hierarchy::find(spec.covered).is_some_and(|c| c.issuer_common_name.is_some());
+        if spec.covered == spec.name && !renamed {
             assert_eq!(
                 valid,
                 spec.expected_openssl == OpensslResult::Verified,
@@ -1096,6 +1110,59 @@ fn the_response_for_the_large_policy_arc_case_names_div_2() -> TestResult {
     let notes = spec.notes.as_deref().ok_or("no notes")?;
     assert!(notes.contains("DIV-2"), "{notes}");
     assert!(notes.contains("ADR-0028, decision 2"), "{notes}");
+    Ok(())
+}
+
+/// The responses for the fixtures of DIV-19 (ADR-0032) take the
+/// predictions of DSS for the certificates they cover, and their notes
+/// name DIV-19. OpenSSL rejects the response for the case (a), whose
+/// CertID hashes an issuer name that differs from the subject of the CA
+/// that signs it in the case of a non-ASCII letter.
+#[test]
+fn the_responses_for_the_name_comparison_cases_name_div_19() -> TestResult {
+    for (name, openssl, dss) in [
+        (
+            "signer-under-ca-non-ascii-case",
+            OpensslResult::Rejected,
+            indication(
+                Indication::Indeterminate,
+                Some("NO_CERTIFICATE_CHAIN_FOUND"),
+            ),
+        ),
+        (
+            "signer-under-ca-after-unicode-3-2",
+            OpensslResult::Verified,
+            indication(Indication::Passed, None),
+        ),
+    ] {
+        let spec = spec(name)?;
+        assert_eq!(spec.covered, name);
+        assert_eq!(spec.expected_openssl, openssl, "{name}");
+        assert_eq!(spec.expected_dss, dss, "{name}");
+        assert_eq!(spec.dss_divergence, None);
+        let notes = spec.notes.as_deref().ok_or("no notes")?;
+        assert!(notes.contains("DIV-19"), "{notes}");
+        assert!(notes.contains("name comparison not supported"), "{notes}");
+        // Signed by the CA, by key.
+        assert_eq!(
+            expected_signer(name)?.0,
+            hierarchy::find(name)
+                .and_then(|s| s.issuer)
+                .ok_or("no issuer")?
+        );
+    }
+    // No other response names it.
+    for other in responses(VALIDATION_TIME)? {
+        if !other.name.starts_with("signer-under-ca-non-ascii-case")
+            && !other.name.starts_with("signer-under-ca-after-unicode-3-2")
+        {
+            assert!(
+                !other.notes.as_deref().unwrap_or("").contains("DIV-19"),
+                "{}",
+                other.name
+            );
+        }
+    }
     Ok(())
 }
 

@@ -170,7 +170,7 @@ const fn current(
 
 /// Every CRL of the test PKI: the current CRL of each CA that issues
 /// certificates, then the defective CRLs of `pki/ca-ecdsa`.
-pub const CRLS: [CrlSpec; 13] = [
+pub const CRLS: [CrlSpec; 15] = [
     current(
         "root-ca",
         Sig::RsaPkcs1Sha256,
@@ -241,6 +241,29 @@ pub const CRLS: [CrlSpec; 13] = [
             Sig::EcdsaSha256,
             "signer-under-ca-without-basic-constraints",
             "Current CRL of the CA certificate without basic constraints, which revokes no certificate.",
+        )
+    },
+    CrlSpec {
+        expected_dss: hierarchy::NO_CHAIN,
+        notes: Some(
+            "The issuer name of the CRL is the subject of pki/ca-non-ascii-case, whose common name ends in U+00C4. The covered certificate names its issuer with U+00E4 in its place, and its notes give its results, which do not depend on this CRL.",
+        ),
+        ..current(
+            "ca-non-ascii-case",
+            Sig::EcdsaSha256,
+            "signer-under-ca-non-ascii-case",
+            "Current CRL of the CA whose common name ends in a non-ASCII capital letter, which revokes no certificate.",
+        )
+    },
+    CrlSpec {
+        notes: Some(
+            "The issuer name of the CRL is the subject of pki/ca-after-unicode-3-2, whose common name ends in U+20B9, a character assigned after Unicode 3.2.",
+        ),
+        ..current(
+            "ca-after-unicode-3-2",
+            Sig::EcdsaSha256,
+            "signer-under-ca-after-unicode-3-2",
+            "Current CRL of the CA whose common name ends in a character assigned after Unicode 3.2, which revokes no certificate.",
         )
     },
     CrlSpec {

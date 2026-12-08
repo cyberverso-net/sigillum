@@ -509,6 +509,86 @@ expected-openssl = "parsed"
 expected-dss = "not-applicable"
 
 [[artefact]]
+id = "pki/ca-non-ascii-case"
+path = "pki/ca-non-ascii-case.pem"
+sha256 = "6971c0e2a873029d4c306f4437332f674771ee07427e1265fafcccc3a9ff8880"
+kind = "certificate"
+purpose = "Issuing CA whose common name ends in a non-ASCII capital letter, U+00C4."
+expected-openssl = "verified"
+expected-dss = { indication = "PASSED" }
+links = { issuer = "pki/root-ca", chain = ["pki/root-ca"], revocation = ["crl/root-ca"] }
+notes = "Its common name, a UTF8String, ends in U+00C4 LATIN CAPITAL LETTER A WITH DIAERESIS. It issues pki/signer-under-ca-non-ascii-case, whose issuer name has U+00E4 LATIN SMALL LETTER A WITH DIAERESIS in its place."
+
+[[artefact]]
+id = "pki/keys/ca-non-ascii-case"
+path = "pki/keys/ca-non-ascii-case.test-key.pem"
+sha256 = "3d7050f80568f2cb3d27ca8c7031ce4938a5588bc49eb7fc4ddfed598130f34e"
+kind = "private-key"
+purpose = "PKCS#8 private key of pki/ca-non-ascii-case, a test key with no value."
+expected-openssl = "parsed"
+expected-dss = "not-applicable"
+
+[[artefact]]
+id = "pki/signer-under-ca-non-ascii-case"
+path = "pki/signer-under-ca-non-ascii-case.pem"
+sha256 = "6ca658826ad7918f834c5afa72692e11aa4c792e6b833e1761f5ff67bf37360f"
+kind = "certificate"
+purpose = "End-entity signing certificate whose issuer name differs from the subject of its CA only in the case of a non-ASCII letter, U+00E4 against U+00C4."
+expected-openssl = "rejected"
+expected-dss = { indication = "INDETERMINATE", sub-indication = "NO_CERTIFICATE_CHAIN_FOUND" }
+links = { issuer = "pki/ca-non-ascii-case", chain = ["pki/ca-non-ascii-case", "pki/root-ca"], revocation = ["crl/ca-non-ascii-case", "ocsp/signer-under-ca-non-ascii-case"] }
+notes = 'Its issuer name differs from the subject of pki/ca-non-ascii-case, which signs it, only in one letter of the common name, a UTF8String: U+00E4 LATIN SMALL LETTER A WITH DIAERESIS where the subject has U+00C4 LATIN CAPITAL LETTER A WITH DIAERESIS. RFC 5280, section 7.1, compares names after the preparation of RFC 4518, whose case folding, table B.2 of RFC 3454, maps U+00C4 to U+00E4, so the two names are equal and the path exists. OpenSSL folds the case of ASCII letters only when it compares names, so it finds no issuer and rejects the certificate. DSS 6.5.1 is predicted to give INDETERMINATE with NO_CERTIFICATE_CHAIN_FOUND: it looks up the issuer of a certificate by the encoding of its issuer name, finds none, and the chain ends at the certificate. The prediction rests on the sources of DSS 6.5.1 and is to be confirmed by the fixture verification with DSS. Under ADR-0032, decision 4, sigillum finds the comparison of the two values undetermined, since they are not in the ASCII case and their encodings differ, and is to give INDETERMINATE with "name comparison not supported" (decision 7), the case (a) of the class 3 divergence DIV-19 in docs/design/divergences.md, which the implementation of #210 is to test.'
+
+[[artefact]]
+id = "pki/keys/signer-under-ca-non-ascii-case"
+path = "pki/keys/signer-under-ca-non-ascii-case.test-key.pem"
+sha256 = "b7fded17e7b152043c11771a7ffd710d83202ec1e46955d2c64d2291615ea07e"
+kind = "private-key"
+purpose = "PKCS#8 private key of pki/signer-under-ca-non-ascii-case, a test key with no value."
+expected-openssl = "parsed"
+expected-dss = "not-applicable"
+
+[[artefact]]
+id = "pki/ca-after-unicode-3-2"
+path = "pki/ca-after-unicode-3-2.pem"
+sha256 = "3ce4ad30d11f65f3742f3f9e7b3e72a634f83948bc0ebd4f2f7d0c8037470be1"
+kind = "certificate"
+purpose = "Issuing CA whose common name ends in U+20B9, a character assigned after Unicode 3.2."
+expected-openssl = "verified"
+expected-dss = { indication = "PASSED" }
+links = { issuer = "pki/root-ca", chain = ["pki/root-ca"], revocation = ["crl/root-ca"] }
+notes = "Its common name, a UTF8String, ends in U+20B9 INDIAN RUPEE SIGN, assigned in Unicode 6.0. It issues pki/signer-under-ca-after-unicode-3-2."
+
+[[artefact]]
+id = "pki/keys/ca-after-unicode-3-2"
+path = "pki/keys/ca-after-unicode-3-2.test-key.pem"
+sha256 = "43151c50b9ab25f2b5732fcd7a35cf3f148af1e250bf58ed2cd70243ad40805f"
+kind = "private-key"
+purpose = "PKCS#8 private key of pki/ca-after-unicode-3-2, a test key with no value."
+expected-openssl = "parsed"
+expected-dss = "not-applicable"
+
+[[artefact]]
+id = "pki/signer-under-ca-after-unicode-3-2"
+path = "pki/signer-under-ca-after-unicode-3-2.pem"
+sha256 = "1abca285b4728c49d640c9ec3fd23d2dbe665ec38f3b7671fe4dc19a756e599f"
+kind = "certificate"
+purpose = "End-entity signing certificate whose issuer name, identical to the subject of its CA, holds U+20B9, a character assigned after Unicode 3.2."
+expected-openssl = "verified"
+expected-dss = { indication = "PASSED" }
+links = { issuer = "pki/ca-after-unicode-3-2", chain = ["pki/ca-after-unicode-3-2", "pki/root-ca"], revocation = ["crl/ca-after-unicode-3-2", "ocsp/signer-under-ca-after-unicode-3-2"] }
+notes = 'Its issuer name and the subject of pki/ca-after-unicode-3-2, which signs it, are identical octet for octet, and their common name, a UTF8String, ends in U+20B9 INDIAN RUPEE SIGN, assigned in Unicode 6.0. Table A.1 of RFC 3454 lists the code points unassigned in Unicode 3.2, U+20B9 among them, and RFC 4518, section 2.4, prohibits them, so the preparation of either name fails and the comparison is Undefined (RFC 4518, section 2). OpenSSL and DSS 6.5.1 find the issuer by its identical name, and the certificate is otherwise valid: OpenSSL verifies it, and DSS is predicted to give PASSED, which the fixture verification with DSS is to confirm. Under ADR-0032, decisions 2 and 4, sigillum finds the comparison undetermined although the encodings are identical, and is to give INDETERMINATE with "name comparison not supported" (decision 7), the case (b) of the class 3 divergence DIV-19 in docs/design/divergences.md, which the implementation of #210 is to test.'
+
+[[artefact]]
+id = "pki/keys/signer-under-ca-after-unicode-3-2"
+path = "pki/keys/signer-under-ca-after-unicode-3-2.test-key.pem"
+sha256 = "3ad246e43938b9343742e0d1a95cc15c96beaafa50f49418a337cab48000d7a2"
+kind = "private-key"
+purpose = "PKCS#8 private key of pki/signer-under-ca-after-unicode-3-2, a test key with no value."
+expected-openssl = "parsed"
+expected-dss = "not-applicable"
+
+[[artefact]]
 id = "pki/signer-unknown-critical-extension"
 path = "pki/signer-unknown-critical-extension.pem"
 sha256 = "30ef40579e737ac6ea946415fe8aabc8a3e977cdc4501c4ff73baec896dc8701"
@@ -753,6 +833,28 @@ expected-openssl = "verified"
 expected-dss = { indication = "INDETERMINATE", sub-indication = "CERTIFICATE_CHAIN_GENERAL_FAILURE" }
 links = { issuer = "pki/ca-without-basic-constraints", chain = ["pki/ca-without-basic-constraints", "pki/root-ca"] }
 notes = "Covered certificate: pki/signer-under-ca-without-basic-constraints. The covered certificate fails because its issuer has no basic constraints, not for want of revocation data."
+
+[[artefact]]
+id = "crl/ca-non-ascii-case"
+path = "crl/ca-non-ascii-case.crl"
+sha256 = "83bcdf1a9bc0bdc2801726ed314e8a9137b8eca2eabdcf6f5eb5ee8fc5c42459"
+kind = "crl"
+purpose = "Current CRL of the CA whose common name ends in a non-ASCII capital letter, which revokes no certificate."
+expected-openssl = "verified"
+expected-dss = { indication = "INDETERMINATE", sub-indication = "NO_CERTIFICATE_CHAIN_FOUND" }
+links = { issuer = "pki/ca-non-ascii-case", chain = ["pki/ca-non-ascii-case", "pki/root-ca"] }
+notes = "Covered certificate: pki/signer-under-ca-non-ascii-case. The issuer name of the CRL is the subject of pki/ca-non-ascii-case, whose common name ends in U+00C4. The covered certificate names its issuer with U+00E4 in its place, and its notes give its results, which do not depend on this CRL."
+
+[[artefact]]
+id = "crl/ca-after-unicode-3-2"
+path = "crl/ca-after-unicode-3-2.crl"
+sha256 = "ff92b42cd3fd6b49f398b01d7de41111f3a274e3095744ee2141ccfaa51cdf6e"
+kind = "crl"
+purpose = "Current CRL of the CA whose common name ends in a character assigned after Unicode 3.2, which revokes no certificate."
+expected-openssl = "verified"
+expected-dss = { indication = "PASSED" }
+links = { issuer = "pki/ca-after-unicode-3-2", chain = ["pki/ca-after-unicode-3-2", "pki/root-ca"] }
+notes = "Covered certificate: pki/signer-under-ca-after-unicode-3-2. The issuer name of the CRL is the subject of pki/ca-after-unicode-3-2, whose common name ends in U+20B9, a character assigned after Unicode 3.2."
 
 [[artefact]]
 id = "crl/ca-ecdsa-expired"
@@ -1027,6 +1129,28 @@ expected-openssl = "verified"
 expected-dss = { indication = "INDETERMINATE", sub-indication = "CERTIFICATE_CHAIN_GENERAL_FAILURE" }
 links = { issuer = "pki/ca-without-basic-constraints", chain = ["pki/ca-without-basic-constraints", "pki/root-ca"] }
 notes = "Covered certificate: pki/signer-under-ca-without-basic-constraints. openssl ocsp compares thisUpdate and nextUpdate with the current time only, so the expected OpenSSL result covers the parsing of the response, its signature and the path of its signer at the validation time, and not its freshness."
+
+[[artefact]]
+id = "ocsp/signer-under-ca-non-ascii-case"
+path = "ocsp/signer-under-ca-non-ascii-case.der"
+sha256 = "2bb797061cd72356122557ee1bdbbf7d6fba0256f8b6296ebd411971023fd795"
+kind = "ocsp-response"
+purpose = "OCSP response of pki/ca-non-ascii-case for pki/signer-under-ca-non-ascii-case, whose status is good."
+expected-openssl = "rejected"
+expected-dss = { indication = "INDETERMINATE", sub-indication = "NO_CERTIFICATE_CHAIN_FOUND" }
+links = { issuer = "pki/ca-non-ascii-case", chain = ["pki/ca-non-ascii-case", "pki/root-ca"] }
+notes = 'Covered certificate: pki/signer-under-ca-non-ascii-case. Signed by pki/ca-non-ascii-case, by key. Its CertID hashes the issuer name of the covered certificate, as RFC 6960, section 4.1.1, requires, which differs from the subject of that CA in the case of a non-ASCII letter, U+00E4 against U+00C4. openssl ocsp takes the CA that signs the response for the issuer that the CertID names only when the hash of its subject equals that issuerNameHash, so it does not take it as the issuer and fails to verify the response ("root ca not trusted"), although it finds the status of the certificate. Its DSS result is that of the certificate it covers, INDETERMINATE with NO_CERTIFICATE_CHAIN_FOUND, which the fixture verification with DSS is to confirm, and sigillum is to give INDETERMINATE with "name comparison not supported" (ADR-0032, decision 7), the case (a) of the class 3 divergence DIV-19 in docs/design/divergences.md. openssl ocsp compares thisUpdate and nextUpdate with the current time only, so the expected OpenSSL result covers the parsing of the response, its signature and the path of its signer at the validation time, and not its freshness.'
+
+[[artefact]]
+id = "ocsp/signer-under-ca-after-unicode-3-2"
+path = "ocsp/signer-under-ca-after-unicode-3-2.der"
+sha256 = "68f8cc1e75b2277b880343bd327341a91dbd5eed0e24047bb6847e9eab19b512"
+kind = "ocsp-response"
+purpose = "OCSP response of pki/ca-after-unicode-3-2 for pki/signer-under-ca-after-unicode-3-2, whose status is good."
+expected-openssl = "verified"
+expected-dss = { indication = "PASSED" }
+links = { issuer = "pki/ca-after-unicode-3-2", chain = ["pki/ca-after-unicode-3-2", "pki/root-ca"] }
+notes = 'Covered certificate: pki/signer-under-ca-after-unicode-3-2. Signed by pki/ca-after-unicode-3-2, by key. The issuer name that its CertID hashes and the subject of that CA are identical and hold U+20B9, assigned after Unicode 3.2. Its result is that of the certificate it covers: DSS 6.5.1 is predicted to give PASSED, which the fixture verification with DSS is to confirm, and sigillum is to give INDETERMINATE with "name comparison not supported" (ADR-0032, decision 7), the case (b) of the class 3 divergence DIV-19 in docs/design/divergences.md. openssl ocsp compares thisUpdate and nextUpdate with the current time only, so the expected OpenSSL result covers the parsing of the response, its signature and the path of its signer at the validation time, and not its freshness.'
 
 [[artefact]]
 id = "ocsp/signer-unknown-critical-extension"

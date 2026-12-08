@@ -530,11 +530,18 @@ fn certificates() -> Result<BTreeMap<String, Certificate>, Box<dyn std::error::E
     Ok(found)
 }
 
-/// The issuer of each certificate among `certificates`, by its subject.
+/// The issuer of each certificate among `certificates`, by its subject,
+/// except for the fixture of case (a) of DIV-19, whose issuer name differs
+/// from the subject of its CA in the case of a non-ASCII letter
+/// (ADR-0032), and whose issuer is named here.
 fn issuer<'a>(
+    name: &str,
     certificate: &Certificate,
     certificates: &'a BTreeMap<String, Certificate>,
 ) -> Option<&'a Certificate> {
+    if name == "signer-under-ca-non-ascii-case" {
+        return certificates.get("ca-non-ascii-case");
+    }
     certificates.values().find(|candidate| {
         candidate.tbs_certificate().subject() == certificate.tbs_certificate().issuer()
     })
@@ -543,11 +550,12 @@ fn issuer<'a>(
 #[test]
 fn every_certificate_of_the_corpus_verifies_with_the_key_of_its_issuer() -> TestResult {
     let certificates = certificates()?;
-    assert!(certificates.len() >= 34);
+    assert!(certificates.len() >= 38);
     let limits = Limits::new();
     let mut algorithms = std::collections::BTreeSet::new();
     for (name, certificate) in &certificates {
-        let issuer = issuer(certificate, &certificates).ok_or(format!("no issuer of {name}"))?;
+        let issuer =
+            issuer(name, certificate, &certificates).ok_or(format!("no issuer of {name}"))?;
         let key = issuer
             .tbs_certificate()
             .subject_public_key_info()
@@ -609,7 +617,9 @@ fn every_key_of_the_corpus_has_its_type() -> TestResult {
             | "signer-ed25519"
             | "signer-ed25519-revoked"
             | "signer-ed25519-small-order" => PublicKeyType::Ed25519,
-            "ca-expired"
+            "ca-after-unicode-3-2"
+            | "ca-expired"
+            | "ca-non-ascii-case"
             | "ca-without-basic-constraints"
             | "ca-without-ca-flag"
             | "ocsp-responder"
@@ -619,6 +629,8 @@ fn every_key_of_the_corpus_has_its_type() -> TestResult {
             | "signer-p256"
             | "signer-p256-revoked"
             | "signer-p256-revoked-after-signing"
+            | "signer-under-ca-after-unicode-3-2"
+            | "signer-under-ca-non-ascii-case"
             | "signer-under-ca-without-basic-constraints"
             | "signer-under-ca-without-ca-flag"
             | "signer-under-expired-ca"
@@ -630,7 +642,7 @@ fn every_key_of_the_corpus_has_its_type() -> TestResult {
         assert_eq!(key_type, expected, "{name}");
         count += 1;
     }
-    assert_eq!(count, 34);
+    assert_eq!(count, 38);
     Ok(())
 }
 

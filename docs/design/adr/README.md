@@ -70,5 +70,5 @@ When the lead maintainer accepts an ADR directly, without a *Proposed* stage, th
 | [0029](0029-adopt-a-staged-post-quantum-strategy.md) | Adopt a staged post-quantum strategy with named cryptographic profiles | Accepted |
 | [0030](0030-openssl-as-post-quantum-oracle.md) | Use OpenSSL and known-answer vectors as the oracle for the post-quantum stages | Accepted |
 | [0031](0031-post-quantum-backend-crates.md) | Use the RustCrypto crates for ML-DSA and ML-KEM, and choose the SLH-DSA crate before stage C | Proposed |
-| [0032](0032-ascii-case-of-name-comparison.md) | Compare distinguished names by the ASCII case of RFC 5280, section 7.1 | Proposed |
+| [0032](0032-ascii-case-of-name-comparison.md) | Compare distinguished names by the ASCII case of RFC 5280, section 7.1 | Accepted |
 

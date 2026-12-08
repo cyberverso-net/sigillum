@@ -27,7 +27,7 @@ fn testdata() -> PathBuf {
 fn the_committed_responses_are_reproduced_byte_for_byte() -> TestResult {
     let manifest = Manifest::load(&testdata().join("manifest.toml"))?;
     let files = ocsp::generate(manifest.header.validation_time)?;
-    assert_eq!(files.len(), 33);
+    assert_eq!(files.len(), 35);
     for file in &files {
         let committed = std::fs::read(testdata().join(&file.artefact.path))?;
         assert!(
@@ -54,7 +54,7 @@ fn every_file_under_ocsp_is_in_the_manifest() -> TestResult {
         .filter(|a| a.kind == Kind::OcspResponse)
         .map(|a| a.path.clone())
         .collect();
-    assert_eq!(listed.len(), 33);
+    assert_eq!(listed.len(), 35);
     let mut found = HashSet::new();
     for entry in std::fs::read_dir(testdata().join(ocsp::DIRECTORY))? {
         let path = PathBuf::from(format!(
@@ -159,9 +159,12 @@ fn each_response_agrees_with_its_manifest_entry() -> TestResult {
             assert_eq!(basic.certs, Some(vec![responder]), "{}", artefact.id);
         }
         // The CertID names the issuer of the covered certificate, except in
-        // the two fixtures of threat K10, which each spoil one hash.
+        // the two fixtures of threat K10, which each spoil one hash. The
+        // name hash is that of the issuer name of the covered certificate
+        // (RFC 6960, section 4.1.1), which is the subject of the issuer
+        // except for pki/signer-under-ca-non-ascii-case.
         let name_hash = single.cert_id.issuer_name_hash.as_bytes()
-            == Sha1::digest(issuer.tbs_certificate.subject.to_der()?).as_slice();
+            == Sha1::digest(covered.tbs_certificate.issuer.to_der()?).as_slice();
         let issuer_key = issuer
             .tbs_certificate
             .subject_public_key_info
@@ -261,7 +264,7 @@ fn the_manifest_says_that_openssl_does_not_check_freshness() -> TestResult {
         );
         signed += usize::from(has_status);
     }
-    assert_eq!(signed, 31);
+    assert_eq!(signed, 33);
     assert!(ocsp::OPENSSL_FRESHNESS_NOTE.contains("current time"));
     assert!(ocsp::OPENSSL_FRESHNESS_NOTE.contains("not its freshness"));
     Ok(())
