@@ -74,6 +74,8 @@ fn there_is_one_current_crl_per_issuing_ca() -> TestResult {
         "ca-expired",
         "ca-without-ca-flag",
         "ca-without-basic-constraints",
+        "ca-non-ascii-case",
+        "ca-after-unicode-3-2",
     ]);
     assert_eq!(issuing, expected);
     let current: Vec<&str> = CRLS

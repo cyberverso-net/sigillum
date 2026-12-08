@@ -285,7 +285,10 @@ fn regular(spec: &CertSpec, validation_time: OffsetDateTime) -> Result<OcspSpec,
             certificate_id(responder),
             certificate_id(spec.name)
         ),
-        expected_openssl: if signer_expired {
+        // OpenSSL rejects a response whose signer has expired at the
+        // validation time, or whose signer, the CA, has a subject that
+        // differs from the issuer name that the CertID hashes.
+        expected_openssl: if signer_expired || spec.issuer_common_name.is_some() {
             OpensslResult::Rejected
         } else {
             OpensslResult::Verified
@@ -302,7 +305,11 @@ fn regular(spec: &CertSpec, validation_time: OffsetDateTime) -> Result<OcspSpec,
         },
         // The covered certificate's divergence, for the same reason.
         dss_divergence: spec.dss_divergence.map(DssDivergence::to_manifest),
-        notes: if spec.name == "signer-expired" {
+        notes: if spec.name == "signer-under-ca-non-ascii-case" {
+            Some("Signed by pki/ca-non-ascii-case, by key. Its CertID hashes the issuer name of the covered certificate, as RFC 6960, section 4.1.1, requires, which differs from the subject of that CA in the case of a non-ASCII letter, U+00E4 against U+00C4. openssl ocsp takes the CA that signs the response for the issuer that the CertID names only when the hash of its subject equals that issuerNameHash, so it does not take it as the issuer and fails to verify the response (\"root ca not trusted\"), although it finds the status of the certificate. Its DSS results are those of the certificate it covers: PASSED predicted, since RFC 5280, section 7.1, makes the names equal, and INDETERMINATE with NO_CERTIFICATE_CHAIN_FOUND predicted for DSS 6.5.1, the case (a) of DIV-19 in docs/design/divergences.md, which the fixture verification with DSS is to confirm. sigillum is to give INDETERMINATE with \"name comparison not supported\" (ADR-0032, decision 7).".to_owned())
+        } else if spec.name == "signer-under-ca-after-unicode-3-2" {
+            Some("Signed by pki/ca-after-unicode-3-2, by key. The issuer name that its CertID hashes and the subject of that CA are identical and hold U+20B9, assigned after Unicode 3.2. Its DSS results are those of the certificate it covers: INDETERMINATE with NO_CERTIFICATE_CHAIN_FOUND predicted, since the preparation of the names fails, and PASSED predicted for DSS 6.5.1, the case (b) of DIV-19 in docs/design/divergences.md, which the fixture verification with DSS is to confirm. sigillum is to give INDETERMINATE with \"name comparison not supported\" (ADR-0032, decision 7).".to_owned())
+        } else if spec.name == "signer-expired" {
             Some("thisUpdate equals the notAfter of pki/signer-expired, and the response carries no archiveCutoff, so it shows no status after the certificate expired, as ETSI EN 319 102-1 V1.4.1, clause 5.2.6.4, NOTE 8, describes for a certificate known not to have been revoked. Step 7 then gives OUT_OF_BOUNDS_NO_POE. DSS 6.5.1 gives OUT_OF_BOUNDS_NOT_REVOKED, a class 2 divergence recorded as DIV-5 in docs/design/divergences.md.".to_owned())
         } else if spec.name == "signer-too-large-purpose-arc" {
             Some("The response holds no large arc of its own. Its result is that of the certificate it covers, whose key purpose 1.3.6.1.4.1.32473.1.4.4294967296 has the arc 2^32: DSS 6.5.1 is predicted to give PASSED, which the fixture verification with DSS is to confirm, and sigillum reports INDETERMINATE with \"not supported\" (ADR-0024, rule 4), a class 3 divergence recorded as DIV-2 in docs/design/divergences.md.".to_owned())
@@ -579,9 +586,16 @@ pub fn sign(
         }
         (Status::Current, _) => CertStatus::good(),
     };
-    // RFC 6960, section 4.1.1: the CertID, here with SHA-1.
+    // RFC 6960, section 4.1.1: the CertID, here with SHA-1. Its
+    // issuerNameHash is calculated "over the DER encoding of the issuer's
+    // name field in the certificate being checked". `CertId::from_cert`
+    // hashes the subject of the issuer's certificate instead, which is the
+    // same encoding except for pki/signer-under-ca-non-ascii-case.
     let mut cert_id =
         CertId::from_cert::<Sha1>(parties.issuer, parties.subject).map_err(encoding)?;
+    cert_id.issuer_name_hash =
+        OctetString::new(Sha1::digest(to_der(&parties.subject.tbs_certificate.issuer)?).to_vec())
+            .map_err(encoding)?;
     // Threat K10: one hash spoilt, by inverting its last octet.
     let spoilt = match signed.cert_id {
         CertIdForm::Correct => None,

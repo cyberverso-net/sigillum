@@ -673,11 +673,19 @@ fn every_certificate_matches_its_specification() -> TestResult {
             Some(issuer) => certificate(issuer)?,
             None => cert.clone(),
         };
-        assert_eq!(
-            tbs.issuer.to_der()?,
-            issuer.tbs_certificate.subject.to_der()?,
-            "{name}"
-        );
+        // The issuer name is the subject of the issuer's certificate, octet
+        // for octet, unless the specification gives another.
+        match spec.issuer_common_name {
+            Some(common_name) => {
+                assert_eq!(tbs.issuer, super::issue::name(common_name)?, "{name}");
+                assert_ne!(tbs.issuer, issuer.tbs_certificate.subject, "{name}");
+            }
+            None => assert_eq!(
+                tbs.issuer.to_der()?,
+                issuer.tbs_certificate.subject.to_der()?,
+                "{name}"
+            ),
+        }
         assert!(
             verifies(
                 spec.algorithm,
@@ -1327,6 +1335,197 @@ fn the_small_order_case_names_the_divergence_div_8() -> TestResult {
     Ok(())
 }
 
+/// An attribute value of a name: its type, its tag and its text.
+type AttributeValue = (ObjectIdentifier, der::Tag, String);
+
+/// The attribute values of a name, in order, each read as a UTF8String.
+fn attribute_values(
+    name: &x509_cert::name::Name,
+) -> Result<Vec<AttributeValue>, Box<dyn std::error::Error>> {
+    name.0
+        .iter()
+        .flat_map(|rdn| rdn.0.iter())
+        .map(|atv| {
+            let text = der::asn1::Utf8StringRef::try_from(&atv.value)?;
+            Ok((
+                atv.oid,
+                der::Tagged::tag(&atv.value),
+                text.as_str().to_owned(),
+            ))
+        })
+        .collect()
+}
+
+/// The issuer name of the certificate `name` and the subject name of its
+/// issuer's certificate.
+fn issuer_and_ca_subject(
+    name: &str,
+) -> Result<(x509_cert::name::Name, x509_cert::name::Name), Box<dyn std::error::Error>> {
+    let issuer = spec(name)?.issuer.ok_or("no issuer")?;
+    Ok((
+        certificate(name)?.tbs_certificate.issuer,
+        certificate(issuer)?.tbs_certificate.subject,
+    ))
+}
+
+/// The fixture of case (a) of DIV-19 (ADR-0032, decision 4): the issuer
+/// name of `pki/signer-under-ca-non-ascii-case` differs from the subject
+/// of its CA, `pki/ca-non-ascii-case`, only in the case of one non-ASCII
+/// letter, U+00E4 against U+00C4, in a UTF8String common name. RFC 3454,
+/// table B.2, maps U+00C4 to U+00E4, so the preparation of RFC 4518 makes
+/// the two names equal, as RFC 5280, section 7.1, compares them.
+#[test]
+fn the_non_ascii_case_fixture_differs_from_its_ca_only_in_case() -> TestResult {
+    let fixture = spec("signer-under-ca-non-ascii-case")?;
+    assert_eq!(fixture.issuer, Some("ca-non-ascii-case"));
+    assert_eq!(fixture.role, Role::Signer);
+    let (issuer, subject) = issuer_and_ca_subject(fixture.name)?;
+    assert_ne!(issuer.to_der()?, subject.to_der()?);
+    let issuer = attribute_values(&issuer)?;
+    let subject = attribute_values(&subject)?;
+    assert_eq!(issuer.len(), subject.len());
+    let mut differences = Vec::new();
+    for ((oid, tag, text), (ca_oid, ca_tag, ca_text)) in issuer.iter().zip(&subject) {
+        assert_eq!((oid, tag), (ca_oid, ca_tag));
+        assert_eq!(*tag, der::Tag::Utf8String);
+        assert_eq!(text.chars().count(), ca_text.chars().count());
+        differences.extend(
+            text.chars()
+                .zip(ca_text.chars())
+                .filter(|(a, b)| a != b)
+                .map(|pair| (*oid, pair)),
+        );
+    }
+    let (capital, small) = TABLE_B_2_A_DIAERESIS;
+    assert_eq!(differences, [(rfc4519::CN, (small, capital))]);
+    assert_eq!(
+        subject.last().map(|(_, _, text)| text.as_str()),
+        Some(spec("ca-non-ascii-case")?.common_name)
+    );
+    // The certificate is signed by the CA whose subject differs.
+    let cert = certificate(fixture.name)?;
+    let ca = certificate("ca-non-ascii-case")?;
+    assert!(verifies(
+        fixture.algorithm,
+        &ca.tbs_certificate.subject_public_key_info.to_der()?,
+        &cert.tbs_certificate.to_der()?,
+        cert.signature.raw_bytes()
+    )?);
+    // Section 7.1 makes the names equal, so a valid path is predicted.
+    // OpenSSL folds the case of ASCII letters only, and DSS 6.5.1 looks
+    // up the issuer by the encoding of its name.
+    assert_eq!(fixture.expected_openssl, OpensslResult::Rejected);
+    assert_eq!(
+        (
+            fixture.expected_dss.indication,
+            fixture.expected_dss.sub_indication
+        ),
+        (Indication::Passed, None)
+    );
+    let divergence = fixture.dss_divergence.ok_or("no divergence")?;
+    assert_eq!(divergence.entry, "DIV-19");
+    assert_eq!(
+        (
+            divergence.result.indication,
+            divergence.result.sub_indication
+        ),
+        (
+            Indication::Indeterminate,
+            Some("NO_CERTIFICATE_CHAIN_FOUND")
+        )
+    );
+    // Only this certificate names its issuer otherwise than by a copy of
+    // the subject of its issuer.
+    let renamed: Vec<&str> = CERTIFICATES
+        .iter()
+        .filter(|spec| spec.issuer_common_name.is_some())
+        .map(|spec| spec.name)
+        .collect();
+    assert_eq!(renamed, [fixture.name]);
+    let notes = fixture.notes.ok_or("no notes")?;
+    for named in ["DIV-19", "ADR-0032", "U+00C4", "U+00E4"] {
+        assert!(notes.contains(named), "{notes}");
+    }
+    Ok(())
+}
+
+/// The line `00C4; 00E4; Case map` of table B.2 of RFC 3454: U+00C4
+/// LATIN CAPITAL LETTER A WITH DIAERESIS is mapped to U+00E4 LATIN SMALL
+/// LETTER A WITH DIAERESIS.
+const TABLE_B_2_A_DIAERESIS: (char, char) = ('\u{c4}', '\u{e4}');
+
+/// U+20B9 INDIAN RUPEE SIGN, assigned in Unicode 6.0 (`DerivedAge.txt` of
+/// the Unicode Character Database).
+const AFTER_UNICODE_3_2: char = '\u{20B9}';
+
+/// The range of table A.1 of RFC 3454, the code points unassigned in
+/// Unicode 3.2, that holds [`AFTER_UNICODE_3_2`].
+const TABLE_A_1_RANGE: std::ops::RangeInclusive<u32> = 0x20B2..=0x20CF;
+
+/// The fixture of case (b) of DIV-19 (ADR-0032, decisions 2 and 4): the
+/// issuer name of `pki/signer-under-ca-after-unicode-3-2` and the subject
+/// of its CA, `pki/ca-after-unicode-3-2`, are identical and hold U+20B9,
+/// a code point of table A.1 of RFC 3454, which RFC 4518, section 2.4,
+/// prohibits. Every other character is in U+0020 to U+007E.
+#[test]
+fn the_late_unicode_fixture_has_the_same_name_in_issuer_and_ca() -> TestResult {
+    let fixture = spec("signer-under-ca-after-unicode-3-2")?;
+    assert_eq!(fixture.issuer, Some("ca-after-unicode-3-2"));
+    assert_eq!(fixture.role, Role::Signer);
+    assert!(TABLE_A_1_RANGE.contains(&u32::from(AFTER_UNICODE_3_2)));
+    let (issuer, subject) = issuer_and_ca_subject(fixture.name)?;
+    assert_eq!(issuer.to_der()?, subject.to_der()?);
+    let values = attribute_values(&subject)?;
+    assert!(
+        values
+            .iter()
+            .all(|(_, tag, _)| *tag == der::Tag::Utf8String)
+    );
+    let common_name = values
+        .iter()
+        .find(|(oid, _, _)| *oid == rfc4519::CN)
+        .map(|(_, _, text)| text.as_str())
+        .ok_or("no common name")?;
+    assert_eq!(common_name, spec("ca-after-unicode-3-2")?.common_name);
+    let late: Vec<char> = values
+        .iter()
+        .flat_map(|(_, _, text)| text.chars())
+        .filter(|c| !(' '..='~').contains(c))
+        .collect();
+    assert_eq!(late, [AFTER_UNICODE_3_2]);
+    // UTF-8 of U+20B9 (RFC 3629, section 3).
+    let der = subject.to_der()?;
+    assert!(der.windows(3).any(|w| w == [0xe2, 0x82, 0xb9]));
+    // The preparation fails, so no prospective chain is built (ETSI EN
+    // 319 102-1 V1.4.1, clause 5.2.6.4, step 2 a)). OpenSSL and DSS 6.5.1
+    // find the issuer by its identical name.
+    assert_eq!(fixture.expected_openssl, OpensslResult::Verified);
+    assert_eq!(
+        (
+            fixture.expected_dss.indication,
+            fixture.expected_dss.sub_indication
+        ),
+        (
+            Indication::Indeterminate,
+            Some("NO_CERTIFICATE_CHAIN_FOUND")
+        )
+    );
+    let divergence = fixture.dss_divergence.ok_or("no divergence")?;
+    assert_eq!(divergence.entry, "DIV-19");
+    assert_eq!(
+        (
+            divergence.result.indication,
+            divergence.result.sub_indication
+        ),
+        (Indication::Passed, None)
+    );
+    let notes = fixture.notes.ok_or("no notes")?;
+    for named in ["DIV-19", "ADR-0032", "U+20B9", "A.1 of RFC 3454"] {
+        assert!(notes.contains(named), "{notes}");
+    }
+    Ok(())
+}
+
 /// The test OIDs sit under the RFC 5612 documentation enterprise number.
 #[test]
 fn test_oids_use_the_documentation_enterprise_number() {
@@ -1358,15 +1557,22 @@ fn every_file_has_a_manifest_entry() -> TestResult {
             }
             Kind::Certificate => {
                 assert_eq!(path, format!("{}.pem", artefact.id));
-                assert_eq!(artefact.expected_openssl == OpensslResult::Verified, {
-                    matches!(
-                        artefact.expected_dss,
-                        DssResult::Indication {
-                            indication: Indication::Passed,
-                            ..
-                        }
-                    )
-                });
+                // OpenSSL verifies the certificates predicted to pass. For
+                // the fixtures of DIV-19 it agrees with DSS on these names,
+                // so it is compared with the result recorded for DSS instead.
+                let dss = match &artefact.dss_divergence {
+                    Some(divergence) if divergence.entry == "DIV-19" => divergence.indication,
+                    _ => match &artefact.expected_dss {
+                        DssResult::Indication { indication, .. } => *indication,
+                        _ => return Err(format!("{} has no indication", artefact.id).into()),
+                    },
+                };
+                assert_eq!(
+                    artefact.expected_openssl == OpensslResult::Verified,
+                    dss == Indication::Passed,
+                    "{}",
+                    artefact.id
+                );
             }
             Kind::PrivateKey => {
                 assert!(path.starts_with("pki/keys/"), "{path}");

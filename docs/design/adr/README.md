@@ -68,6 +68,7 @@ When the lead maintainer accepts an ADR directly, without a *Proposed* stage, th
 | [0027](0027-jades-alongside-cades.md) | Develop JAdES alongside CAdES and PAdES | Accepted |
 | [0028](0028-classify-refused-certificate-encodings.md) | Classify refused certificate encodings as malformed or not supported | Accepted |
 | [0029](0029-adopt-a-staged-post-quantum-strategy.md) | Adopt a staged post-quantum strategy with named cryptographic profiles | Accepted |
-| [0030](0030-openssl-as-post-quantum-oracle.md) | Use OpenSSL and known-answer vectors as the oracle for the post-quantum stages | Proposed |
+| [0030](0030-openssl-as-post-quantum-oracle.md) | Use OpenSSL and known-answer vectors as the oracle for the post-quantum stages | Accepted |
 | [0031](0031-post-quantum-backend-crates.md) | Use the RustCrypto crates for ML-DSA and ML-KEM, and choose the SLH-DSA crate before stage C | Proposed |
+| [0032](0032-ascii-case-of-name-comparison.md) | Compare distinguished names by the ASCII case of RFC 5280, section 7.1 | Accepted |
 

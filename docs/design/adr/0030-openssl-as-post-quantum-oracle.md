@@ -1,6 +1,6 @@
 # ADR-0030: Use OpenSSL and known-answer vectors as the oracle for the post-quantum stages
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-06
 - **Issue:** #251, #261
 
@@ -21,7 +21,7 @@ Candidates:
 
 ## Decision
 
-1. **OpenSSL as the cryptographic and structural oracle for stages A to C.** The OpenSSL release pinned in `testdata/manifest.toml` under ADR-0014 checks what sigillum produces and what it accepts: ML-DSA and SLH-DSA signatures in certificates, CRLs, OCSP responses, timestamp tokens and CMS `SignedData`, and ML-KEM in `KEMRecipientInfo`. For PAdES it checks the CMS signature extracted from the document. The release is 3.5 or later, upgraded deliberately and recorded with every result. The single pin stays in the 3.5 series until ML-KEM encryption starts in stage A; `KEMRecipientInfo` needs 3.6 or later, and the move is a task of its own (#262), in its own pull request with the full differential tests of the fixtures. Any earlier raise goes the same way. Comparisons keep the fixed validation time and the offline sources of [conformance.md](../conformance.md). The pinned release must support every structure of the stage it serves; the first harness of a stage shows that it does, and raises the pin if it does not. Where no release supports a structure, such as Composite ML-DSA today, this ADR gives that structure no oracle, and that part of its stage stays unplanned until one is chosen, subject to decision 7. Timestamp tokens are checked at their CMS layer, since `openssl ts -verify` does not verify the post-quantum tokens of #246.
+1. **OpenSSL as the cryptographic and structural oracle for stages A to C.** The OpenSSL release pinned in `testdata/manifest.toml` under ADR-0014 checks what sigillum produces and what it accepts: ML-DSA and SLH-DSA signatures in certificates, CRLs, OCSP responses, timestamp tokens and CMS `SignedData`, and ML-KEM in `KEMRecipientInfo`. For PAdES it checks the CMS signature extracted from the document. The release is 3.5 or later, upgraded deliberately and recorded with every result. The single pin stays in the 3.5 series until ML-KEM encryption starts in stage A; `KEMRecipientInfo` needs 3.6 or later, and the move is a task of its own (#262), in its own pull request with the full differential tests of the fixtures. Any earlier raise goes the same way. Comparisons keep the fixed validation time and the offline sources of [conformance.md](../conformance.md). The pinned release must support every structure of the stage it serves; the first harness of a stage shows that it does, and raises the pin if it does not. Where no release supports a structure, such as Composite ML-DSA today, this ADR gives that structure no oracle, and that part of its stage stays unplanned until one is chosen, subject to decision 7. Timestamp tokens are checked at their CMS layer, since `openssl ts -verify` does not verify the post-quantum tokens of #246. No fixture is accepted if its only verifier is the code that produced it; decision 7 applies this rule to the post-quantum fixtures.
 
    | Capability relied on | Release named by the change log | Test in continuous integration |
    | --- | --- | --- |

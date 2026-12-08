@@ -21,7 +21,7 @@ Goal G1 of the [charter](../project/charter.md) measures interoperability by val
 - stage B: the signatures that sigillum creates verify in OpenSSL;
 - stage C: for SLH-DSA, as stage A, with known-answer vectors for FIPS 205; Composite ML-DSA has no oracle until one is chosen.
 
-Each claim holds where OpenSSL supports the format. For PAdES, OpenSSL checks the CMS signature extracted from the document, and the PDF structures rest on sigillum's own tests. For timestamp tokens, it checks the CMS layer only. If DSS cannot serve as oracle for a stage, a second oracle is chosen in a separate ADR (ADR-0029, decision 8).
+Each claim holds where OpenSSL supports the format. For PAdES, OpenSSL checks the CMS signature extracted from the document, and the PDF structures rest on sigillum's own tests. For timestamp tokens, it checks the CMS layer only. [ADR-0030](adr/0030-openssl-as-post-quantum-oracle.md) is the oracle of these stages, as ADR-0029, decision 8, requires: OpenSSL, at the release that `openssl-version` in `testdata/manifest.toml` names, checks the post-quantum corpus, and Bouncy Castle is consulted only to decide a disagreement between sigillum and OpenSSL. Beside the corpus, known-answer vectors from Wycheproof and the NIST ACVP server check the primitives that sigillum computes: ML-DSA verification and the message representative (FIPS 204), ML-KEM encapsulation and the check of the encapsulation key (FIPS 203), and, with stage C, SLH-DSA verification (FIPS 205). No post-quantum fixture is accepted if its only verifier is the code that produced it.
 
 ## Three seams
 
@@ -56,6 +56,8 @@ sigillum may behave differently from DSS on purpose. Each such case is recorded 
 1. **Required or explicitly permitted by the cited standard.** The entry cites the clause. A report to the DSS maintainers is required when DSS accepts what the standard forbids, and optional when the standard permits both behaviours.
 2. **DSS behaviour appears incorrect.** The entry links the report made to the DSS maintainers.
 3. **Intentional restriction for security.** An ADR decides the restriction, affected signatures yield INDETERMINATE with "not supported", and a fixture exercises it as an expected divergence. An upstream report, to the DSS maintainers or to ETSI ESI, is optional.
+
+The comparison of distinguished names is one such restriction. [ADR-0032](adr/0032-ascii-case-of-name-comparison.md) applies the rule of RFC 5280, section 7.1, in full to PrintableString and UTF8String values made of the characters U+0020 to U+007E only, and finds any other pair of values equal only when their encodings are identical and hold no code point of tables A.1, C.3, C.4 or C.5 of RFC 3454, nor U+FFFD. When no path is found and an undetermined comparison excluded a candidate issuer or failed a name constraint, the result is INDETERMINATE with "name comparison not supported". Two names that differ only in the case of a non-ASCII letter, and a name that holds a character assigned after Unicode 3.2, which table A.1 of RFC 3454 lists as unassigned, are recorded as DIV-19 in [divergences.md](divergences.md), with their fixtures. The same entry records how DSS departs from section 7.1 on these names: it is predicted to find no chain for the first, class 2, and to accept the second, class 1.
 
 ## External evidence
 
