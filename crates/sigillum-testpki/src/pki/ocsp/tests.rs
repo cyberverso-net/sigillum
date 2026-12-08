@@ -201,7 +201,10 @@ fn check_signed_with(
             .transpose()?,
         Some(vec![0x05, 0x00])
     );
-    let name_hash = sha1(&issuer.tbs_certificate.subject.to_der()?)?;
+    // RFC 6960, section 4.1.1: the hash of "the issuer's name field in the
+    // certificate being checked", which may differ in encoding from the
+    // subject of the issuer.
+    let name_hash = sha1(&subject.tbs_certificate.issuer.to_der()?)?;
     let key_hash_of_issuer = key_hash(&issuer)?;
     let (name_ok, key_ok) = match form {
         CertIdForm::Correct => (true, true),
@@ -937,6 +940,83 @@ fn each_algorithm_of_the_test_pki_signs_responses() -> TestResult {
             .pkcs8_pem()?
             .as_bytes()
     );
+    Ok(())
+}
+
+/// RFC 6960, section 4.1.1: the issuerNameHash is calculated "over the
+/// DER encoding of the issuer's name field in the certificate being
+/// checked", not over the subject of the issuer's certificate. Here the
+/// issuer name of the covered certificate is re-encoded with another
+/// string type for each value, so that the two encodings differ; the
+/// signature of the certificate no longer verifies, which the CertID does
+/// not depend on. The spoilt forms of threat K10 start from that hash.
+#[test]
+fn the_name_hash_is_that_of_the_issuer_name_of_the_covered_certificate() -> TestResult {
+    let key = KeyPair::derive(KeyType::P256, RESPONDER)?;
+    let responder = certificate(RESPONDER)?;
+    let issuer = certificate("ca-ecdsa")?;
+    let mut subject = certificate("signer-p256")?;
+    let reencoded = subject
+        .tbs_certificate
+        .issuer
+        .0
+        .iter()
+        .map(|rdn| {
+            let values = rdn
+                .0
+                .iter()
+                .map(|atv| {
+                    let tag = if der::Tagged::tag(&atv.value) == der::Tag::Utf8String {
+                        der::Tag::PrintableString
+                    } else {
+                        der::Tag::Utf8String
+                    };
+                    Ok(x509_cert::attr::AttributeTypeAndValue {
+                        oid: atv.oid,
+                        value: der::Any::new(tag, atv.value.value())?,
+                    })
+                })
+                .collect::<Result<Vec<_>, Error>>()?;
+            Ok(x509_cert::name::RelativeDistinguishedName(
+                der::asn1::SetOfVec::try_from(values)?,
+            ))
+        })
+        .collect::<Result<Vec<_>, Error>>()?;
+    subject.tbs_certificate.issuer = x509_cert::name::RdnSequence(reencoded);
+    let issuer_name = subject.tbs_certificate.issuer.to_der()?;
+    assert_ne!(issuer_name, issuer.tbs_certificate.subject.to_der()?);
+    let name_hash = sha1(&issuer_name)?;
+    for form in [
+        CertIdForm::Correct,
+        CertIdForm::WrongIssuerNameHash,
+        CertIdForm::WrongIssuerKeyHash,
+    ] {
+        let signed = Signed {
+            cert_id: form,
+            ..regular()
+        };
+        let der = sign(
+            &signed,
+            &parties(&key, &responder, &issuer, &subject),
+            VALIDATION_TIME,
+        )?;
+        let id = &basic(&der)?.tbs_response_data.responses[0].cert_id;
+        let mut inverted = name_hash.as_bytes().to_vec();
+        if let Some(last) = inverted.last_mut() {
+            *last = !*last;
+        }
+        let expected = match form {
+            CertIdForm::WrongIssuerNameHash => OctetString::new(inverted)?,
+            CertIdForm::Correct | CertIdForm::WrongIssuerKeyHash => name_hash.clone(),
+        };
+        assert_eq!(id.issuer_name_hash, expected, "{form:?}");
+        let key_hash_ok = id.issuer_key_hash == key_hash(&issuer)?;
+        assert_eq!(
+            key_hash_ok,
+            form != CertIdForm::WrongIssuerKeyHash,
+            "{form:?}"
+        );
+    }
     Ok(())
 }
 

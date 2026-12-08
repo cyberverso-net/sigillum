@@ -579,9 +579,16 @@ pub fn sign(
         }
         (Status::Current, _) => CertStatus::good(),
     };
-    // RFC 6960, section 4.1.1: the CertID, here with SHA-1.
+    // RFC 6960, section 4.1.1: the CertID, here with SHA-1. Its
+    // issuerNameHash is calculated "over the DER encoding of the issuer's
+    // name field in the certificate being checked". `CertId::from_cert`
+    // hashes the subject of the issuer's certificate instead, which is the
+    // same encoding for every response of the corpus.
     let mut cert_id =
         CertId::from_cert::<Sha1>(parties.issuer, parties.subject).map_err(encoding)?;
+    cert_id.issuer_name_hash =
+        OctetString::new(Sha1::digest(to_der(&parties.subject.tbs_certificate.issuer)?).to_vec())
+            .map_err(encoding)?;
     // Threat K10: one hash spoilt, by inverting its last octet.
     let spoilt = match signed.cert_id {
         CertIdForm::Correct => None,
