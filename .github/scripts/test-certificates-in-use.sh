@@ -255,6 +255,37 @@ if CERTIFICATES_IN_USE_MAX_LISTS=abc "$script" fetch "$scratch/bad-limit" "file:
   fail "fetch with a limit that is not a number succeeded"
 fi
 [ ! -e "$scratch/bad-limit" ] || fail "fetch with a limit that is not a number fetched"
+# A MIME type or a territory of 1 MB is cut where the name of the source
+# is built: the MIME type at 256 octets, with the cut noted, and not
+# within a character of UTF-8, the territory at 64 octets. Three lists
+# of one territory are named with a counter. A location longer than
+# 4,096 octets is not fetched.
+big=$(head -c 1000000 /dev/zero | tr '\0' 'm')
+m255=$(head -c 255 /dev/zero | tr '\0' 'm')
+long_location=file://$lists/$(head -c 5000 /dev/zero | tr '\0' 'x')
+{
+  echo '<TrustServiceStatusList><PointersToOtherTSL>'
+  pointer "file://$lists/aa.xml" KK "$big"
+  pointer "file://$lists/none.xml" "$(head -c 1000000 /dev/zero | tr '\0' 'T')" "$xml"
+  pointer "file://$lists/aa.xml" LL "${m255}$(printf '\303\251')mm"
+  pointer "file://$lists/aa.xml" AA "$xml"
+  pointer "file://$lists/aa.xml" AA "$xml"
+  pointer "file://$lists/aa.xml" AA "$xml"
+  pointer "$long_location" MM "$xml"
+  echo '</PointersToOtherTSL></TrustServiceStatusList>'
+} > "$lists/big-lotl.xml"
+"$script" fetch "$scratch/big" "file://$lists/big-lotl.xml" "file://$lists/roots.pem"
+long_territory=$(head -c 64 /dev/zero | tr '\0' 'T')
+expect "fetch with a MIME type and a territory of 1 MB" "$(printf '%s\t%s\t%s\n' \
+  EU "file://$lists/big-lotl.xml" fetched \
+  "KK ($(head -c 256 /dev/zero | tr '\0' 'm') (truncated, 1000000 octets))" "file://$lists/aa.xml" "not fetched: not an XML list" \
+  "$long_territory" "file://$lists/none.xml" "not fetched: curl exit 37" \
+  "LL ($m255 (truncated, 259 octets))" "file://$lists/aa.xml" "not fetched: not an XML list" \
+  AA "file://$lists/aa.xml" fetched \
+  AA-2 "file://$lists/aa.xml" fetched \
+  AA-3 "file://$lists/aa.xml" fetched \
+  MM "$long_location" "not fetched: location longer than 4,096 octets" \
+  Mozilla "file://$lists/roots.pem" fetched)" "$(cat "$scratch/big/sources.tsv")"
 # A list of trusted lists that cannot be fetched is named, and the root
 # store is fetched still.
 "$script" fetch "$scratch/no-lotl" "file://$lists/none.xml" "file://$lists/roots.pem"
@@ -362,12 +393,17 @@ fi
 # a backslash.
 printf 'not a certificate' > "$run/certificates/$(printf x | sha256 | cut -c1-64).der"
 printf '%s\tMozilla\n' "$(printf x | sha256 | cut -c1-64)" >> "$run/membership.tsv"
-openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$scratch/bar.key" \
+# The extensions of the certificates written here are pinned, not left to
+# the defaults of OpenSSL: a subject key identifier and an authority key
+# identifier that holds it.
+printf '[req]\ndistinguished_name = dn\nx509_extensions = ext\n[dn]\n[ext]\nsubjectKeyIdentifier = hash\nauthorityKeyIdentifier = keyid:always\n' \
+  > "$scratch/req.cnf"
+openssl req -x509 -config "$scratch/req.cnf" -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$scratch/bar.key" \
   -subj '/CN=a|b' -days 1 -outform DER -out "$scratch/bar.der" 2> /dev/null
 bar=$(sha256 < "$scratch/bar.der" | cut -c1-64)
 cp "$scratch/bar.der" "$run/certificates/$bar.der"
 printf '%s\tEU\n' "$bar" >> "$run/membership.tsv"
-openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$scratch/empty.key" \
+openssl req -x509 -config "$scratch/req.cnf" -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$scratch/empty.key" \
   -subj '/' -days 1 -outform DER -out "$scratch/empty.der" 2> /dev/null
 empty_name=$(sha256 < "$scratch/empty.der" | cut -c1-64)
 cp "$scratch/empty.der" "$run/certificates/$empty_name.der"
@@ -382,28 +418,247 @@ printf '%s\tEU\n' "$empty_name" >> "$run/membership.tsv"
 } > "$run/decoded.tsv"
 "$script" report "$run" "$run/decoded.tsv" > "$run/report.md"
 report=$run/report.md
+# The top of the report names every source not fetched or not read, in
+# the order of sources.tsv.
+expect "top of the report" "$(printf '%s\n' \
+  "# Certificates in use" \
+  "" \
+  "Sources not fetched or not read, whose certificates no count of this report includes:" \
+  "" \
+  "- \`XX\`, \`https://xx.example/tsl.xml\`: fetched, not read as XML." \
+  "- \`YY\`, \`https://yy.example/tsl.xml\`: fetched, not read as XML." \
+  "- \`CC\`, \`https://cc.example/tsl.xml\`: not fetched, curl exit 6 (the host was not resolved)." \
+  "" \
+  "Pointers to lists in a format other than XML, such as PDF, are not fetched and are not listed here.")" \
+  "$(sed -n 1,9p "$report")"
+# Every source fetched and read.
+cp -R "$run" "$scratch/whole"
+awk -F '\t' '$3 == "fetched"' "$run/sources.tsv" > "$scratch/whole/sources.tsv"
+: > "$scratch/whole/malformed.tsv"
+"$script" report "$scratch/whole" "$run/decoded.tsv" > "$scratch/whole.md"
+expect "top of the report, every source" "$(printf '%s\n' "# Certificates in use" "" "Every source was fetched and read.")" \
+  "$(sed -n 1,3p "$scratch/whole.md")"
+# Every kind of source not fetched or not read: the list of lists fetched
+# but without a pointer, a pointer without a location, a pointer without
+# a MIME type, a source over the values limit, the root store not
+# fetched, and locations written by a third party, which the report
+# prints as text, never as Markdown or HTML, and on one line.
+top=$scratch/top
+cp -R "$run" "$top"
+# shellcheck disable=SC2016 # backticks to print, not to run
+injected='https://a/![t](https://evil/p.png) <b>x</b> `c` |d'
+printf '%s\t%s\t%s\n' \
+  EU https://lotl.example/eu-lotl.xml "fetched, no pointer found" \
+  GG none "not fetched: no location" \
+  "HH (none)" https://hh.example/tsl.xml "not fetched: no MIME type" \
+  AA "$injected" fetched \
+  XX $'`x\ry`' "not fetched: curl exit 60" \
+  Mozilla https://roots.example/cacert.pem "not fetched: curl exit 37" > "$top/sources.tsv"
+printf 'AA\tmore than 5 values\n' > "$top/malformed.tsv"
+: > "$top/unreadable.tsv"
+"$script" report "$top" "$run/decoded.tsv" > "$top/report.md"
+expect "top of the report, every kind" "$(printf '%s\n' \
+  "# Certificates in use" \
+  "" \
+  "Sources not fetched or not read, whose certificates no count of this report includes:" \
+  "" \
+  "- \`EU\`, \`https://lotl.example/eu-lotl.xml\`: fetched, no pointer found." \
+  "- \`GG\`, no location: not fetched, no location." \
+  "- \`HH (none)\`, \`https://hh.example/tsl.xml\`: not fetched, no MIME type." \
+  "- \`AA\`, \`\`$injected\`\`: fetched, more than 5 values." \
+  "- \`XX\`, \`\` \`x y\` \`\`: not fetched, curl exit 60 (the server certificate was not verified)." \
+  "- \`Mozilla\`, \`https://roots.example/cacert.pem\`: not fetched, curl exit 37." \
+  "")" "$(sed -n 1,11p "$top/report.md")"
+contains "injected location in the table" "$top/report.md" \
+  "| \`AA\` | \`\`https://a/![t](https://evil/p.png) <b>x</b> \`c\` \\|d\`\` | fetched, more than 5 values | 3 | 1 |"
+contains "location with a backtick and a control character in the table" "$top/report.md" \
+  "| \`XX\` | \`\` \`x y\` \`\` | not fetched: curl exit 60 | 0 | 0 |"
+contains "no location in the table" "$top/report.md" "| \`GG\` | no location | not fetched: no location | 0 | 0 |"
+expect "one line per source" 6 "$(grep -c '^- ' "$top/report.md")"
+# The list of lists not fetched, and the root store over the values
+# limit.
+printf '%s\t%s\t%s\n' \
+  EU https://lotl.example/eu-lotl.xml "not fetched: curl exit 6" \
+  Mozilla https://roots.example/cacert.pem fetched > "$top/sources.tsv"
+printf 'Mozilla\tmore than 3 values\n' > "$top/malformed.tsv"
+"$script" report "$top" "$run/decoded.tsv" > "$top/report.md"
+expect "top of the report, no list of lists" "$(printf '%s\n' \
+  "# Certificates in use" \
+  "" \
+  "Sources not fetched or not read, whose certificates no count of this report includes:" \
+  "" \
+  "- \`EU\`, \`https://lotl.example/eu-lotl.xml\`: not fetched, curl exit 6 (the host was not resolved), so no trusted list was fetched." \
+  "- \`Mozilla\`, \`https://roots.example/cacert.pem\`: fetched, more than 3 values." \
+  "")" "$(sed -n 1,7p "$top/report.md")"
+# A value of 200,000 backticks is written at once, cut to 4,096 octets,
+# its backticks replaced by apostrophes, and a location of spaces only is
+# not padded.
+long=$(head -c 200000 /dev/zero | tr '\0' '`')
+printf '%s\t%s\t%s\n' \
+  EU https://lotl.example/eu-lotl.xml fetched \
+  AA "$long" "not fetched: curl exit 6" \
+  BB "   " "not fetched: curl exit 6" \
+  Mozilla https://roots.example/cacert.pem fetched > "$top/sources.tsv"
+: > "$top/malformed.tsv"
+started=$(date +%s)
+"$script" report "$top" "$run/decoded.tsv" > "$top/report.md"
+elapsed=$(($(date +%s) - started))
+[ "$elapsed" -le 10 ] || fail "report with a long run of backticks took $elapsed seconds"
+cut=\`$(head -c 4096 /dev/zero | tr '\0' "'")\`
+expect "long run of backticks" \
+  "- \`AA\`, $cut (backticks replaced) (truncated, 200000 octets): not fetched, curl exit 6 (the host was not resolved)." \
+  "$(sed -n 5p "$top/report.md")"
+contains "long run of backticks in the table" "$top/report.md" \
+  "| \`AA\` | $cut (backticks replaced) (truncated, 200000 octets) | not fetched: curl exit 6 | 3 | 1 |"
+expect "spaces only" "- \`BB\`, \`   \`: not fetched, curl exit 6 (the host was not resolved)." "$(sed -n 6p "$top/report.md")"
+# The functions that write third-party text, run alone over octets.
+unit() {
+  (
+    export LC_ALL=C
+    eval "$(sed -n '/^shorten() {$/,/^}$/p; /^inert() {$/,/^}$/p' "$script")"
+    "$@"
+  )
+}
+cut_to() {
+  shorten "$1" "$2"
+  # shellcheck disable=SC2154 # set by shorten, loaded by unit
+  printf '%s' "$shortened"
+}
+octets() { LC_ALL=C head -c "$1" /dev/zero | LC_ALL=C tr '\0' "$2"; }
+a4094=$(octets 4094 a)
+a4093=$(octets 4093 a)
+a4092=$(octets 4092 a)
+euro=$(printf '\342\202\254')
+emoji=$(printf '\360\237\230\200')
+expect "cut after the second octet of three" "$a4094" "$(unit cut_to 4096 "$a4094$euro")"
+expect "cut after the second octet of four" "$a4094" "$(unit cut_to 4096 "$a4094$emoji")"
+expect "cut after the third octet of four" "$a4093" "$(unit cut_to 4096 "$a4093$emoji")"
+expect "cut after the fourth octet of four" "$a4092$emoji" "$(unit cut_to 4096 "$a4092${emoji}b")"
+expect "continuation octets only, at 4,096" 4093 "$(unit cut_to 4096 "$(octets 5000 '\200')" | wc -c | tr -d ' ')"
+expect "continuation octets only, at 256" 253 "$(unit cut_to 256 "$(octets 300 '\200')" | wc -c | tr -d ' ')"
+expect "no cut" "$a4094$euro" "$(unit cut_to 4097 "$a4094$euro")"
+# A run of 30 backticks gives a fence of 31; from 31 on, the backticks are
+# replaced, so the fence never exceeds 32 backticks.
+payload='![t](https://example.invalid/p.png) <b>x</b> [l](https://example.invalid/)'
+expect "run of 30 backticks" "$(octets 31 '`')x$(octets 30 '`')$payload$(octets 31 '`')" \
+  "$(unit inert "x$(octets 30 '`')$payload")"
+expect "run of 31 backticks" "\`x$(octets 31 "'")$payload\` (backticks replaced)" \
+  "$(unit inert "x$(octets 31 '`')$payload")"
+expect "run of 200,000 backticks" "\`$(octets 4096 "'")\` (backticks replaced) (truncated, $((200000 + ${#payload})) octets)" \
+  "$(unit inert "$(octets 200000 '`')$payload")"
+for run_length in 30 31 79 80 1000 200000; do
+  for mode in list table; do
+    out=$(unit inert "x$(octets "$run_length" '`')$payload" "$mode")
+    leading=${out%%[!\`]*}
+    [ "${#leading}" -le 32 ] || fail "fence of ${#leading} backticks for a run of $run_length ($mode)"
+  done
+done
+# A subject and an issuer written by a third party, with a backtick and
+# the Markdown of an image, through name().
+openssl req -x509 -config "$scratch/req.cnf" -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$scratch/mark.key" \
+  -subj '/CN=a`b ![x](y)' -days 1 -outform DER -out "$scratch/mark.der" 2> /dev/null
+marked=$(sha256 < "$scratch/mark.der" | cut -c1-64)
+cp "$scratch/mark.der" "$top/certificates/$marked.der"
+printf '%s\tEU\n' "$marked" >> "$top/membership.tsv"
+cp "$run/decoded.tsv" "$top/decoded.tsv"
+printf '%s\trefused\tMalformed\tthe issuer is empty\n' "$top/certificates/$marked.der" >> "$top/decoded.tsv"
+"$script" report "$top" "$top/decoded.tsv" > "$top/report.md"
+# shellcheck disable=SC2016 # backticks to print, not to run
+contains "subject and issuer with Markdown" "$top/report.md" "| \`EU\` | $marked | "'``CN=a`b ![x](y)`` | ``CN=a`b ![x](y)`` |'
+# Many values of 4,096 octets, of plain text, of vertical bars and of
+# control characters, each written twice, in the paragraph and in the
+# table, take little time.
+{
+  printf 'EU\thttps://lotl.example/eu-lotl.xml\tfetched\n'
+  for i in $(seq 1 50); do
+    printf 'P%s\t%s\tnot fetched: curl exit 6\n' "$i" "$(head -c 4096 /dev/zero | tr '\0' 'a')"
+    printf 'Q%s\t%s\tnot fetched: curl exit 6\n' "$i" "$(head -c 4096 /dev/zero | tr '\0' '|')"
+    printf 'R%s\t%s\tnot fetched: curl exit 6\n' "$i" "$(head -c 4096 /dev/zero | tr '\0' '\r')"
+  done
+  printf 'Mozilla\thttps://roots.example/cacert.pem\tfetched\n'
+} > "$top/sources.tsv"
+: > "$top/malformed.tsv"
+started=$(date +%s)
+"$script" report "$top" "$top/decoded.tsv" > "$top/report.md"
+elapsed=$(($(date +%s) - started))
+[ "$elapsed" -le 30 ] || fail "report with 150 values of 4,096 octets took $elapsed seconds"
+# shellcheck disable=SC2016 # backticks to match, not to run
+expect "values of 4,096 octets" 150 "$(grep -c '^- `[PQR][0-9]*`' "$top/report.md")"
+contains "vertical bars" "$top/report.md" "| \`Q1\` | \`$(head -c 4096 /dev/zero | tr '\0' '|' | sed 's/|/\\|/g')\` |"
+contains "control characters" "$top/report.md" "- \`R1\`, \`$(head -c 4096 /dev/zero | tr '\0' ' ')\`: not fetched"
+# The cut at 4,096 octets does not split a sequence of UTF-8.
+printf 'EU\t%s%s\tnot fetched: curl exit 6\n' "$(head -c 4095 /dev/zero | tr '\0' 'a')" $'\xc3\xa9' > "$top/sources.tsv"
+"$script" report "$top" "$top/decoded.tsv" > "$top/report.md"
+expect "cut before a sequence of UTF-8" \
+  "- \`EU\`, \`$(head -c 4095 /dev/zero | tr '\0' 'a')\` (truncated, 4097 octets): not fetched, curl exit 6 (the host was not resolved), so no trusted list was fetched." \
+  "$(sed -n 5p "$top/report.md")"
+# A source whose name holds a MIME type of 1 MB, cut by fetch, does not
+# stop the report.
+sed -n 2p "$scratch/big/sources.tsv" > "$top/sources.tsv"
+"$script" report "$top" "$top/decoded.tsv" > "$top/report.md" || fail "report with a long MIME type failed"
+contains "long MIME type" "$top/report.md" "(truncated, 1000000 octets))\` | \`file://"
 contains "sources header" "$report" "| Source | Location | Status | Certificates | Refused |"
-contains "EU row" "$report" "| EU | https://lotl.example/eu-lotl.xml | fetched | 3 | 2 |"
-contains "AA row" "$report" "| AA | https://aa.example/tsl.xml | fetched, 3 values not in base64 | 3 | 1 |"
-contains "XX row" "$report" "| XX | https://xx.example/tsl.xml | fetched, not read as XML | 0 | 0 |"
-contains "YY row" "$report" "| YY | https://yy.example/tsl.xml | fetched, not read as XML | 0 | 0 |"
-contains "BB row" "$report" "| BB | https://bb.example/tsl.pdf | not fetched: not an XML list | 0 | 0 |"
-contains "CC row" "$report" "| CC | https://cc.example/tsl.xml | not fetched: curl exit 6 | 0 | 0 |"
-contains "Mozilla row" "$report" "| Mozilla | https://roots.example/cacert.pem | fetched, 2 values not in base64 | 3 | 2 |"
+contains "EU row" "$report" "| \`EU\` | \`https://lotl.example/eu-lotl.xml\` | fetched | 3 | 2 |"
+contains "AA row" "$report" "| \`AA\` | \`https://aa.example/tsl.xml\` | fetched, 3 values not in base64 | 3 | 1 |"
+contains "XX row" "$report" "| \`XX\` | \`https://xx.example/tsl.xml\` | fetched, not read as XML | 0 | 0 |"
+contains "YY row" "$report" "| \`YY\` | \`https://yy.example/tsl.xml\` | fetched, not read as XML | 0 | 0 |"
+contains "BB row" "$report" "| \`BB\` | \`https://bb.example/tsl.pdf\` | not fetched: not an XML list | 0 | 0 |"
+contains "CC row" "$report" "| \`CC\` | \`https://cc.example/tsl.xml\` | not fetched: curl exit 6 | 0 | 0 |"
+contains "Mozilla row" "$report" "| \`Mozilla\` | \`https://roots.example/cacert.pem\` | fetched, 2 values not in base64 | 3 | 2 |"
 contains "total row" "$report" "| All sources, distinct | | | 6 | 4 |"
 contains "refusals header" "$report" "| Kind | Message | Certificates | Per source |"
-contains "refusal count" "$report" "| Malformed | the walk found a truncated value | 2 | AA 1, Mozilla 2 |"
-contains "escaped message" "$report" '| NotSupported | the value a\|b\\c | 1 | EU 1 |'
-contains "escaped subject" "$report" "| EU | $bar | CN=a\\|b | CN=a\\|b |"
-contains "empty names" "$report" "| EU | $empty_name | empty | empty |"
+contains "refusal count" "$report" "| Malformed | the walk found a truncated value | 2 | \`AA\` 1, \`Mozilla\` 2 |"
+# shellcheck disable=SC2016 # backticks to print, not to run
+contains "escaped message" "$report" '| NotSupported | the value a\|b\\c | 1 | `EU` 1 |'
+contains "escaped subject" "$report" "| \`EU\` | $bar | \`CN=a\\|b\` | \`CN=a\\|b\` |"
+contains "empty names" "$report" "| \`EU\` | $empty_name | empty | empty |"
 contains "records" "$report" "| CharacterSet | 1 |"
 contains "records" "$report" "| ExplicitDefault | 1 |"
 contains "accepted with a record" "$report" "Accepted with a record: 1."
 contains "refused heading" "$report" "### Malformed: the walk found a truncated value"
 subject=$(openssl x509 -in "$root/testdata/pki/signer-p256.pem" -noout -subject -nameopt RFC2253 | sed 's/^subject= *//')
 issuer=$(openssl x509 -in "$root/testdata/pki/signer-p256.pem" -noout -issuer -nameopt RFC2253 | sed 's/^issuer= *//')
-contains "refused signer" "$report" "| Mozilla | $(sha signer-p256) | $subject | $issuer |"
-contains "refused file" "$report" "| Mozilla | $(printf x | sha256 | cut -c1-64) | not read by OpenSSL | not read by OpenSSL |"
+contains "refused signer" "$report" "| \`Mozilla\` | $(sha signer-p256) | \`$subject\` | \`$issuer\` |"
+contains "refused file" "$report" "| \`Mozilla\` | $(printf x | sha256 | cut -c1-64) | not read by OpenSSL | not read by OpenSSL |"
+# The name comparison of ADR-0032: the RSA CA pairs with the root CA, and
+# each certificate written here with itself; every name is equal octet
+# for octet. The file that is not a certificate is not read.
+pairs=3
+contains "name comparison heading" "$report" "## Name comparison"
+contains "name comparison files" "$report" "| Files not read by the name comparison | 1 |"
+contains "name comparison pairs" "$report" "| Pairs of certificate and issuer candidate | $pairs |"
+contains "name comparison equal" "$report" "| Names equal octet for octet | $pairs |"
+contains "name comparison other" "$report" "| Names that differ otherwise | 0 |"
+contains "name comparison undetermined" "$report" "| Comparisons that the rule of ADR-0032 gives as undetermined | 0 |"
+# The counts are informational: when they cannot be computed, the report
+# says so and the run goes on.
+mkdir -p "$scratch/broken"
+printf '#!/bin/sh\nexit 1\n' > "$scratch/broken/python3"
+chmod +x "$scratch/broken/python3"
+if PATH="$scratch/broken:$PATH" "$script" report "$run" "$run/decoded.tsv" > "$scratch/broken.md" 2> /dev/null; then
+  contains "name comparison not computed" "$scratch/broken.md" "The name comparison counts could not be computed"
+  contains "report without the name comparison" "$scratch/broken.md" "| All sources, distinct | | | 6 | 4 |"
+else
+  fail "report with a broken name comparison failed"
+fi
+# A name comparison that runs past its time limit is stopped, and the
+# report says so.
+printf '#!/bin/sh\nexec sleep 30\n' > "$scratch/broken/python3"
+if PATH="$scratch/broken:$PATH" CERTIFICATES_IN_USE_NAMES_TIMEOUT=1 "$script" report "$run" "$run/decoded.tsv" \
+  > "$scratch/slow.md" 2> /dev/null; then
+  contains "name comparison past its time limit" "$scratch/slow.md" "The name comparison counts could not be computed"
+else
+  fail "report with a slow name comparison failed"
+fi
+# A time limit that is not a whole number of seconds from 1 is ignored,
+# and the default applies.
+for seconds in 0 abc 1234567 -5; do
+  if CERTIFICATES_IN_USE_NAMES_TIMEOUT=$seconds "$script" report "$run" "$run/decoded.tsv" > "$scratch/limit.md" 2> /dev/null; then
+    contains "time limit $seconds" "$scratch/limit.md" "| Pairs of certificate and issuer candidate | $pairs |"
+  else
+    fail "report with the time limit $seconds failed"
+  fi
+done
 # A certificate missing from the decoded list is a broken run.
 grep -v "$(sha root-ca)" "$run/decoded.tsv" > "$run/partial.tsv"
 if "$script" report "$run" "$run/partial.tsv" > /dev/null 2>&1; then
@@ -413,6 +668,10 @@ fi
 # The reader of XML, over mutations of the lists written here.
 python3 -I "$here/test-certificates-in-use-xml.py" "$here/certificates-in-use-xml.py" \
   "$scratch/lotl.xml" "$lists/lotl.xml" "$run/sources/AA.xml" || fail "mutations of the lists"
+
+# The name comparison counts, over names and certificates built by the
+# test.
+python3 -I "$here/test-certificates-in-use-names.py" "$here/certificates-in-use-names.py" || fail "name comparison counts"
 
 # Nesting up to 64 elements is read, deeper is refused.
 for depth in 64 65; do
