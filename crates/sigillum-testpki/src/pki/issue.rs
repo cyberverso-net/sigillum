@@ -352,16 +352,20 @@ fn with_x509_cert(
     issuer: Option<&Issuer<'_>>,
     signer: &CertSigner<'_>,
 ) -> Result<Vec<u8>, PkiError> {
-    let issuer_name = match issuer {
+    let issuer_name = match (issuer, spec.issuer_common_name) {
+        // A name given in the specification replaces the copy, for a
+        // certificate whose issuer name differs from the subject of its
+        // issuer on purpose.
+        (Some(_), Some(common_name)) => name(common_name)?,
         // The issuer name is copied from the issuer's certificate, so that
         // it matches the subject there octet for octet.
-        Some(issuer) => {
+        (Some(issuer), None) => {
             x509_cert::Certificate::from_der(issuer.certificate)
                 .map_err(|_| PkiError::Encoding)?
                 .tbs_certificate
                 .subject
         }
-        None => name(spec.common_name)?,
+        (None, _) => name(spec.common_name)?,
     };
     let mut builder = CertificateBuilder::new(
         Profile::Manual {

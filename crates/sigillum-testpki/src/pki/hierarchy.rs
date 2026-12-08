@@ -165,6 +165,11 @@ pub struct CertSpec {
     /// Whether DSS is predicted to reject the certificate, being unable to
     /// load it, in place of `expected_dss`.
     pub dss_rejects: bool,
+    /// The common name written in the issuer field, in place of the
+    /// subject of the issuer's certificate, which is otherwise copied octet
+    /// for octet: [`NON_ASCII_CASE_ISSUER`], for the case (a) of DIV-19.
+    /// The certificate is still signed by its issuer.
+    pub issuer_common_name: Option<&'static str>,
 }
 
 /// A result of DSS that differs from the expected one, with the entry of
@@ -197,6 +202,60 @@ pub const DIV_5: DssDivergence = DssDivergence {
         indication: Indication::Indeterminate,
         sub_indication: Some("OUT_OF_BOUNDS_NOT_REVOKED"),
     },
+};
+
+/// The common name of `pki/ca-non-ascii-case`, a UTF8String that ends in
+/// U+00C4 LATIN CAPITAL LETTER A WITH DIAERESIS.
+pub const NON_ASCII_CASE_CA: &str = "sigillum test CA \u{c4}";
+
+/// The common name in the issuer field of
+/// `pki/signer-under-ca-non-ascii-case`: [`NON_ASCII_CASE_CA`] with
+/// U+00E4 LATIN SMALL LETTER A WITH DIAERESIS in place of U+00C4, to which
+/// table B.2 of RFC 3454 maps it (ADR-0032; DIV-19, case (a)).
+pub const NON_ASCII_CASE_ISSUER: &str = "sigillum test CA \u{e4}";
+
+/// The common name of `pki/ca-after-unicode-3-2`, a UTF8String that ends
+/// in U+20B9 INDIAN RUPEE SIGN, assigned in Unicode 6.0 and so in table
+/// A.1 of RFC 3454 (ADR-0032; DIV-19, case (b)).
+pub const AFTER_UNICODE_3_2_CA: &str = "sigillum test CA \u{20b9}";
+
+/// ETSI EN 319 102-1 V1.4.1, clause 5.2.6.4, step 2 a): no prospective
+/// certificate chain can be built, so the X.509 validation returns
+/// INDETERMINATE with NO_CERTIFICATE_CHAIN_FOUND. A prospective chain
+/// satisfies conditions (a) to (c) of RFC 5280, section 6.1 (clause 3.1),
+/// and condition (a) compares the issuer name of each certificate with
+/// the subject of the one above it, as section 7.1 sets.
+///
+/// It is the prediction from the standard for
+/// `pki/signer-under-ca-after-unicode-3-2`, whose names cannot be
+/// prepared, and the result that DSS 6.5.1 is predicted to give for
+/// `pki/signer-under-ca-non-ascii-case` in the `validate-certificate` mode
+/// of `tools/dss-oracle`, where the CA is an adjunct certificate: DSS
+/// looks up the issuer by the encoding of the issuer name and finds none.
+/// With the CA carried in a signed document, DSS would find it by its
+/// signature and build the chain.
+pub const NO_CHAIN: ExpectedDss = ExpectedDss {
+    indication: Indication::Indeterminate,
+    sub_indication: Some("NO_CERTIFICATE_CHAIN_FOUND"),
+};
+
+/// DIV-19 of `docs/design/divergences.md`, case (a): for
+/// `pki/signer-under-ca-non-ascii-case`, whose names RFC 5280, section
+/// 7.1, makes equal, DSS 6.5.1 is predicted to give [`NO_CHAIN`] where a
+/// valid path is predicted, in the `validate-certificate` mode with the CA
+/// as an adjunct certificate.
+pub const DIV_19_NON_ASCII_CASE: DssDivergence = DssDivergence {
+    entry: "DIV-19",
+    result: NO_CHAIN,
+};
+
+/// DIV-19 of `docs/design/divergences.md`, case (b): for
+/// `pki/signer-under-ca-after-unicode-3-2`, whose names cannot be
+/// prepared, DSS 6.5.1 is predicted to give PASSED, since it compares the
+/// identical encodings, where [`NO_CHAIN`] is predicted.
+pub const DIV_19_AFTER_UNICODE_3_2: DssDivergence = DssDivergence {
+    entry: "DIV-19",
+    result: PASSED,
 };
 
 const PASSED: ExpectedDss = ExpectedDss {
@@ -263,6 +322,7 @@ pub(super) const fn signer(
         dss_divergence: None,
         fixed_public_key: None,
         dss_rejects: false,
+        issuer_common_name: None,
     }
 }
 
@@ -304,7 +364,7 @@ pub(super) const fn ca(
 
 /// Every certificate of the test PKI, each issuer before the certificates
 /// it issues.
-pub const CERTIFICATES: [CertSpec; 34] = [
+pub const CERTIFICATES: [CertSpec; 38] = [
     CertSpec {
         issuer: None,
         role: Role::Root,
@@ -601,6 +661,63 @@ pub const CERTIFICATES: [CertSpec; 34] = [
             Sig::EcdsaSha256,
             0x1701,
             "End-entity signing certificate issued by a CA certificate without the basic constraints extension.",
+        )
+    },
+    CertSpec {
+        notes: Some(
+            "Its common name, a UTF8String, ends in U+00C4 LATIN CAPITAL LETTER A WITH DIAERESIS. It issues pki/signer-under-ca-non-ascii-case, whose issuer name has U+00E4 LATIN SMALL LETTER A WITH DIAERESIS in its place.",
+        ),
+        ..ca(
+            "ca-non-ascii-case",
+            NON_ASCII_CASE_CA,
+            P256,
+            0x0109,
+            "Issuing CA whose common name ends in a non-ASCII capital letter, U+00C4.",
+        )
+    },
+    CertSpec {
+        issuer_common_name: Some(NON_ASCII_CASE_ISSUER),
+        expected_openssl: OpensslResult::Rejected,
+        dss_divergence: Some(DIV_19_NON_ASCII_CASE),
+        notes: Some(
+            "Its issuer name differs from the subject of pki/ca-non-ascii-case, which signs it, only in one letter of the common name, a UTF8String: U+00E4 LATIN SMALL LETTER A WITH DIAERESIS where the subject has U+00C4 LATIN CAPITAL LETTER A WITH DIAERESIS. RFC 5280, section 7.1, compares names after the preparation of RFC 4518, whose case folding, table B.2 of RFC 3454, maps U+00C4 to U+00E4, so the two names are equal, the path is a prospective certificate chain (ETSI EN 319 102-1 V1.4.1, clause 3.1; RFC 5280, section 6.1) and the certificate is valid: PASSED is predicted. OpenSSL folds the case of ASCII letters only when it compares names, so it finds no issuer and rejects the certificate. DSS 6.5.1 is predicted to give INDETERMINATE with NO_CERTIFICATE_CHAIN_FOUND in the validate-certificate mode of tools/dss-oracle, where the CA is an adjunct certificate: it looks up the issuer of a certificate by the encoding of its issuer name and finds none. With the CA carried in a signed document, DSS would find the CA by its signature and build the chain, so this pair is not to be used in document fixtures. The prediction rests on the sources of DSS 6.5.1 and is to be confirmed by the fixture verification with DSS; it is recorded in dss-divergence as the case (a) of DIV-19 in docs/design/divergences.md. Under ADR-0032, decision 4, sigillum finds the comparison of the two values undetermined, since they are not in the ASCII case and their encodings differ, and is to give INDETERMINATE with \"name comparison not supported\" (decision 7), an intentional restriction recorded in the same entry, which the implementation of #210 is to test.",
+        ),
+        ..signer(
+            "signer-under-ca-non-ascii-case",
+            "sigillum test signer under CA with non-ASCII case",
+            P256,
+            "ca-non-ascii-case",
+            Sig::EcdsaSha256,
+            0x1801,
+            "End-entity signing certificate whose issuer name differs from the subject of its CA only in the case of a non-ASCII letter, U+00E4 against U+00C4.",
+        )
+    },
+    CertSpec {
+        notes: Some(
+            "Its common name, a UTF8String, ends in U+20B9 INDIAN RUPEE SIGN, assigned in Unicode 6.0. It issues pki/signer-under-ca-after-unicode-3-2.",
+        ),
+        ..ca(
+            "ca-after-unicode-3-2",
+            AFTER_UNICODE_3_2_CA,
+            P256,
+            0x010A,
+            "Issuing CA whose common name ends in U+20B9, a character assigned after Unicode 3.2.",
+        )
+    },
+    CertSpec {
+        expected_dss: NO_CHAIN,
+        dss_divergence: Some(DIV_19_AFTER_UNICODE_3_2),
+        notes: Some(
+            "Its issuer name and the subject of pki/ca-after-unicode-3-2, which signs it, are identical octet for octet, and their common name, a UTF8String, ends in U+20B9 INDIAN RUPEE SIGN, assigned in Unicode 6.0. Table A.1 of RFC 3454 lists the code points unassigned in Unicode 3.2, U+20B9 among them, and RFC 4518, section 2.4, prohibits them, so the preparation of either name fails and the comparison is Undefined (RFC 4518, section 2). Condition (a) of RFC 5280, section 6.1, that the subject of the CA is the issuer of the certificate, therefore does not hold, no prospective certificate chain can be built (ETSI EN 319 102-1 V1.4.1, clause 3.1), and clause 5.2.6.4, step 2 a), gives INDETERMINATE with NO_CERTIFICATE_CHAIN_FOUND. OpenSSL and DSS 6.5.1 find the issuer by its identical name: OpenSSL verifies the certificate, and DSS is predicted to give PASSED, recorded in dss-divergence as the case (b) of DIV-19 in docs/design/divergences.md, which the fixture verification with DSS is to confirm. Under ADR-0032, decisions 2 and 4, sigillum finds the comparison undetermined although the encodings are identical, and is to give INDETERMINATE with \"name comparison not supported\" (decision 7), an intentional restriction recorded in the same entry, which the implementation of #210 is to test.",
+        ),
+        ..signer(
+            "signer-under-ca-after-unicode-3-2",
+            "sigillum test signer under CA after Unicode 3.2",
+            P256,
+            "ca-after-unicode-3-2",
+            Sig::EcdsaSha256,
+            0x1901,
+            "End-entity signing certificate whose issuer name, identical to the subject of its CA, holds U+20B9, a character assigned after Unicode 3.2.",
         )
     },
     CertSpec {

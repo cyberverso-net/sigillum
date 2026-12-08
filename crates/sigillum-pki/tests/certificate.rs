@@ -31,6 +31,10 @@ const REQUIRED: &str = "SIGILLUM_PKI_OPENSSL_REQUIRED";
 /// The DIV-2 fixture, whose certificate policies hold an arc of 2^28.
 const LARGE_POLICY_ARC: &str = "pki/signer-large-policy-arc";
 
+/// The fixture of case (a) of DIV-19, whose issuer name differs from the
+/// subject of its CA in the case of a non-ASCII letter.
+const NON_ASCII_CASE: &str = "pki/signer-under-ca-non-ascii-case";
+
 fn testdata() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata")
 }
@@ -118,9 +122,9 @@ fn known(text: &str) -> Result<ObjectIdentifier, String> {
 #[test]
 fn every_certificate_of_the_corpus_decodes() -> TestResult {
     let entries = manifest()?;
-    assert_eq!(entries.len(), 34);
+    assert_eq!(entries.len(), 38);
     let certificates = decoded()?;
-    assert_eq!(certificates.len(), 34);
+    assert_eq!(certificates.len(), 38);
     for (entry, certificate) in certificates.values() {
         let der = der_of(&entry.path)?;
         assert_eq!(certificate.as_der(), der.as_slice(), "{}", entry.id);
@@ -165,6 +169,12 @@ fn each_issuer_is_the_subject_of_the_linked_issuer() -> TestResult {
             // The root, which is self-issued.
             None => certificate,
         };
+        // The fixture of case (a) of DIV-19 names its issuer with U+00E4
+        // where the subject of its CA has U+00C4 (ADR-0032).
+        if entry.id == NON_ASCII_CASE {
+            assert_ne!(certificate.issuer().as_der(), issuer.subject().as_der());
+            continue;
+        }
         assert_eq!(
             certificate.issuer().as_der(),
             issuer.subject().as_der(),
@@ -172,7 +182,7 @@ fn each_issuer_is_the_subject_of_the_linked_issuer() -> TestResult {
             entry.id
         );
     }
-    assert_eq!(linked, 33);
+    assert_eq!(linked, 37);
     // The Ed25519 key of small order of DIV-8 is refused when it is used
     // to verify, not when the certificate is decoded.
     assert!(certificates.contains_key("pki/signer-ed25519-small-order"));
@@ -560,7 +570,7 @@ fn the_fields_are_those_that_openssl_reads() -> TestResult {
         );
         checked += 1;
     }
-    assert_eq!(checked, 34);
+    assert_eq!(checked, 38);
     Ok(())
 }
 

@@ -1,6 +1,6 @@
 # ADR-0032: Compare distinguished names by the ASCII case of RFC 5280, section 7.1
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-07
 - **Issue:** #210
 
@@ -46,12 +46,12 @@ For a value made only of the characters U+0020 to U+007E, the preparation of RFC
 | --- | --- | --- |
 | Full StringPrep with Unicode normalisation | Complete conformance with section 7.1 for every value | Unicode tables in the library, as a dependency to vet or as data to maintain; larger binaries on mobile and in the browser; a larger attack surface on attacker-controlled names; no certificate in the measured set needs it |
 | Binary comparison, recorded as a divergence | Smallest code; no ambiguity | Loses two true issuance relations in the measured set, one under a Mozilla root; does not meet the case-insensitive comparison that section 7.1 requires |
-| ASCII case of section 7.1, other values equal only if identical and free of prohibited code points, otherwise undetermined (chosen) | Conformant for the values that occur in practice; no normalisation and no Unicode data beyond the prohibition tables of RFC 3454; never reports a match that is not established; establishes every true relation of the measured set | Names that differ only by case, spaces or normalisation in non-ASCII values are not matched, and the path is INDETERMINATE where a full implementation would find it; a divergence from DSS to record |
+| ASCII case of section 7.1, other values equal only if identical and free of prohibited code points, otherwise undetermined (chosen) | Conformant for the values that occur in practice; no normalisation and no Unicode data beyond the prohibition tables of RFC 3454; never reports a match that is not established; establishes every true relation of the measured set | Names that differ only by case, spaces or normalisation in non-ASCII values are not matched, and the path is INDETERMINATE where a full implementation would find it; table A.1 of RFC 3454 lists the code points unassigned in Unicode 3.2, so a name holding a character assigned in a later Unicode version is undetermined even when issuer and subject are identical, where DSS and OpenSSL accept it; a divergence from DSS to record |
 
 ## Consequences
 
 - #210 becomes Ready with this rule. Its acceptance criteria gain the three results, the ASCII case, and the uses in path building and name constraints. Its test plan gains a test over the 95 characters of the range against the tables of RFC 3454, to show that the ASCII case equals the full preparation for them, a test that the prohibition tables equal those of the published RFC 3454, and pairs of identical values that hold a prohibited code point, which are undetermined.
 - Path building (#135) depends on #210 as planned, and treats several candidates with equal names as normal.
-- A new entry in divergences.md records the restriction, with a fixture in which two names differ only in the case of a non-ASCII letter.
+- A new entry in divergences.md, DIV-19, records the restriction, with a fixture in which two names differ only in the case of a non-ASCII letter, and one in which a character assigned after Unicode 3.2 appears identically in the issuer name and in the subject of the CA.
 - The scheduled run over the certificates in use gains the name comparison counts, so that the evidence for this decision is repeated every week.
 - If the review of decision 9 finds true relations that need the full profile, a later ADR adds it. The three results of decision 1 allow that without a change to the public API, since undetermined cases can only become equal or different.
