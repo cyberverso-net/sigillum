@@ -8,7 +8,9 @@ name: Certificates in use
 # The job "Decode the certificates in use" is the only one of the
 # repository that fetches third-party certificates, and only on a schedule
 # or on demand; the decoder and its tests run offline. It is
-# informational: refusals do not fail it, only a broken run does.
+# informational: refusals do not fail it, only a broken run does. The
+# report also gives the name comparison counts of ADR-0032, decision 9,
+# which never fail it.
 # The certificates exist only on the runner and in the report artefact;
 # none is committed.
 #
@@ -68,8 +70,9 @@ jobs:
     name: Decode the certificates in use
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    # The downloads take at most 60 seconds each, 102 at most.
-    timeout-minutes: 120
+    # The downloads take at most 60 seconds each, 102 at most, and the
+    # name comparison of the report at most 10 minutes and 10 seconds.
+    timeout-minutes: 135
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
