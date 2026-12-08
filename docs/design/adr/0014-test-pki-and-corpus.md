@@ -55,3 +55,7 @@ The test PKI is the first deliverable of phase 0, because the differential harne
 The generator signs with RSA private keys. [ADR-0010](0010-cryptographic-backend.md) allows this in `sigillum-testpki`, because timing attacks do not apply to test keys.
 
 Two residual risks remain. A defect shared by the generator, OpenSSL and DSS would go unnoticed. A defect in DSS signing would reach the PAdES and JAdES fixtures, checked only by DSS. NIST PKITS and public samples with recorded licences, produced by other implementations, reduce both.
+
+## Notes
+
+- **2026-12-07.** [ADR-0030](0030-openssl-as-post-quantum-oracle.md) extends the OpenSSL check of this ADR to the post-quantum artefacts of [ADR-0029](0029-adopt-a-staged-post-quantum-strategy.md), which form a separate post-quantum corpus. The OpenSSL release named by `openssl-version` in `testdata/manifest.toml` stays at 3.5 or later, and rises to 3.6 or later before the encryption part of stage A (#262). For the post-quantum stages, the first residual risk above becomes a defect shared by sigillum and OpenSSL, partly offset by known-answer vectors for the primitives. This note does not change the record above.

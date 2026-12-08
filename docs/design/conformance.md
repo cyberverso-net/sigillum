@@ -21,7 +21,7 @@ Goal G1 of the [charter](../project/charter.md) measures interoperability by val
 - stage B: the signatures that sigillum creates verify in OpenSSL;
 - stage C: for SLH-DSA, as stage A, with known-answer vectors for FIPS 205; Composite ML-DSA has no oracle until one is chosen.
 
-Each claim holds where OpenSSL supports the format. For PAdES, OpenSSL checks the CMS signature extracted from the document, and the PDF structures rest on sigillum's own tests. For timestamp tokens, it checks the CMS layer only. If DSS cannot serve as oracle for a stage, a second oracle is chosen in a separate ADR (ADR-0029, decision 8).
+Each claim holds where OpenSSL supports the format. For PAdES, OpenSSL checks the CMS signature extracted from the document, and the PDF structures rest on sigillum's own tests. For timestamp tokens, it checks the CMS layer only. [ADR-0030](adr/0030-openssl-as-post-quantum-oracle.md) is the oracle of these stages, as ADR-0029, decision 8, requires: OpenSSL, at the release that `openssl-version` in `testdata/manifest.toml` names, checks the post-quantum corpus, and Bouncy Castle is consulted only to decide a disagreement between sigillum and OpenSSL. Beside the corpus, known-answer vectors from Wycheproof and the NIST ACVP server check the primitives that sigillum computes: ML-DSA verification and the message representative (FIPS 204), ML-KEM encapsulation and the check of the encapsulation key (FIPS 203), and, with stage C, SLH-DSA verification (FIPS 205). No post-quantum fixture is accepted if its only verifier is the code that produced it.
 
 ## Three seams
 

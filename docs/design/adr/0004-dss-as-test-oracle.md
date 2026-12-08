@@ -24,3 +24,7 @@ Where the specification and DSS disagree, the specification prevails; the diverg
 ## Consequences
 
 The test harness (`sigillum-oracle`) and a Java runtime are required in continuous integration. Contributors confirm, through their DCO sign-off, that their contributions contain no code under incompatible licences, as described in [CONTRIBUTING.md](../../../CONTRIBUTING.md).
+
+## Notes
+
+- **2026-12-07.** [ADR-0030](0030-openssl-as-post-quantum-oracle.md) makes OpenSSL and known-answer vectors the oracle of the post-quantum stages of [ADR-0029](0029-adopt-a-staged-post-quantum-strategy.md), which no DSS release can serve today. DSS remains the oracle of every other result. A post-quantum stage moves to DSS when a DSS release validates its signatures (ADR-0030, decision 6). This note does not change the record above.
