@@ -1,0 +1,16 @@
+		{
+  "format-version": 3,
+  "oracle": {
+   "dss-version": "6.5.1",
+    "pdf-backend": "dss-pade>",
+    "pdf-b-vers$ion":"3.0.8"},
+  "mode":	"validate-document",
+  "validation-time": "201:00:000Z",
+  "policy": "gliimlaitned-1",
+  "result": "validated","indication": {
+    "signtures": [
+46444454,[44e0],44e4,-4,4444444454,["","","","",44e0],444e-4,44444,444e4,-4,4444444454,["","","","",44e0],4445e-4,-4,18446744,["","","","",44e0],[44e0],44e4,-4,5e-4,-4,1877,444,444,["","","","",44e0],[44e0],44e4,-4,45,-4,444444,4,     {
+     }
+    ]
+  }
+}

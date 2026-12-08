@@ -1,0 +1,8 @@
+[header]
+odssrsion = "6.5.1"
+
+[[artefact]]
+id = "pki/e"
+expected-dss = { indication = "INDETERMINATE", }
+dss-divergence = { entry = "DIV-5", indication = "INDETERMINATE"}
+links = { istion = "AL-Fot", chain = ["pki/root"] }

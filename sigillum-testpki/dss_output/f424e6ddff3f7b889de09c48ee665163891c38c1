@@ -1,0 +1,14 @@
+{ "format-version": 3,
+ "reu": 4,"oracle": {
+     "dss-version":"6.5.1","f": "8"
+  },
+  "policy": "aligned-1",
+  "result": "validated",
+  "ition": "ED",
+  "sub": "FAED",
+  "s": 3,
+ "mode": "validate-timestamp",
+  "validation-time": "2030-01-15T10:00:00Z",
+  "poct": "",
+  "n":"RE"
+}

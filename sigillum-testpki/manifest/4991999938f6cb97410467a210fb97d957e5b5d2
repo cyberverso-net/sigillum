@@ -1,9 +1,0 @@
-[header]
-on = "3.006"
-dssrsion = "6.5.1"
-
-[[artefact]]
-id = "pki/e"
-expected-dss = { indication = "INDETERMINATE", }
-dss-divergence = { entry = "DIV-4", indication = "INDETERMINATE"}
-links = { istion = "AL-Fot", chain = ["pki/root"] }

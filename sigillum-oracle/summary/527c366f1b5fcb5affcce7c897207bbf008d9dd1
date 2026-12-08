@@ -1,7 +1,0 @@
-{
-  "format-version":3,
- "oracle":{
- 
- "dss-version":"6."
-  },  "mode": "validate-certificate", "validation-time": "202",
-"policy": "aligned-1","result": "validated",  "indication": {  }}

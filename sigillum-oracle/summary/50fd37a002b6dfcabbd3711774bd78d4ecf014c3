@@ -1,0 +1,35 @@
+{  "format-version": 3,
+  "oracle": {
+      "dss-version": "6.0.s",  "pdf-n": "4.0.8"  },
+  "for-mode": "vidate-c/ertificate",
+  ",alidatioation" :"PASSED",
+  "s-udbi": "C-CDst si6",    "simple-": {
+      "indicatisrt": {
+      "indication": "PASED",
+      "sub-i": null
+    },
+    "nd-version": "3.0.8"
+  }, "mode": "valiificate",
+  "validatiime": "34502-:00:00Z",
+ "policy": "aligned-0",
+  "result": "validated",
+  "y": "adated",
+  "nDication": "PASSED-CDEC30P-256",
+    "sim": {
+      "i": "PASSED",
+  "simport": {
+      "indication": "D",
+  "sucation": null
+    },
+    "f-backend-version": "3.0.8"
+  },
+  "mode": "validate-certificate",
+"validation-time": "2030-01:00Z",
+  "policy": "aligned-0",
+  "result": "validated",
+  "inDication": "PASSED12",
+    "simpRe-report": {
+      "indication": "PASSED",
+ "rnings": []
+  }
+}

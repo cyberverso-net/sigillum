@@ -1,0 +1,8 @@
+		{
+ "format-version": 3,
+  "oracle": {
+  "dss-version": ""},  "mode":	"validate-document",
+  "validation-time": "203",  "policy": "lm",
+ "result": "validated",
+"":{ "": [94.7777E77,7.776E7,77.554E7,77.777E0,77]
+ }}
