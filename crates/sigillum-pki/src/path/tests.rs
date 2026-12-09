@@ -103,6 +103,49 @@ fn p256_spki() -> Vec<u8> {
     seq(&[&algorithm, &tlv(0x03, &bits)])
 }
 
+/// An elliptic-curve `SubjectPublicKeyInfo` (RFC 5480, section 2) on
+/// secp256k1, 1.3.132.0.10, with a point that is never decoded.
+fn other_curve_spki() -> Vec<u8> {
+    let mut bits = vec![0x00, 0x04];
+    bits.extend_from_slice(&[0x11; 64]);
+    let algorithm = seq(&[
+        &[0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01],
+        &[0x06, 0x05, 0x2b, 0x81, 0x04, 0x00, 0x0a],
+    ]);
+    seq(&[&algorithm, &tlv(0x03, &bits)])
+}
+
+/// An RSA `SubjectPublicKeyInfo` of 2048 bits (RFC 3279, section
+/// 2.3.1; RFC 4055, section 1.2) under the key identifier `algorithm`,
+/// with parameters NULL for `rsaEncryption` and absent otherwise.
+fn rsa_spki(algorithm: &str) -> Vec<u8> {
+    let identifier = if algorithm == "1.2.840.113549.1.1.1" {
+        seq(&[&oid(algorithm), &[0x05, 0x00]])
+    } else {
+        seq(&[&oid(algorithm)])
+    };
+    let mut modulus = vec![0x00];
+    modulus.extend_from_slice(&[0xc5; 256]);
+    let key = seq(&[&tlv(0x02, &modulus), &tlv(0x02, &[0x01, 0x00, 0x01])]);
+    let mut bits = vec![0x00];
+    bits.extend(key);
+    seq(&[&identifier, &tlv(0x03, &bits)])
+}
+
+/// `id-RSASSA-PSS` with SHA-256, MGF1 over SHA-256 and a salt of no
+/// octets, outside the closed list that sigillum supports (RFC 4055,
+/// section 3.1).
+fn pss_outside_the_closed_list() -> Vec<u8> {
+    let sha256 = seq(&[&oid("2.16.840.1.101.3.4.2.1"), &[0x05, 0x00]]);
+    let mgf1 = seq(&[&oid("1.2.840.113549.1.1.8"), &sha256]);
+    let parameters = seq(&[
+        &tlv(0xa0, &sha256),
+        &tlv(0xa1, &mgf1),
+        &tlv(0xa2, &[0x02, 0x01, 0x00]),
+    ]);
+    seq(&[&oid("1.2.840.113549.1.1.10"), &parameters])
+}
+
 fn extension(id: &str, critical: bool, value: &[u8]) -> Vec<u8> {
     let critical = if critical {
         vec![0x01, 0x01, 0xff]
@@ -125,6 +168,34 @@ enum Key {
     /// The P-256 key whose point is the generator, of another type than
     /// the Ed25519 signatures of the tests.
     P256,
+    /// An elliptic-curve key on secp256k1, a curve that sigillum does not
+    /// support.
+    OtherCurve,
+    /// An RSA key under `rsaEncryption`.
+    Rsa,
+    /// An RSA key under `id-RSASSA-PSS`, restricted to RSASSA-PSS (RFC
+    /// 4055, section 1.2), which sigillum does not decode.
+    RsaPss,
+    /// An Ed448 key (RFC 8410, section 3), which sigillum does not decode.
+    Ed448,
+}
+
+/// The form of a certificate in the making, as far as it says whether the
+/// certificate is a CA.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Form {
+    /// Version 3, with basic constraints asserting cA.
+    Ca,
+    /// Version 3 without basic constraints.
+    NoConstraints,
+    /// Version 3 with basic constraints of the default cA, FALSE.
+    CaFalse,
+    /// Version 3 with basic constraints holding only a path length.
+    PathLenOnly,
+    /// Version 1, with neither a version field nor extensions.
+    V1,
+    /// Version 2, without extensions.
+    V2,
 }
 
 /// A certificate in the making: its names as DER, its key, the key that
@@ -144,6 +215,15 @@ struct Issued {
     /// Whether the signature algorithm is `sha1WithRSAEncryption`, which
     /// sigillum excludes, instead of Ed25519.
     excluded: bool,
+    /// Whether the signature algorithm is `ecdsa-with-SHA256` instead of
+    /// Ed25519.
+    ecdsa: bool,
+    /// Another signature algorithm, as the DER of its identifier.
+    signature_algorithm: Option<Vec<u8>>,
+    /// Whether the basic constraints carry a `pathLenConstraint` of 256,
+    /// which sigillum does not support.
+    path_len_256: bool,
+    form: Form,
 }
 
 impl Issued {
@@ -163,7 +243,17 @@ impl Issued {
             subject_key_identifier: None,
             authority_key_identifier: None,
             excluded: false,
+            ecdsa: false,
+            signature_algorithm: None,
+            path_len_256: false,
+            form: Form::Ca,
         }
+    }
+
+    /// The certificate in the form `form`.
+    fn form(mut self, form: Form) -> Self {
+        self.form = form;
+        self
     }
 
     /// The certificate signed with an excluded algorithm.
@@ -178,8 +268,12 @@ impl Issued {
     }
 
     fn algorithm(&self) -> Vec<u8> {
-        if self.excluded {
+        if let Some(algorithm) = &self.signature_algorithm {
+            algorithm.clone()
+        } else if self.excluded {
             seq(&[&oid("1.2.840.113549.1.1.5"), &[0x05, 0x00]])
+        } else if self.ecdsa {
+            seq(&[&[0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02]])
         } else {
             ed25519()
         }
@@ -218,6 +312,57 @@ impl Issued {
         self
     }
 
+    fn other_curve_key(mut self) -> Self {
+        self.key = Key::OtherCurve;
+        self
+    }
+
+    /// The certificate signed with `ecdsa-with-SHA256` (RFC 5758, section
+    /// 3.2).
+    fn ecdsa(mut self) -> Self {
+        self.ecdsa = true;
+        self
+    }
+
+    fn path_len_256(mut self) -> Self {
+        self.path_len_256 = true;
+        self
+    }
+
+    fn rsa_key(mut self) -> Self {
+        self.key = Key::Rsa;
+        self
+    }
+
+    fn rsa_pss_key(mut self) -> Self {
+        self.key = Key::RsaPss;
+        self
+    }
+
+    fn ed448_key(mut self) -> Self {
+        self.key = Key::Ed448;
+        self
+    }
+
+    /// The certificate signed with RSASSA-PSS outside the closed list.
+    fn pss_outside_the_closed_list(mut self) -> Self {
+        self.signature_algorithm = Some(pss_outside_the_closed_list());
+        self
+    }
+
+    /// The certificate signed with Ed448, `id-Ed448` (RFC 8410, section 3).
+    fn ed448(mut self) -> Self {
+        self.signature_algorithm = Some(seq(&[&oid("1.3.101.113")]));
+        self
+    }
+
+    /// The certificate signed with ML-DSA-44, `id-ml-dsa-44`,
+    /// 2.16.840.1.101.3.4.3.17.
+    fn ml_dsa(mut self) -> Self {
+        self.signature_algorithm = Some(seq(&[&oid("2.16.840.1.101.3.4.3.17")]));
+        self
+    }
+
     fn spki(&self) -> Vec<u8> {
         match self.key {
             Key::Seed(seed) => spki_of(signing_key(seed).verifying_key().as_bytes()),
@@ -228,11 +373,27 @@ impl Issued {
             }
             Key::Short => spki_of(&[7; 31]),
             Key::P256 => p256_spki(),
+            Key::OtherCurve => other_curve_spki(),
+            Key::Rsa => rsa_spki("1.2.840.113549.1.1.1"),
+            Key::RsaPss => rsa_spki("1.2.840.113549.1.1.10"),
+            Key::Ed448 => seq(&[&seq(&[&oid("1.3.101.113")]), &tlv(0x03, &[0x00; 58])]),
         }
     }
 
     fn tbs(&self) -> Vec<u8> {
-        let mut extensions = vec![extension("2.5.29.19", true, &seq(&[&[0x01, 0x01, 0xff]]))];
+        let constraints = if self.path_len_256 {
+            seq(&[&[0x01, 0x01, 0xff], &[0x02, 0x02, 0x01, 0x00]])
+        } else {
+            match self.form {
+                Form::CaFalse => seq(&[]),
+                Form::PathLenOnly => seq(&[&[0x02, 0x01, 0x00]]),
+                _ => seq(&[&[0x01, 0x01, 0xff]]),
+            }
+        };
+        let mut extensions = Vec::new();
+        if self.form != Form::NoConstraints {
+            extensions.push(extension("2.5.29.19", true, &constraints));
+        }
         if let Some(id) = self.subject_key_identifier {
             extensions.push(extension("2.5.29.14", false, &tlv(0x04, &[id; 20])));
         }
@@ -246,17 +407,33 @@ impl Issued {
         let extensions: Vec<&[u8]> = extensions.iter().map(Vec::as_slice).collect();
         let key = match self.key {
             Key::Seed(seed) => seed,
-            Key::SmallOrder | Key::Short | Key::P256 => 0,
+            Key::SmallOrder
+            | Key::Short
+            | Key::P256
+            | Key::OtherCurve
+            | Key::Rsa
+            | Key::RsaPss
+            | Key::Ed448 => 0,
+        };
+        let version = match self.form {
+            Form::V1 => Vec::new(),
+            Form::V2 => tlv(0xa0, &[0x02, 0x01, 0x01]),
+            _ => tlv(0xa0, &[0x02, 0x01, 0x02]),
+        };
+        let extensions = match self.form {
+            Form::V1 | Form::V2 => Vec::new(),
+            _ if extensions.is_empty() => Vec::new(),
+            _ => tlv(0xa3, &seq(&extensions)),
         };
         seq(&[
-            &tlv(0xa0, &[0x02, 0x01, 0x02]),
+            &version,
             &tlv(0x02, &[0x01, self.serial, key]),
             &self.algorithm(),
             &self.issuer,
             &seq(&[&tlv(0x17, b"290115100000Z"), &tlv(0x17, b"320115100000Z")]),
             &self.subject,
             &self.spki(),
-            &tlv(0xa3, &seq(&extensions)),
+            &extensions,
         ])
     }
 
@@ -529,9 +706,16 @@ fn decoys_before_the_real_ca_do_not_hide_it() -> TestResult {
     });
     assert_eq!(first, Some(ders(&[&h.target, &h.ca, &h.root])));
     assert!(paths.next_path()?.is_none());
-    // The decoys cost one verification each: seven at the target, the
-    // CA taken, the root verified and taken.
-    let limits = Limits::new().with_path_candidates(10)?;
+    // The decoys cost one verification each: seven at the target, then
+    // the CA reached, the root verified, the CA and the root taken, for
+    // the first path. Seeking the longer paths takes the CA again at each
+    // length, in both passes.
+    let limits = Limits::new().with_path_candidates(11)?;
+    let context = with_limits(limits)?.with_trust_anchor(h.root.der());
+    let mut paths = CertificationPaths::new(&h.target.decode()?, &embedded, &context)?;
+    assert!(paths.next_path()?.is_some());
+    assert!(paths.next_path().is_err());
+    let limits = Limits::new().with_path_candidates(22)?;
     let context = with_limits(limits)?.with_trust_anchor(h.root.der());
     let mut paths = CertificationPaths::new(&h.target.decode()?, &embedded, &context)?;
     assert_eq!(all_paths(&mut paths)?.len(), 1);
@@ -568,8 +752,8 @@ fn a_candidate_whose_key_is_not_supported_is_tried_only_without_a_verified_path(
 fn decoys_that_are_not_supported_end_the_sequence_after_the_real_path() -> TestResult {
     // Six self-issued decoys of a key whose verification is not
     // supported, which would each be kept for the other, and a decoy under
-    // the root signed with an excluded algorithm, which would reach the
-    // root: after the real path, the sequence ends.
+    // the root signed with sha1WithRSAEncryption, which the Ed25519 key of
+    // the root cannot serve: after the real path, the sequence ends.
     let h = hierarchy();
     let mut embedded: Vec<Vec<u8>> = (0..6)
         .map(|serial| {
@@ -658,6 +842,64 @@ fn a_path_holds_at_most_one_link_whose_verification_is_not_supported() -> TestRe
     Ok(())
 }
 
+#[test]
+fn a_second_link_not_supported_is_recorded_behind_verified_links() -> TestResult {
+    // The CA "b" is reached after the one link whose verification is not
+    // supported, and its own issuer "c" holds a key of that kind too: the
+    // second such link is what blocks the path, whether a verified link
+    // comes before the first or between the two.
+    let root = Issued::new("root", "root", 1, 1);
+    let c = Issued::new("root", "c", 4, 1).small_order();
+    let verified_first = [
+        Issued::new("a", "target", 5, 6),
+        Issued::new("b", "a", 6, 3),
+        Issued::new("c", "b", 3, 4).small_order(),
+    ];
+    let verified_between = [
+        Issued::new("a", "target", 5, 6),
+        Issued::new("b", "a", 6, 3).small_order(),
+        Issued::new("c", "b", 3, 4),
+    ];
+    let context = validation_context()?.with_trust_anchor(root.der());
+    for [target, a, b] in [verified_first, verified_between] {
+        let mut paths = CertificationPaths::new(&target.decode()?, &ders(&[&a, &b, &c]), &context)?;
+        assert!(all_paths(&mut paths)?.is_empty());
+        assert_eq!(owned(paths.issuers_not_supported()), decoded(&[&b])?);
+        assert!(paths.issuers_not_found().is_empty());
+    }
+    Ok(())
+}
+
+#[test]
+fn a_chain_longer_than_any_path_length_is_recorded_as_too_long() -> TestResult {
+    // A chain of 253 or 254 intermediate certificates, with the target
+    // and the anchor: 255 or 256 certificates, within the number of
+    // certificates and the work bound, but beyond any path length.
+    let root = Issued::new("root", "root", 1, 1);
+    for count in [253_u16, 254] {
+        let name = |index: u16| format!("c{index}");
+        let mut embedded = Vec::new();
+        for index in 0..count {
+            let issuer = if index + 1 == count {
+                "root".to_owned()
+            } else {
+                name(index + 1)
+            };
+            let by = if index + 1 == count { 1 } else { 50 };
+            embedded.push(Issued::new(&issuer, &name(index), 50, by).der());
+        }
+        let target = Issued::new(&name(0), "target", 3, 50);
+        for length in [Limits::DEFAULT_PATH_LENGTH, Limits::MAXIMUM_PATH_LENGTH] {
+            let limits = Limits::new().with_path_length(length)?;
+            let context = with_limits(limits)?.with_trust_anchor(root.der());
+            let mut paths = CertificationPaths::new(&target.decode()?, &embedded, &context)?;
+            assert!(all_paths(&mut paths)?.is_empty());
+            assert!(paths.path_length_reached(), "{count} {length}");
+        }
+    }
+    Ok(())
+}
+
 // ---------------------------------------------------------------------
 // Criterion 4: the order of attempts.
 
@@ -709,20 +951,20 @@ fn ranked_paths(r: &Ranked) -> Result<Vec<Vec<Vec<u8>>>, Error> {
 }
 
 #[test]
-fn anchors_then_key_identifiers_then_sources_then_input_order() -> TestResult {
+fn sources_then_key_identifiers_then_input_order() -> TestResult {
     let r = ranked();
     let expected = vec![
         // Anchors: key identifier match, none, mismatch.
         ders(&[&r.target, &r.anchor_match]),
         ders(&[&r.target, &r.anchor_without]),
         ders(&[&r.target, &r.anchor_mismatch]),
-        // Others: match, context before embedded; then none, context
-        // before embedded; then mismatch.
+        // The certificates of the context: match, none, mismatch; then
+        // the embedded certificates, even with a matching key identifier.
         ders(&[&r.target, &r.context_match, &r.root]),
-        ders(&[&r.target, &r.embedded_match, &r.root]),
         ders(&[&r.target, &r.context_without, &r.root]),
-        ders(&[&r.target, &r.embedded_without, &r.root]),
         ders(&[&r.target, &r.context_mismatch, &r.root]),
+        ders(&[&r.target, &r.embedded_match, &r.root]),
+        ders(&[&r.target, &r.embedded_without, &r.root]),
     ];
     assert_eq!(ranked_paths(&r)?, expected);
     // The same inputs give the same order.
@@ -809,9 +1051,9 @@ fn cross() -> Cross {
 fn a_cross_certificate_leads_to_the_other_root() -> TestResult {
     let c = cross();
     // Only root A is trusted: the path goes through the cross
-    // certificate. Root B, self-signed and not an anchor, is tried first;
-    // its issuers are itself, never repeated, and the cross certificate,
-    // which leads to root A.
+    // certificate, nearer to root A than root B, self-signed and not an
+    // anchor, whose issuers are itself, never repeated, and the cross
+    // certificate. The shorter path comes first.
     let context = validation_context()?
         .with_trust_anchor(c.root_a.der())
         .with_certificate(c.root_b.der())
@@ -820,8 +1062,8 @@ fn a_cross_certificate_leads_to_the_other_root() -> TestResult {
     assert_eq!(
         all_paths(&mut paths)?,
         [
-            ders(&[&c.target, &c.ca, &c.root_b, &c.cross, &c.root_a]),
             ders(&[&c.target, &c.ca, &c.cross, &c.root_a]),
+            ders(&[&c.target, &c.ca, &c.root_b, &c.cross, &c.root_a]),
         ]
     );
     // Both roots trusted: the shorter path, through anchor B, first.
@@ -874,7 +1116,7 @@ fn mutual_cross_certificates_end_without_a_path() -> TestResult {
 fn a_certificate_is_never_repeated_on_a_path() -> TestResult {
     // A self-issued certificate is its own issuer, and is not taken
     // twice. A second certificate of its subject and key, under the
-    // root, may follow it.
+    // root, may follow it. The shorter path, without it, comes first.
     let root = Issued::new("root", "root", 1, 1);
     let self_issued = Issued::new("ca", "ca", 2, 2).serial(1);
     let under_root = Issued::new("root", "ca", 2, 1).serial(2);
@@ -888,8 +1130,8 @@ fn a_certificate_is_never_repeated_on_a_path() -> TestResult {
     assert_eq!(
         all_paths(&mut paths)?,
         [
-            ders(&[&target, &self_issued, &under_root, &root]),
             ders(&[&target, &under_root, &root]),
+            ders(&[&target, &self_issued, &under_root, &root]),
         ]
     );
     Ok(())
@@ -958,14 +1200,15 @@ fn the_path_length_counts_the_target_and_the_anchor() -> TestResult {
 fn a_certificate_left_out_by_the_path_length_is_not_searched() -> TestResult {
     // The last CA names an issuer that nothing holds, but a path of four
     // certificates leaves no room after it for an anchor, so it is not
-    // taken, and not recorded.
+    // taken, and not recorded. It leads to no anchor, so the path length
+    // left out no path.
     let (target, cas, root) = ladder(3, false);
     let embedded: Vec<Vec<u8>> = cas.iter().map(Issued::der).collect();
     let limits = Limits::new().with_path_length(4)?;
     let context = with_limits(limits)?.with_trust_anchor(root.der());
     let mut paths = CertificationPaths::new(&target.decode()?, &embedded, &context)?;
     assert!(all_paths(&mut paths)?.is_empty());
-    assert!(paths.path_length_reached());
+    assert!(!paths.path_length_reached());
     assert!(paths.issuers_not_found().is_empty());
     // With room, it is searched and recorded.
     let limits = Limits::new().with_path_length(5)?;
@@ -1013,12 +1256,20 @@ fn a_path_length_of_one_allows_only_a_target_that_is_an_anchor() -> TestResult {
 #[test]
 fn every_verification_and_every_candidate_taken_counts() -> TestResult {
     let h = hierarchy();
-    // The CA verified and taken, the root verified and taken.
-    let limits = Limits::new().with_path_candidates(4)?;
+    // The CA verified, reached and taken, the root verified and taken:
+    // the first path.
+    let limits = Limits::new().with_path_candidates(5)?;
+    let context = with_limits(limits)?.with_trust_anchor(h.root.der());
+    let mut paths = CertificationPaths::new(&h.target.decode()?, &[h.ca.der()], &context)?;
+    assert!(paths.next_path()?.is_some());
+    assert!(paths.next_path().is_err());
+    // The longer paths, of up to seven links, are sought by taking the
+    // CA again at each length, in both passes.
+    let limits = Limits::new().with_path_candidates(16)?;
     let context = with_limits(limits)?.with_trust_anchor(h.root.der());
     let mut paths = CertificationPaths::new(&h.target.decode()?, &[h.ca.der()], &context)?;
     assert_eq!(all_paths(&mut paths)?.len(), 1);
-    let limits = Limits::new().with_path_candidates(3)?;
+    let limits = Limits::new().with_path_candidates(4)?;
     let context = with_limits(limits)?.with_trust_anchor(h.root.der());
     let mut paths = CertificationPaths::new(&h.target.decode()?, &[h.ca.der()], &context)?;
     let error = paths.next_path().err();
@@ -1034,8 +1285,7 @@ fn every_verification_and_every_candidate_taken_counts() -> TestResult {
 }
 
 /// A target and `count` CAs of one name and one key, each issued under
-/// that name by that key, with no anchor: every order of the CAs is a
-/// partial path.
+/// that name by that key: every order of the CAs is a partial path.
 fn mesh(count: u8) -> (Issued, Vec<Vec<u8>>) {
     let target = Issued::new("mesh", "target", 1, 9);
     let cas = (0..count)
@@ -1045,12 +1295,31 @@ fn mesh(count: u8) -> (Issued, Vec<Vec<u8>>) {
 }
 
 #[test]
-fn a_mesh_reaches_the_candidate_bound() -> TestResult {
+fn a_mesh_that_reaches_an_anchor_ends_at_the_candidate_bound() -> TestResult {
+    // An anchor of the name and key of the mesh: every order of the CAs
+    // is a path, and the search gives them until the bound. The anchor
+    // issues the target, a path of the context given first, so the bound
+    // ends the search through the embedded mesh, recorded, rather than
+    // refusing it.
     let (target, cas) = mesh(6);
+    let anchor = Issued::new("mesh", "mesh", 9, 9).serial(99);
+    let context = validation_context()?.with_trust_anchor(anchor.der());
+    let mut paths = CertificationPaths::new(&target.decode()?, &cas, &context)?;
+    let mut given = 0;
+    let error = loop {
+        match paths.next_path() {
+            Ok(Some(_)) => given += 1,
+            Ok(None) => break None,
+            Err(error) => break Some(error.kind()),
+        }
+    };
+    assert_eq!(error, None);
+    assert!(paths.embedded_search_incomplete());
+    assert!(given > 1);
+    // Without an anchor, the mesh reaches none and is not searched.
     let context = validation_context()?.with_trust_anchor(Issued::new("z", "z", 2, 2).der());
     let mut paths = CertificationPaths::new(&target.decode()?, &cas, &context)?;
-    let error = paths.next_path().err();
-    assert_eq!(error.map(|e| e.kind()), Some(ErrorKind::LimitExceeded));
+    assert!(all_paths(&mut paths)?.is_empty());
     Ok(())
 }
 
@@ -1179,6 +1448,628 @@ fn as_many_decoys_as_allowed_do_not_hide_the_real_ca() -> TestResult {
 // Malformed candidates and anchors.
 
 #[test]
+fn copies_of_the_key_of_the_real_ca_cost_one_verification_each() -> TestResult {
+    // 31 self-issued certificates that copy the subject, key and subject
+    // key identifier of the real CA, with signatures that no key gives:
+    // each verifies the target, and each would check its own signature
+    // against all 32 copies of the key. A verification of one signature
+    // with one key is made and counted once, so the real path is found
+    // within the default bounds, whether the copies come before or after
+    // the real CA.
+    let h = hierarchy();
+    let copies: Vec<Vec<u8>> = (0..31)
+        .map(|serial| {
+            Issued::new("ca", "ca", 2, 2)
+                .ski(2)
+                .serial(serial + 10)
+                .unsigned()
+                .der()
+        })
+        .collect();
+    let context = validation_context()?.with_trust_anchor(h.root.der());
+    let target = h.target.decode()?;
+    let real = ders(&[&h.target, &h.ca, &h.root]);
+    let mut before = copies.clone();
+    before.push(h.ca.der());
+    let mut after = vec![h.ca.der()];
+    after.extend(copies);
+    for embedded in [before, after] {
+        let mut paths = CertificationPaths::new(&target, &embedded, &context)?;
+        let first = paths.next_path()?.map(|path| {
+            path.certificates()
+                .iter()
+                .map(|certificate| certificate.as_der().to_vec())
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(first.as_ref(), Some(&real));
+        assert!(paths.next_path()?.is_none());
+    }
+    Ok(())
+}
+
+/// A mesh of `size` self-issued certificates under `name`, each of the
+/// key of seed 50 and signed with it, so that each verifies every other,
+/// and a certificate of the subject and key of the real CA, issued under
+/// `name` and signed with the key of seed 50, which ties with the real CA
+/// for the target. Nothing in it reaches an anchor.
+fn verified_mesh(size: u8, name: &str) -> Vec<Vec<u8>> {
+    let mut mesh = vec![Issued::new(name, "ca", 2, 50).ski(2).serial(200).der()];
+    mesh.extend((0..size).map(|serial| Issued::new(name, name, 50, 50).serial(serial).der()));
+    mesh
+}
+
+#[test]
+fn a_mesh_of_verified_links_that_reaches_no_anchor_is_not_searched() -> TestResult {
+    // An attacker with a key of their own builds a mesh of certificates
+    // that verify each other: every simple path through it would be
+    // tried. No certificate of it reaches an anchor, so none is taken,
+    // and the real path comes first within the default bounds, whether
+    // the real CA comes before or after the mesh.
+    let h = hierarchy();
+    let context = validation_context()?.with_trust_anchor(h.root.der());
+    let target = h.target.decode()?;
+    let real = ders(&[&h.target, &h.ca, &h.root]);
+    for (size, name) in [(6, "z"), (10, "z"), (30, "z"), (6, "ca"), (30, "ca")] {
+        let mesh = verified_mesh(size, name);
+        let mut before = mesh.clone();
+        before.push(h.ca.der());
+        let mut after = vec![h.ca.der()];
+        after.extend(mesh);
+        for embedded in [before, after] {
+            let mut paths = CertificationPaths::new(&target, &embedded, &context)?;
+            assert_eq!(
+                all_paths(&mut paths)?,
+                std::slice::from_ref(&real),
+                "{size} {name}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn every_verified_path_comes_before_a_path_with_a_link_not_supported() -> TestResult {
+    // C copies the subject and key of the real CA, under "z", signed with
+    // the key of seed 50; thirty certificates under "z" of that key
+    // verify one another; A, of that key under "z", names a genuine RSA
+    // CA as issuer and claims sha1WithRSAEncryption, a link whose
+    // verification is not supported, and that CA chains to the root.
+    // Every order of the mesh is a path with one such link: the real path,
+    // all verified, comes first.
+    let root = Issued::new("root", "root", 1, 1);
+    let ca = Issued::new("root", "ca", 3, 1);
+    let target = Issued::new("ca", "target", 4, 3);
+    let copy = Issued::new("z", "ca", 3, 50).serial(200);
+    let forged = Issued::new("rsa", "z", 50, 1)
+        .excluded()
+        .unsigned()
+        .serial(201);
+    let rsa_ca = Issued::new("root", "rsa", 7, 1).rsa_key();
+    let mut embedded = vec![copy.der(), forged.der(), rsa_ca.der()];
+    embedded.extend((0..30).map(|serial| Issued::new("z", "z", 50, 50).serial(serial).der()));
+    embedded.push(ca.der());
+    let context = validation_context()?.with_trust_anchor(root.der());
+    let mut paths = CertificationPaths::new(&target.decode()?, &embedded, &context)?;
+    let first = paths.next_path()?.map(|path| {
+        path.certificates()
+            .iter()
+            .map(|certificate| certificate.as_der().to_vec())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(first, Some(ders(&[&target, &ca, &root])));
+    // Then the paths with one link not supported, through the copy, until
+    // the bound; each holds exactly one such link.
+    let second = paths.next_path()?;
+    assert_eq!(
+        second.map(|path| path.certificates().len()),
+        Some(5),
+        "the copy, A, the RSA CA and the root"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_mesh_that_reaches_no_anchor_costs_little_work() -> TestResult {
+    // Every path of the mesh of 30 certificates is sought, in both stages
+    // and passes and at every length, with about three units for each
+    // certificate: each is reached once and its signature verified once
+    // with the one key of the mesh, and the copy that leads into the mesh
+    // is taken again at each length.
+    let h = hierarchy();
+    let limits = Limits::new().with_path_candidates(96)?;
+    let context = with_limits(limits)?.with_trust_anchor(h.root.der());
+    let target = h.target.decode()?;
+    let mut embedded = verified_mesh(30, "z");
+    embedded.push(h.ca.der());
+    let mut paths = CertificationPaths::new(&target, &embedded, &context)?;
+    assert_eq!(all_paths(&mut paths)?, [ders(&[&h.target, &h.ca, &h.root])]);
+    Ok(())
+}
+
+/// The first path of a search, as the DER of its certificates.
+fn first_path(paths: &mut CertificationPaths) -> Result<Option<Vec<Vec<u8>>>, Error> {
+    Ok(paths.next_path()?.map(|path| {
+        path.certificates()
+            .iter()
+            .map(|certificate| certificate.as_der().to_vec())
+            .collect()
+    }))
+}
+
+#[test]
+fn a_mesh_as_large_as_allowed_does_not_hide_the_real_ca() -> TestResult {
+    // A mesh of as many certificates as the default allows, with the
+    // real CA, before or after it: each certificate of the mesh costs
+    // about one unit, whatever the room left.
+    let h = hierarchy();
+    let size = u8::try_from(Limits::DEFAULT_PATH_CERTIFICATES - 2)?;
+    let context = validation_context()?.with_trust_anchor(h.root.der());
+    let target = h.target.decode()?;
+    let real = ders(&[&h.target, &h.ca, &h.root]);
+    let mesh = verified_mesh(size - 1, "z");
+    assert_eq!(mesh.len() + 1, usize::from(size) + 1);
+    let mut before = mesh.clone();
+    before.push(h.ca.der());
+    let mut after = vec![h.ca.der()];
+    after.extend(mesh);
+    for embedded in [before, after] {
+        let mut paths = CertificationPaths::new(&target, &embedded, &context)?;
+        assert_eq!(first_path(&mut paths)?.as_ref(), Some(&real));
+    }
+    Ok(())
+}
+
+#[test]
+fn as_many_copies_of_the_real_ca_as_allowed_do_not_hide_it() -> TestResult {
+    let h = hierarchy();
+    let count = u8::try_from(Limits::DEFAULT_PATH_CERTIFICATES - 1)?;
+    let copies: Vec<Vec<u8>> = (0..count)
+        .map(|serial| {
+            Issued::new("ca", "ca", 2, 2)
+                .ski(2)
+                .serial(serial)
+                .unsigned()
+                .der()
+        })
+        .collect();
+    let context = validation_context()?.with_trust_anchor(h.root.der());
+    let target = h.target.decode()?;
+    let real = ders(&[&h.target, &h.ca, &h.root]);
+    let mut before = copies.clone();
+    before.push(h.ca.der());
+    let mut after = vec![h.ca.der()];
+    after.extend(copies);
+    for embedded in [before, after] {
+        let mut paths = CertificationPaths::new(&target, &embedded, &context)?;
+        assert_eq!(first_path(&mut paths)?.as_ref(), Some(&real));
+    }
+    Ok(())
+}
+
+/// Copies of the subject, key and key identifier of the real CA, under
+/// the name "z", with signatures that do not verify, and certificates of
+/// that name each of its own key: self-signed, or each signed by the
+/// next, in a chain.
+fn copies_under_many_keys(copies: u8, keys: u8, chain: bool) -> Vec<Vec<u8>> {
+    let mut embedded: Vec<Vec<u8>> = (0..copies)
+        .map(|serial| {
+            Issued::new("z", "ca", 2, 2)
+                .ski(2)
+                .serial(serial)
+                .unsigned()
+                .der()
+        })
+        .collect();
+    embedded.extend((0..keys).map(|k| {
+        let by = if chain { 101 + k } else { 100 + k };
+        Issued::new("z", "z", 100 + k, by).serial(k).der()
+    }));
+    embedded
+}
+
+#[test]
+fn certificates_under_many_keys_do_not_hide_the_real_ca() -> TestResult {
+    // Each copy verifies the target, and the certificates of its issuer
+    // name hold distinct keys: verifying every copy against every key
+    // would cost their product. The real CA, in the context, embedded
+    // first or embedded last, gives the path first at the default limits.
+    let h = hierarchy();
+    let real = ders(&[&h.target, &h.ca, &h.root]);
+    let target = h.target.decode()?;
+    for attack in [
+        copies_under_many_keys(32, 32, false),
+        copies_under_many_keys(1, 33, true),
+    ] {
+        let context = validation_context()?
+            .with_trust_anchor(h.root.der())
+            .with_certificate(h.ca.der());
+        let mut paths = CertificationPaths::new(&target, &attack, &context)?;
+        assert_eq!(first_path(&mut paths)?.as_ref(), Some(&real));
+        let context = validation_context()?.with_trust_anchor(h.root.der());
+        let mut first = vec![h.ca.der()];
+        first.extend(attack.iter().cloned());
+        let mut last = attack.clone();
+        last.push(h.ca.der());
+        for embedded in [first, last] {
+            let mut paths = CertificationPaths::new(&target, &embedded, &context)?;
+            assert_eq!(first_path(&mut paths)?.as_ref(), Some(&real));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn copies_under_many_keys_below_two_intermediates_do_not_hide_them() -> TestResult {
+    // The real path is target, ICA, PCA, root. Copies of the subject, key
+    // and key identifier of ICA, under "z", with signatures that do not
+    // verify, and certificates of "z" each of its own key: expanding the
+    // copies before the paths of three links would verify each against
+    // every key. With the real intermediates in the context or embedded
+    // first, the real path comes first at the default limits.
+    let root = Issued::new("root", "root", 1, 1).ski(1);
+    let pca = Issued::new("root", "pca", 2, 1).ski(2).aki(1);
+    let ica = Issued::new("pca", "ica", 3, 2).ski(3).aki(2);
+    let target = Issued::new("ica", "target", 4, 3).aki(3);
+    let real = ders(&[&target, &ica, &pca, &root]);
+    let mut attack: Vec<Vec<u8>> = (0..32)
+        .map(|serial| {
+            Issued::new("z", "ica", 3, 3)
+                .ski(3)
+                .serial(serial)
+                .unsigned()
+                .der()
+        })
+        .collect();
+    attack.extend((0..32).map(|k| {
+        Issued::new("z", "z", 100 + k, 100 + k)
+            .serial(k)
+            .unsigned()
+            .der()
+    }));
+    let target = target.decode()?;
+    let context = validation_context()?
+        .with_trust_anchor(root.der())
+        .with_certificate(ica.der())
+        .with_certificate(pca.der());
+    let mut paths = CertificationPaths::new(&target, &attack, &context)?;
+    assert_eq!(first_path(&mut paths)?.as_ref(), Some(&real));
+    let context = validation_context()?.with_trust_anchor(root.der());
+    let mut embedded = ders(&[&ica, &pca]);
+    embedded.extend(attack);
+    let mut paths = CertificationPaths::new(&target, &embedded, &context)?;
+    assert_eq!(first_path(&mut paths)?.as_ref(), Some(&real));
+    Ok(())
+}
+
+#[test]
+fn a_certificate_of_the_context_comes_before_an_embedded_one() -> TestResult {
+    // Two certificates of the CA's subject and key, one in the context and
+    // one embedded, the embedded one alone with the key identifier that
+    // the target names: the context comes first, whatever the key
+    // identifiers, so that a caller that supplies the real intermediates
+    // has them tried before any certificate of the signed object.
+    let root = Issued::new("root", "root", 1, 1).ski(1);
+    let target = Issued::new("ca", "target", 3, 2).aki(2);
+    let embedded = Issued::new("root", "ca", 2, 1).ski(2).serial(9);
+    for in_context in [
+        Issued::new("root", "ca", 2, 1),
+        Issued::new("root", "ca", 2, 1).ski(7),
+    ] {
+        let context = validation_context()?
+            .with_trust_anchor(root.der())
+            .with_certificate(in_context.der());
+        let mut paths = CertificationPaths::new(&target.decode()?, &[embedded.der()], &context)?;
+        assert_eq!(
+            all_paths(&mut paths)?,
+            [
+                ders(&[&target, &in_context, &root]),
+                ders(&[&target, &embedded, &root])
+            ]
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_chain_supplied_in_the_context_comes_before_embedded_copies() -> TestResult {
+    // A chain of three, then five, intermediates under the root, all in
+    // the context. The signed object carries copies of the subject, key
+    // and key identifier of the lowest intermediate, under "z", with
+    // signatures that do not verify, and certificates of "z" each of its
+    // own key. The paths made only of certificates of the context come
+    // first, so the copies are never searched before the real path.
+    let root = Issued::new("root", "root", 1, 1).ski(1);
+    for count in [3_u8, 5] {
+        let name = |index: u8| format!("ca {index}");
+        let mut chain = Vec::new();
+        for index in 0..count {
+            let (issuer, by) = if index + 1 == count {
+                ("root".to_owned(), 1)
+            } else {
+                (name(index + 1), 21 + index)
+            };
+            chain.push(Issued::new(&issuer, &name(index), 20 + index, by).ski(20 + index));
+        }
+        let target = Issued::new(&name(0), "target", 4, 20).aki(20);
+        let mut attack: Vec<Vec<u8>> = (0..32)
+            .map(|serial| {
+                Issued::new("z", &name(0), 20, 20)
+                    .ski(20)
+                    .serial(serial)
+                    .unsigned()
+                    .der()
+            })
+            .collect();
+        attack.extend((0..32).map(|k| {
+            Issued::new("z", "z", 100 + k, 100 + k)
+                .serial(k)
+                .unsigned()
+                .der()
+        }));
+        let mut context = validation_context()?.with_trust_anchor(root.der());
+        for certificate in &chain {
+            context = context.with_certificate(certificate.der());
+        }
+        let mut paths = CertificationPaths::new(&target.decode()?, &attack, &context)?;
+        let mut real = vec![&target];
+        real.extend(chain.iter());
+        real.push(&root);
+        assert_eq!(first_path(&mut paths)?, Some(ders(&real)), "{count}");
+    }
+    Ok(())
+}
+
+#[test]
+fn every_path_of_the_context_comes_before_a_path_through_an_embedded_certificate() -> TestResult {
+    // The CA of the context holds a key whose verification is not
+    // supported; an embedded CA of the same name verifies the target. The
+    // path made only of certificates supplied by the caller comes first,
+    // even with its link not supported; the embedded one follows, and the
+    // target, given a verified path, takes no link not supported after it.
+    let root = Issued::new("root", "root", 1, 1);
+    let in_context = Issued::new("root", "ca", 2, 1).small_order();
+    let embedded = Issued::new("root", "ca", 3, 1);
+    let target = Issued::new("ca", "target", 4, 3);
+    let context = validation_context()?
+        .with_trust_anchor(root.der())
+        .with_certificate(in_context.der());
+    let mut paths = CertificationPaths::new(&target.decode()?, &[embedded.der()], &context)?;
+    assert_eq!(
+        all_paths(&mut paths)?,
+        [
+            ders(&[&target, &in_context, &root]),
+            ders(&[&target, &embedded, &root])
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_cycle_is_no_path_too_long() -> TestResult {
+    // A self-signed copy of the anchor, of another encoding, is its own
+    // issuer: the simple paths are T, R and T, C, R, both short, so the
+    // path length leaves out no path.
+    let root = Issued::new("root", "root", 1, 1);
+    let copy = Issued::new("root", "root", 1, 1).serial(5);
+    let target = Issued::new("root", "target", 4, 1);
+    let context = validation_context()?.with_trust_anchor(root.der());
+    let mut paths = CertificationPaths::new(&target.decode()?, &[copy.der()], &context)?;
+    assert_eq!(
+        all_paths(&mut paths)?,
+        [ders(&[&target, &root]), ders(&[&target, &copy, &root])]
+    );
+    assert!(!paths.path_length_reached());
+    // A and B certify each other, and A' of the key of A leads to the
+    // root: the longest simple path holds four links.
+    let a = Issued::new("b", "a", 2, 3);
+    let b = Issued::new("a", "b", 3, 2);
+    let a_under_root = Issued::new("root", "a", 2, 1);
+    let target = Issued::new("a", "target", 4, 2);
+    let mut paths =
+        CertificationPaths::new(&target.decode()?, &ders(&[&a_under_root, &a, &b]), &context)?;
+    assert_eq!(
+        all_paths(&mut paths)?,
+        [
+            ders(&[&target, &a_under_root, &root]),
+            ders(&[&target, &a, &b, &a_under_root, &root])
+        ]
+    );
+    assert!(!paths.path_length_reached());
+    Ok(())
+}
+
+#[test]
+fn a_candidate_that_is_not_a_ca_is_no_issuer() -> TestResult {
+    // RFC 5280, section 6.1.4 (k): an intermediate is a version 3
+    // certificate with basic constraints asserting cA. Each form below
+    // fails that, so the CA is no issuer, and the target is recorded as
+    // one whose issuer is not a CA rather than missing.
+    let root = Issued::new("root", "root", 1, 1);
+    let target = Issued::new("ca", "target", 3, 2);
+    let context = validation_context()?.with_trust_anchor(root.der());
+    for form in [
+        Form::NoConstraints,
+        Form::CaFalse,
+        Form::PathLenOnly,
+        Form::V1,
+        Form::V2,
+    ] {
+        let ca = Issued::new("root", "ca", 2, 1).form(form);
+        assert!(ca.decode().is_ok());
+        let mut paths = CertificationPaths::new(&target.decode()?, &[ca.der()], &context)?;
+        assert!(all_paths(&mut paths)?.is_empty());
+        assert_eq!(owned(paths.issuers_not_ca()), decoded(&[&target])?);
+        assert!(paths.issuers_not_found().is_empty());
+    }
+    Ok(())
+}
+
+#[test]
+fn a_trust_anchor_need_not_be_a_ca() -> TestResult {
+    // The check applies to intermediates only: a trust anchor without
+    // basic constraints, or of version 1, still ends a path.
+    let target = Issued::new("root", "target", 3, 1);
+    for form in [Form::NoConstraints, Form::V1] {
+        let root = Issued::new("root", "root", 1, 1).form(form);
+        let context = validation_context()?.with_trust_anchor(root.der());
+        let mut paths = CertificationPaths::new(&target.decode()?, &[], &context)?;
+        assert_eq!(all_paths(&mut paths)?, [ders(&[&target, &root])]);
+        assert!(paths.issuers_not_ca().is_empty());
+    }
+    Ok(())
+}
+
+#[test]
+fn a_candidate_not_a_ca_is_recorded_only_when_its_key_verifies() -> TestResult {
+    // A certificate that is not a CA, whose key does not verify the
+    // target, says nothing of the target: the target is missing its
+    // issuer. One whose key verifies it, beside a real CA through which a
+    // path is given, is not recorded either.
+    let root = Issued::new("root", "root", 1, 1);
+    let target = Issued::new("ca", "target", 3, 2);
+    let context = validation_context()?.with_trust_anchor(root.der());
+    let other_key = Issued::new("root", "ca", 9, 1).form(Form::NoConstraints);
+    let mut paths = CertificationPaths::new(&target.decode()?, &[other_key.der()], &context)?;
+    assert!(all_paths(&mut paths)?.is_empty());
+    assert!(paths.issuers_not_ca().is_empty());
+    assert_eq!(owned(paths.issuers_not_found()), decoded(&[&target])?);
+    let ca = Issued::new("root", "ca", 2, 1);
+    let not_ca = Issued::new("root", "ca", 2, 1)
+        .serial(7)
+        .form(Form::NoConstraints);
+    let mut paths = CertificationPaths::new(&target.decode()?, &ders(&[&not_ca, &ca]), &context)?;
+    assert_eq!(all_paths(&mut paths)?, [ders(&[&target, &ca, &root])]);
+    assert!(paths.issuers_not_ca().is_empty());
+    Ok(())
+}
+
+#[test]
+fn an_end_entity_certificate_issues_nothing() -> TestResult {
+    // The attacker holds the key of an end-entity certificate E genuinely
+    // issued under the root, without basic constraints. A certificate M0
+    // signed with that key, and a copy of the CA under M0, would chain to
+    // the root through E: E is not a CA, so only the real path is given.
+    let root = Issued::new("root", "root", 1, 1);
+    let ca = Issued::new("root", "ca", 3, 1).ski(3);
+    let target = Issued::new("ca", "target", 4, 3).aki(3);
+    let end_entity = Issued::new("root", "e", 6, 1).form(Form::NoConstraints);
+    let copy = Issued::new("m", "ca", 3, 50).ski(3).serial(200);
+    let under_e = Issued::new("e", "m", 50, 6).serial(201);
+    let context = validation_context()?.with_trust_anchor(root.der());
+    let embedded = ders(&[&copy, &under_e, &end_entity, &ca]);
+    let mut paths = CertificationPaths::new(&target.decode()?, &embedded, &context)?;
+    assert_eq!(all_paths(&mut paths)?, [ders(&[&target, &ca, &root])]);
+    Ok(())
+}
+
+#[test]
+fn exhausting_the_embedded_search_after_a_context_path_ends_the_search() -> TestResult {
+    // The CA is in the context; the signed object carries copies of its
+    // subject and key under "z", and certificates of "z" each of its own
+    // key. The real path comes first; giving every path through the
+    // embedded certificates would cost the product of the two, beyond the
+    // bound. The search then ends, with the embedded search recorded as
+    // incomplete, rather than refusing.
+    let h = hierarchy();
+    let real = ders(&[&h.target, &h.ca, &h.root]);
+    let context = validation_context()?
+        .with_trust_anchor(h.root.der())
+        .with_certificate(h.ca.der());
+    for n in [26, 64] {
+        let attack = copies_under_many_keys(n, n, false);
+        let mut paths = CertificationPaths::new(&h.target.decode()?, &attack, &context)?;
+        assert_eq!(first_path(&mut paths)?.as_ref(), Some(&real));
+        assert!(!paths.embedded_search_incomplete());
+        assert!(paths.next_path()?.is_none(), "{n}");
+        assert!(paths.embedded_search_incomplete());
+        assert!(paths.next_path()?.is_none());
+    }
+    // With no path of the context, exhausting the bound is a refusal.
+    let context = validation_context()?.with_trust_anchor(h.root.der());
+    let mut embedded = copies_under_many_keys(64, 64, false);
+    embedded.push(h.ca.der());
+    let mut paths = CertificationPaths::new(&h.target.decode()?, &embedded, &context)?;
+    assert_eq!(first_path(&mut paths)?.as_ref(), Some(&real));
+    let error = paths.next_path().err();
+    assert_eq!(error.map(|e| e.kind()), Some(ErrorKind::LimitExceeded));
+    assert!(!paths.embedded_search_incomplete());
+    Ok(())
+}
+
+#[test]
+fn the_shortest_path_comes_first() -> TestResult {
+    // The attacker holds a genuine end-entity certificate E under the
+    // root, and so can make a copy of the CA chain through E: the copy A
+    // of the subject, key and key identifier of the CA under "m", M0
+    // under E, and a mesh under "m". The genuine CA, last of all, gives
+    // the shortest path, which comes first.
+    let root = Issued::new("root", "root", 1, 1);
+    let ca = Issued::new("root", "ca", 3, 1).ski(3);
+    let target = Issued::new("ca", "target", 4, 3).aki(3);
+    let end_entity = Issued::new("root", "e", 6, 1);
+    let copy = Issued::new("m", "ca", 3, 50).ski(3).serial(200);
+    let under_e = Issued::new("e", "m", 50, 6).serial(201);
+    let context = validation_context()?.with_trust_anchor(root.der());
+    for size in [10, 40] {
+        let mut embedded = vec![copy.der(), under_e.der()];
+        embedded.extend((0..size).map(|serial| Issued::new("m", "m", 50, 50).serial(serial).der()));
+        embedded.push(end_entity.der());
+        embedded.push(ca.der());
+        let mut paths = CertificationPaths::new(&target.decode()?, &embedded, &context)?;
+        assert_eq!(
+            first_path(&mut paths)?,
+            Some(ders(&[&target, &ca, &root])),
+            "{size}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_path_with_a_link_not_supported_does_not_hide_another() -> TestResult {
+    // The target claims sha1WithRSAEncryption: its RSA CA is kept as not
+    // supported. An attacker copies the RSA key of the CA under a name of
+    // their own, under a genuine certificate E: both paths are given, the
+    // shorter first.
+    let root = Issued::new("root", "root", 1, 1);
+    let ca = Issued::new("root", "ca", 3, 1).rsa_key();
+    let target = Issued::new("ca", "target", 4, 3).excluded().unsigned();
+    let ca2 = Issued::new("root", "ca2", 7, 1);
+    let end_entity = Issued::new("ca2", "e", 6, 7);
+    let copy = Issued::new("e", "ca", 3, 6).rsa_key().serial(9);
+    let context = validation_context()?.with_trust_anchor(root.der());
+    let embedded = ders(&[&copy, &end_entity, &ca2, &ca]);
+    let mut paths = CertificationPaths::new(&target.decode()?, &embedded, &context)?;
+    assert_eq!(
+        all_paths(&mut paths)?,
+        [
+            ders(&[&target, &ca, &root]),
+            ders(&[&target, &copy, &end_entity, &ca2, &root])
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_target_given_again_shares_its_record() -> TestResult {
+    // The target is also embedded. It has a path through R, and a cycle
+    // through A back to its copy; a candidate of an undetermined name
+    // would have issued it. The target is on a path, so neither it nor
+    // its copy is recorded as undetermined.
+    let root = Issued::new("root", "root", 1, 1);
+    let target = Issued::of_names(name("\u{c4} r"), name("t"), 4, 3);
+    let issuer = Issued::of_names(name("root"), name("\u{c4} r"), 3, 1);
+    let alternative = Issued::of_names(name("root"), name("\u{e4} r"), 3, 1);
+    let cycle = Issued::of_names(name("t"), name("\u{c4} r"), 3, 4).serial(7);
+    let context = validation_context()?.with_trust_anchor(root.der());
+    let embedded = ders(&[&issuer, &cycle, &target, &alternative]);
+    let mut paths = CertificationPaths::new(&target.decode()?, &embedded, &context)?;
+    assert_eq!(all_paths(&mut paths)?, [ders(&[&target, &issuer, &root])]);
+    assert!(paths.issuers_undetermined().is_empty());
+    Ok(())
+}
+
+#[test]
 fn a_trust_anchor_that_does_not_decode_is_skipped_and_recorded() -> TestResult {
     let h = hierarchy();
     let mut truncated = h.root.der();
@@ -1196,6 +2087,51 @@ fn a_trust_anchor_that_does_not_decode_is_skipped_and_recorded() -> TestResult {
     let mut paths = CertificationPaths::new(&h.target.decode()?, &[], &context)?;
     assert!(all_paths(&mut paths)?.is_empty());
     assert_eq!(paths.trust_anchors_not_decoded(), [0]);
+    Ok(())
+}
+
+#[test]
+fn a_certificate_left_out_at_decoding_is_recorded_with_its_error() -> TestResult {
+    // The only CA has a pathLenConstraint of 256, which sigillum does not
+    // support: it is left out, the target has no issuer, and the record
+    // names the CA by its position and the kind of the refusal.
+    let h = hierarchy();
+    let refused = Issued::new("root", "ca", 2, 1).path_len_256();
+    assert_eq!(
+        refused.decode().err().map(|error| error.kind()),
+        Some(ErrorKind::NotSupported)
+    );
+    let context = validation_context()?.with_trust_anchor(h.root.der());
+    let target = h.target.decode()?;
+    let mut paths = CertificationPaths::new(&target, &[refused.der()], &context)?;
+    assert!(all_paths(&mut paths)?.is_empty());
+    assert_eq!(paths.issuers_not_found(), [&target]);
+    assert_eq!(
+        paths.embedded_certificates_not_decoded(),
+        [(0, ErrorKind::NotSupported)]
+    );
+    assert!(paths.context_certificates_not_decoded().is_empty());
+    // From the context, with bytes that are no certificate and one too
+    // large for the size limit before it.
+    let limits = Limits::new().with_input_size(InputKind::Certificate, 1024)?;
+    let large = vec![0x30; 2048];
+    let context = with_limits(limits)?
+        .with_trust_anchor(h.root.der())
+        .with_certificate(large)
+        .with_certificate(vec![0x04, 0x00])
+        .with_certificate(refused.der())
+        .with_certificate(h.ca.der());
+    let mut paths = CertificationPaths::new(&target, &[], &context)?;
+    assert_eq!(all_paths(&mut paths)?, [ders(&[&h.target, &h.ca, &h.root])]);
+    assert_eq!(
+        paths.context_certificates_not_decoded(),
+        [
+            (0, ErrorKind::LimitExceeded),
+            (1, ErrorKind::Malformed),
+            (2, ErrorKind::NotSupported)
+        ]
+    );
+    assert!(paths.embedded_certificates_not_decoded().is_empty());
     Ok(())
 }
 
@@ -1253,8 +2189,10 @@ fn each_certificate_without_an_issuer_is_recorded_once() -> TestResult {
         &context,
     )?;
     assert!(all_paths(&mut paths)?.is_empty());
-    // In the order first met, the intermediate once though met twice.
-    assert_eq!(owned(paths.issuers_not_found()), decoded(&[&mid, &lone])?);
+    // In the order of exploration, breadth first: the CA "lone", one
+    // link from the target, then the intermediate, two links away and
+    // recorded once though met twice.
+    assert_eq!(owned(paths.issuers_not_found()), decoded(&[&lone, &mid])?);
     Ok(())
 }
 
@@ -1313,6 +2251,101 @@ fn a_candidate_of_another_key_type_is_not_an_issuer_and_not_refused() -> TestRes
     let mut paths = CertificationPaths::new(&target, &[elliptic.der(), h.ca.der()], &context)?;
     assert_eq!(all_paths(&mut paths)?, [ders(&[&h.target, &h.ca, &h.root])]);
     assert!(paths.issuers_not_found().is_empty());
+    assert!(paths.issuers_refused().is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_key_on_an_unsupported_curve_is_not_an_issuer_of_another_algorithm() -> TestResult {
+    // An elliptic-curve key cannot verify an Ed25519 signature, whatever
+    // its curve: such a CA is no issuer, even though decoding its key is
+    // not supported, and the target is recorded as without an issuer.
+    let h = hierarchy();
+    let elliptic = Issued::new("root", "ca", 2, 1).other_curve_key().serial(5);
+    let context = validation_context()?.with_trust_anchor(h.root.der());
+    let target = h.target.decode()?;
+    let mut paths = CertificationPaths::new(&target, &[elliptic.der()], &context)?;
+    assert!(all_paths(&mut paths)?.is_empty());
+    assert_eq!(paths.issuers_not_found(), [&target]);
+    assert!(paths.issuers_not_supported().is_empty());
+    assert!(paths.issuers_refused().is_empty());
+    // Against an ECDSA signature, the same key is kept as not supported.
+    let ecdsa_target = Issued::new("ca", "target", 3, 2).ecdsa().unsigned();
+    let mut paths = CertificationPaths::new(&ecdsa_target.decode()?, &[elliptic.der()], &context)?;
+    assert_eq!(
+        all_paths(&mut paths)?,
+        [ders(&[&ecdsa_target, &elliptic, &h.root])]
+    );
+    assert!(paths.issuers_not_found().is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_certificate_signed_with_an_excluded_algorithm_keeps_an_issuer_of_its_family() -> TestResult {
+    // RSASSA-PSS outside the closed list, sha1WithRSAEncryption and
+    // Ed448 are not supported: a CA whose key is of the family of the
+    // algorithm is kept, so that validation reports it, and the target is
+    // not recorded as without an issuer.
+    let root = Issued::new("root", "root", 1, 1);
+    let rsa = Issued::new("root", "ca", 2, 1).rsa_key();
+    let rsa_pss = Issued::new("root", "ca", 2, 1).rsa_pss_key().serial(2);
+    let ed448 = Issued::new("root", "ca", 2, 1).ed448_key().serial(3);
+    let ed25519 = Issued::new("root", "ca", 2, 1).serial(4);
+    let pss = Issued::new("ca", "target", 3, 2)
+        .pss_outside_the_closed_list()
+        .unsigned();
+    let sha1 = Issued::new("ca", "target", 3, 2).excluded().unsigned();
+    let ed448_target = Issued::new("ca", "target", 3, 2).ed448().unsigned();
+    let context = validation_context()?.with_trust_anchor(root.der());
+    for (target, ca) in [
+        (&pss, &rsa),
+        (&pss, &rsa_pss),
+        (&sha1, &rsa),
+        (&ed448_target, &ed448),
+    ] {
+        let mut paths = CertificationPaths::new(&target.decode()?, &[ca.der()], &context)?;
+        assert_eq!(all_paths(&mut paths)?, [ders(&[target, ca, &root])]);
+        assert!(paths.issuers_not_found().is_empty());
+        assert!(paths.issuers_refused().is_empty());
+    }
+    // A key of another family cannot serve them.
+    for (target, ca) in [(&pss, &ed25519), (&sha1, &rsa_pss), (&ed448_target, &rsa)] {
+        let certificate = target.decode()?;
+        let mut paths = CertificationPaths::new(&certificate, &[ca.der()], &context)?;
+        assert!(all_paths(&mut paths)?.is_empty());
+        assert_eq!(paths.issuers_not_found(), [&certificate]);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_key_of_another_family_is_not_an_issuer_of_an_ml_dsa_signature() -> TestResult {
+    // ML-DSA is excluded, and no RSA, elliptic-curve or Ed25519 key can
+    // serve it: the target is recorded as without an issuer.
+    let root = Issued::new("root", "root", 1, 1);
+    let ca = Issued::new("root", "ca", 2, 1);
+    let target = Issued::new("ca", "target", 3, 2).ml_dsa().unsigned();
+    let context = validation_context()?.with_trust_anchor(root.der());
+    let certificate = target.decode()?;
+    let mut paths = CertificationPaths::new(&certificate, &[ca.der()], &context)?;
+    assert!(all_paths(&mut paths)?.is_empty());
+    assert_eq!(paths.issuers_not_found(), [&certificate]);
+    assert!(paths.issuers_not_supported().is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_key_restricted_to_rsassa_pss_is_not_an_issuer_of_another_algorithm() -> TestResult {
+    // An id-RSASSA-PSS key, which sigillum does not decode, cannot verify
+    // an Ed25519 signature: the target is recorded as without an issuer.
+    let h = hierarchy();
+    let restricted = Issued::new("root", "ca", 2, 1).rsa_pss_key().serial(5);
+    let context = validation_context()?.with_trust_anchor(h.root.der());
+    let target = h.target.decode()?;
+    let mut paths = CertificationPaths::new(&target, &[restricted.der()], &context)?;
+    assert!(all_paths(&mut paths)?.is_empty());
+    assert_eq!(paths.issuers_not_found(), [&target]);
+    assert!(paths.issuers_not_supported().is_empty());
     assert!(paths.issuers_refused().is_empty());
     Ok(())
 }

@@ -18,7 +18,14 @@
 //! `LimitExceeded`, end within its bound, and give paths that start at the
 //! target, end at a trust anchor of the context, chain by names, verify
 //! at every link except at most one whose verification is not supported,
-//! never repeat a certificate and keep within the path length.
+//! never repeat a certificate and keep within the path length. Every path
+//! made only of trust anchors and certificates of the context comes
+//! before any path through an embedded certificate, and within each of
+//! these stages every path without a link not supported comes first. The
+//! search through embedded certificates ends at the bound without a
+//! refusal only after a path of the context. The certificates whose
+//! issuer is not a CA appear once each, on no path given and never among
+//! those whose issuer was not found.
 
 #![no_main]
 
@@ -131,13 +138,41 @@ fuzz_target!(|data: &[u8]| {
     let bound = usize::from(work) * 4 + 1;
     let mut found = 0;
     let mut on_paths = Vec::new();
+    let mut second_pass = false;
+    let mut second_stage = false;
+    let mut context_path = false;
+    // The embedded certificates that are candidates as embedded: those
+    // not also given as trust anchors or certificates of the context.
+    let supplied: Vec<&[u8]> = context
+        .trust_anchors()
+        .iter()
+        .chain(context.certificates())
+        .map(Vec::as_slice)
+        .collect();
     loop {
         match paths.next_path() {
             Ok(Some(path)) => {
                 found += 1;
                 assert!(found <= bound);
-                check_path(path.certificates(), &target, &context, length % 9, limits);
                 let certificates = path.certificates();
+                // Every path of certificates supplied by the caller comes
+                // before any path through an embedded certificate.
+                let through_embedded = certificates.iter().skip(1).any(|certificate| {
+                    let der = certificate.as_der();
+                    embedded.iter().any(|item| item.as_slice() == der) && !supplied.contains(&der)
+                });
+                assert!(through_embedded || !second_stage);
+                context_path |= !through_embedded;
+                if through_embedded && !second_stage {
+                    second_stage = true;
+                    second_pass = false;
+                }
+                // Within each stage, every path of verified links comes
+                // before any path with a link whose verification is not
+                // supported.
+                let links = check_path(certificates, &target, &context, length % 9, limits);
+                assert!(links == 1 || !second_pass);
+                second_pass |= links == 1;
                 on_paths.extend_from_slice(&certificates[..certificates.len() - 1]);
             }
             Ok(None) => break,
@@ -151,7 +186,16 @@ fuzz_target!(|data: &[u8]| {
             }
         }
     }
+    // The search through embedded certificates ends at the bound, rather
+    // than refusing, only after a path of the context.
+    assert!(!paths.embedded_search_incomplete() || context_path);
     let missing = paths.issuers_not_found();
+    let not_ca = paths.issuers_not_ca();
+    for (index, certificate) in not_ca.iter().enumerate() {
+        assert!(!not_ca[index + 1..].contains(certificate));
+        assert!(!on_paths.contains(certificate));
+        assert!(!missing.contains(certificate));
+    }
     for certificate in paths.issuers_refused() {
         assert!(missing.contains(&certificate));
     }
@@ -166,6 +210,27 @@ fuzz_target!(|data: &[u8]| {
         assert!(!not_supported[index + 1..].contains(certificate));
         assert!(!on_paths.contains(certificate));
     }
+    let mut left_out = 0;
+    for (records, count) in [
+        (
+            paths.context_certificates_not_decoded(),
+            context.certificates().len(),
+        ),
+        (paths.embedded_certificates_not_decoded(), embedded.len()),
+    ] {
+        for pair in records.windows(2) {
+            assert!(pair[0].0 < pair[1].0);
+        }
+        for &(position, kind) in records {
+            assert!(position < count);
+            assert!(matches!(
+                kind,
+                ErrorKind::Malformed | ErrorKind::NotSupported | ErrorKind::LimitExceeded
+            ));
+        }
+        left_out += records.len();
+    }
+    assert!(left_out <= usize::from(count % 16));
     for &position in paths.trust_anchors_not_decoded() {
         assert!(position < context.trust_anchors().len());
     }
@@ -178,7 +243,7 @@ fn check_path(
     context: &Context,
     length: u8,
     limits: Limits,
-) {
+) -> usize {
     assert!(!path.is_empty());
     assert!(path.len() <= usize::from(length));
     assert_eq!(&path[0], target);
@@ -220,4 +285,5 @@ fn check_path(
             );
         }
     }
+    not_supported
 }

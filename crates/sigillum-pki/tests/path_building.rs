@@ -1,8 +1,10 @@
 //! Certification paths over the corpus under `testdata/pki`: every
 //! certificate leads to the root through the chain that
-//! `testdata/manifest.toml` records, and the fixtures of DIV-19 have no
-//! path, with the record of an undetermined name comparison (ADR-0032,
-//! decision 7).
+//! `testdata/manifest.toml` records, the fixtures of DIV-19 have no path,
+//! with the record of an undetermined name comparison (ADR-0032,
+//! decision 7), and the certificates issued by a CA certificate that is
+//! not a CA have no path, with the record of an issuer that is not a CA
+//! (RFC 5280, section 6.1.4 (k)).
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -20,6 +22,14 @@ const ROOT: &str = "pki/root-ca";
 const DIV_19: [&str; 2] = [
     "pki/signer-under-ca-non-ascii-case",
     "pki/signer-under-ca-after-unicode-3-2",
+];
+
+/// The certificates of the corpus whose issuer is a version 3 certificate
+/// without basic constraints, or whose basic constraints do not assert
+/// cA.
+const NOT_CA: [&str; 2] = [
+    "pki/signer-under-ca-without-basic-constraints",
+    "pki/signer-under-ca-without-ca-flag",
 ];
 
 /// The certificate of the corpus that the library refuses as not
@@ -150,6 +160,12 @@ fn check_corpus(embedded: bool) -> TestResult {
             // name: the only reason no issuer is found.
             assert_eq!(paths.issuers_not_found(), [&target], "{id}");
             assert_eq!(paths.issuers_undetermined(), [&target], "{id}");
+        } else if NOT_CA.contains(&id.as_str()) {
+            assert!(first.is_none(), "{id}");
+            // The certificate that signs it is not a CA: its issuer is
+            // refused as such, not missing.
+            assert_eq!(paths.issuers_not_ca(), [&target], "{id}");
+            assert!(paths.issuers_not_found().is_empty(), "{id}");
         } else {
             let first = first.ok_or_else(|| format!("{id}: no path"))?;
             let mut expected = vec![id.clone()];

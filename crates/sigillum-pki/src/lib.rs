@@ -80,9 +80,16 @@
 //!   decision 5). The search is bounded by [`Limits::path_length`],
 //!   [`Limits::path_candidates`] and [`Limits::path_certificates`], never
 //!   repeats a certificate on a path, and records the certificates for
-//!   which no issuer was found, those for which an undetermined name
-//!   comparison excluded one (ADR-0032, decision 7), and the trust
-//!   anchors that do not decode.
+//!   which no issuer was found, those of them for which the verification
+//!   refused the key of a candidate or the signature value, those for
+//!   which an undetermined name comparison excluded one (ADR-0032,
+//!   decision 7), those that a second link whose verification is not
+//!   supported keeps from a trust anchor, those whose issuer is not a CA
+//!   (RFC 5280, section 6.1.4 (k)), whether the search through embedded
+//!   certificates ended at the work bound after a path of the context,
+//!   and the
+//!   trust anchors, certificates of the context and embedded
+//!   certificates that do not decode.
 //!
 //! It provides what `prepare`, `assemble` and `resume` share across the
 //! format crates (ADR-0026, decisions 5 and 6):

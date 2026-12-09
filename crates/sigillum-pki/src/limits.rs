@@ -263,15 +263,24 @@ impl Limits {
     pub const MAXIMUM_PATH_LENGTH: u32 = 32;
     /// The default amount of work of the search for the certification
     /// paths of one certificate, over all its paths: 1024 units, one for
-    /// each signature verification and one for each issuer taken. A path
-    /// of four certificates with one issuer at each step takes six, and a
-    /// hierarchy with renewed keys and cross-certificates a few tens. The
-    /// default is four times
-    /// [`DEFAULT_PATH_CERTIFICATES`](Self::DEFAULT_PATH_CERTIFICATES), so
-    /// that certificates of the signed object made to match the issuer
-    /// name of a certificate, which cost one verification each, cannot
-    /// exhaust it before a real issuer, which is tried first, leads to
-    /// its anchor.
+    /// each certificate searched, each signature verification and each
+    /// issuer taken. A path of three certificates with one issuer at each
+    /// step takes five, and a hierarchy with renewed keys and
+    /// cross-certificates a few tens. The default is four times
+    /// [`DEFAULT_PATH_CERTIFICATES`](Self::DEFAULT_PATH_CERTIFICATES). The
+    /// paths made only of certificates of the context come before any
+    /// through an embedded certificate, and the shortest first, so a true
+    /// path of `k` intermediates supplied in the context comes first at
+    /// 4 × `k` + 1 units, whatever the certificates of the signed object.
+    /// Once such a path is given, a search through embedded certificates
+    /// that reaches the bound ends without a refusal, and records it. A
+    /// true path embedded after `n` copies of its first intermediate,
+    /// under an issuer name held by `n` certificates of distinct keys, the
+    /// case of residual risk 12 of `docs/design/threat-model.md`, costs
+    /// with two intermediates or more `n` × `n` + 3 × `n` + 9 units before
+    /// it is given, beyond this default from `n` = 31 (64 certificates)
+    /// and beyond [`MAXIMUM_PATH_CANDIDATES`](Self::MAXIMUM_PATH_CANDIDATES)
+    /// from `n` = 63 (128 certificates); with one, 2 × `n` + 5 units.
     pub const DEFAULT_PATH_CANDIDATES: u32 = 1024;
     /// The largest amount of work that can be set: 4096 units. Each unit
     /// is at most one signature verification, and the names of all the
@@ -471,8 +480,9 @@ impl Limits {
 
     /// Returns the largest amount of work of the search for the
     /// certification paths of one certificate, over all its paths: one
-    /// unit for each signature verification and one for each issuer
-    /// taken ([`CertificationPaths`](crate::CertificationPaths)).
+    /// unit for each certificate explored, one for each signature
+    /// verification and one for each issuer taken
+    /// ([`CertificationPaths`](crate::CertificationPaths)).
     #[must_use]
     pub const fn path_candidates(&self) -> u32 {
         self.path_candidates
