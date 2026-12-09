@@ -1142,8 +1142,9 @@ fn the_subidentifiers_are_split_as_clause_8_19_2_defines() -> TestResult {
 
 /// The fixture with the policy arc 2^28 no longer shows DIV-2: sigillum
 /// supports the arc since #270, and keeps the value of the certificate
-/// policies as octets in any case. Both DSS and sigillum are predicted to
-/// give PASSED.
+/// policies as octets in any case. DSS 6.5.1 gives PASSED, as run
+/// 48281573691 of the fixture verification with DSS showed, and sigillum
+/// is to give PASSED too.
 #[test]
 fn the_large_policy_arc_case_no_longer_names_div_2() -> TestResult {
     let fixture = spec("signer-large-policy-arc")?;
@@ -1213,7 +1214,7 @@ fn the_large_purpose_arc_cases_have_their_purpose() -> TestResult {
 }
 
 /// The fixture above the bound follows the convention of DIV-7:
-/// `expected-dss` holds what DSS is predicted to give, PASSED, with no
+/// `expected-dss` holds what DSS 6.5.1 gives, PASSED, with no
 /// `dss-divergence`, and the notes name DIV-2 and give the result of
 /// sigillum. The fixture at the bound is supported by both and names no
 /// divergence of its own.
@@ -1307,7 +1308,7 @@ fn the_small_order_case_has_a_key_of_order_8() -> TestResult {
     Ok(())
 }
 
-/// As for DIV-2, `expected-dss` holds what DSS is predicted to give, here
+/// As for DIV-2, `expected-dss` holds what DSS 6.5.1 gives, here
 /// a rejection, with no `dss-divergence`, and the notes give the result of
 /// sigillum and name DIV-8.
 #[test]
@@ -1324,8 +1325,7 @@ fn the_small_order_case_names_the_divergence_div_8() -> TestResult {
     let artefact = &file(&certificate_id("signer-ed25519-small-order"))?.artefact;
     assert_eq!(artefact.expected_dss, DssResult::Rejected);
     assert_eq!(artefact.expected_openssl, OpensslResult::Verified);
-    // Only this certificate has a fixed key or is predicted to be
-    // rejected by DSS.
+    // Only this certificate has a fixed key or is rejected by DSS.
     let fixed: Vec<&str> = CERTIFICATES
         .iter()
         .filter(|spec| spec.fixed_public_key.is_some() || spec.dss_rejects)
