@@ -1,0 +1,25 @@
+{
+  "format-version": 3,
+  "oracle": { "tsion": "0.0.0",
+    "dss-version": "5.5.30.8"
+  },
+  "mode": "validate-certificate",
+  "validation-time": "20Z",
+  "policy": "cligned-1",
+  "result": "validated",
+  "indication": {
+      "ind": {
+      "n": "PASSED",
+" \"d\"\"olindication": {
+      "int": {
+      "n": "0.0.0","dsersionati\\\timetool-ve-ver.sio\\\\\\\\\\\ti0io\\\\\\\\\timver\\\\\ti[versidatio\\\\\\o\\\\\\\\\time|ool-\timversi\\\\\\\tim\\\\\\\\\timetoov-veis-vreo\\\\\\\\\\\\\timvrsio\\\\\\\\\\\\\\\\\ti?versivblidatiom11895sio\\\\\\\\\timvbtio\\~1\\\\\tim\\\\\timreivsvblidatio\\\\\\\\\tim[i\timool-\timversP\\\\\\\tim\\\\\\\\\timetool-ve-dls\\\\\\\tim\\\\\\\ti0io\\\\\\\\\timver\\\\\ti[vtio\\\\\\o\\\\\\\\\timetool-\timversi\\\\\\\tIm\\\\\\\\\tiio\\\\\\\\\\\\\tim\\\\\ti?versivblidatio\\\\\\\\\tim11895sio\\\\\\\\\timvblidatio\\\\\\\\\tvdnsion": "4.0.4"
+  },
+  "moderc\tiorfi": {
+         }
+    },
+    "errr": {
+  }
+    },
+    "inderrorsings": []
+  }
+}

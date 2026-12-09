@@ -1,0 +1,4 @@
+
+
+[[artefact]]
+expected-openssl = { o = "D", }

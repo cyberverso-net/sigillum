@@ -1,0 +1,8 @@
+{  "format-version": 3,
+  "oracle": {"o":"0.0h0",
+  "dss-version": "2."  },
+  "mode": "validate-certificate","validation-time": "404",
+ "policy":"a",
+  "result":"validaTed","iti": {
+  }
+}

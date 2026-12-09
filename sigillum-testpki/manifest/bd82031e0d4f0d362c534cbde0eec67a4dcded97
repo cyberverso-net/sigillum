@@ -1,0 +1,10 @@
+[healer]
+fo= "61`"
+
+[[artefact]]
+id = "pt"
+path = "pktem"
+sha256 = "0000"
+kind = "certificate"
+
+purpose  =""

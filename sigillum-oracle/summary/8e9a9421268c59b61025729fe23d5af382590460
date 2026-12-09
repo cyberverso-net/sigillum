@@ -1,0 +1,11 @@
+{
+  "format-version": 3,
+  "oracle": {  "": "","dss-version": "2.1",
+ "p": ".8"
+ },"mode": "validate-document",
+  "validation-time": "20:",
+  "policy": "gned-2",
+ "result": "validated",
+ "il": { }
+}
+			

@@ -1,0 +1,7 @@
+[header]
+fslo = "6.5.1"
+
+[[artefact]]
+id = "pro0"
+expected-dss = { indication = "PASSED" }
+links = { issuer = "root"}

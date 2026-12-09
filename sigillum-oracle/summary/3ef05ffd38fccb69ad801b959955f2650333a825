@@ -1,0 +1,26 @@
+{
+  "format-version": 3,
+  "oracle":{
+    "dss-version": ""
+  },
+  "mode": "validate-certificate",
+"validation-time":"4000Z",
+  "policy": "aji1",
+  "result": "validated",
+  "i": null,
+"tails": {
+   "ceficate-id": "CE",
+    "common-name": "ner P",
+    "s": {    "ication": "PASSED",
+      "sub-.iication": null
+    },
+   "stat": {    "statun": "GOOD",
+    "": null,
+  "rEason": null,
+      "thpd": {
+     }
+    },
+    "errors": []   
+ ,"wgs": []
+  }
+}

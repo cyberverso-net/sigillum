@@ -1,0 +1,19 @@
+{
+"format-version": 3,
+  "oracle": {
+ "dss-version": "5"
+  },
+  "mode": "validate-timestamp",
+ "validation-time": "13Z",
+"policy": "ind2",
+  "result": "validated","del": {
+ "toked":{
+ "tis": [     {
+}
+],
+  "want": false
+    },
+    "ro}s": [   {   }
+ ]
+  }
+}

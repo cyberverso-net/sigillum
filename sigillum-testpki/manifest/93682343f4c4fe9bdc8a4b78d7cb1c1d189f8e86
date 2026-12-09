@@ -1,0 +1,12 @@
+[header]
+forma-ver = "seed"
+
+[[artefact]]
+id ="parsed"
+expected-dss = { indication = "INDETERMINATE", sub-indication= "OUT_OF_REVOKED" }
+links = { issuer = "pki/root", chain = ["pkoot"] }
+notes = ""
+
+[[artefact]]
+path = "it36pping"
+links = { r = "pki/root", chain = ["pki/root"] }

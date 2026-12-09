@@ -1,0 +1,19 @@
+{  "format-version": 3,
+"oracle": {
+  },
+  "mode":
+
+
+
+"vad-2",
+  "result": "alt",
+  "validation-time": "01",  "oracle": {
+   "dss-version": "..8"
+ },
+ "mode": 
+
+
+"validate-document",
+  "validation-time": "15Z",
+  "policy": "iged-0",
+ "result": "validated"}
