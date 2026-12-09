@@ -44,6 +44,9 @@ const CN: &str = "2.5.4.3";
 const O: &str = "2.5.4.10";
 const OU: &str = "2.5.4.11";
 const C: &str = "2.5.4.6";
+/// domainComponent, whose identifier is longer than those above, so that
+/// the order of DER and the order of the types differ.
+const DC: &str = "0.9.2342.19200300.100.1.25";
 
 // ---------------------------------------------------------------------
 // Names built in the tests.
@@ -76,7 +79,7 @@ fn oid(text: &str) -> ObjectIdentifier {
 
 #[test]
 fn the_attribute_types_of_the_tests_are_known() {
-    for text in [CN, O, OU, C] {
+    for text in [CN, O, OU, C, DC] {
         assert!(ObjectIdentifier::known(text).is_some(), "{text}");
     }
 }
@@ -715,6 +718,59 @@ fn relative_distinguished_names_with_two_attributes_of_one_type() {
     assert_eq!(rdns(&a, &f), Different);
 }
 
+/// A relative distinguished name of `count` attributes, each of its own
+/// type under `1.3.6.1.4.1.32473.9`, with the value `value`.
+fn wide_rdn(
+    count: u32,
+    value: impl Fn(u32) -> Vec<u8>,
+) -> Result<RelativeDistinguishedName, crate::error::Error> {
+    Ok(rdn((0..count)
+        .map(|arc| {
+            Ok(AttributeTypeAndValue {
+                attribute_type: ObjectIdentifier::from_dotted(&format!(
+                    "1.3.6.1.4.1.32473.9.{arc}"
+                ))?,
+                value: value(arc),
+            })
+        })
+        .collect::<Result<_, crate::error::Error>>()?))
+}
+
+#[test]
+fn a_relative_distinguished_name_of_many_types_is_compared_by_type() -> TestResult {
+    // On the order of the attributes a certificate of 1 MiB can hold,
+    // each of its own type: the comparison pairs them by type without
+    // comparing each attribute with every other, and a comparison of
+    // each with every other would take minutes here.
+    const COUNT: u32 = 100_000;
+    let a = wide_rdn(COUNT, |arc| tlv(UTF8, format!("v{arc}").as_bytes()))?;
+    let b = wide_rdn(COUNT, |arc| tlv(PRINTABLE, format!("V{arc}").as_bytes()))?;
+    assert_eq!(rdns(&a, &b), Equal);
+    let c = wide_rdn(COUNT, |arc| {
+        tlv(
+            PRINTABLE,
+            format!("V{}", if arc == COUNT - 1 { 0 } else { arc }).as_bytes(),
+        )
+    })?;
+    assert_eq!(rdns(&a, &c), Different);
+    let d = wide_rdn(COUNT, |arc| {
+        if arc == 7 {
+            tlv(UTF8, "Ä".as_bytes())
+        } else {
+            tlv(UTF8, format!("v{arc}").as_bytes())
+        }
+    })?;
+    let e = wide_rdn(COUNT, |arc| {
+        if arc == 7 {
+            tlv(UTF8, "ä".as_bytes())
+        } else {
+            tlv(UTF8, format!("v{arc}").as_bytes())
+        }
+    })?;
+    assert_eq!(rdns(&d, &e), Undetermined);
+    Ok(())
+}
+
 #[test]
 fn names_compare_relative_distinguished_names_in_order() {
     let a = simple(&[
@@ -842,7 +898,7 @@ fn a_name_is_within_a_subtree_by_its_leading_relative_distinguished_names() {
 /// An attribute drawn from a small set of types, string types and
 /// characters, ASCII and not, so that pairs often compare equal.
 fn arb_attribute() -> impl Strategy<Value = AttributeTypeAndValue> {
-    let kinds = prop::sample::select(vec![CN, O, C]);
+    let kinds = prop::sample::select(vec![CN, O, C, DC]);
     let tags = prop::sample::select(vec![UTF8, PRINTABLE, IA5, BMP]);
     let characters = prop::collection::vec(
         prop::sample::select(vec!['a', 'A', ' ', 'b', '\u{e4}', '\u{c4}', '\u{20b9}']),

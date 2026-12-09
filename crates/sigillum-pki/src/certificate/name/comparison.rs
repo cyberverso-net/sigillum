@@ -88,8 +88,9 @@ impl Name {
     /// in them holds a code point that RFC 4518, section 2.4, prohibits,
     /// or cannot be read in its string type.
     ///
-    /// The comparison is symmetric, and its cost is linear in the sizes
-    /// of the two names.
+    /// The comparison is symmetric. Its cost is linear in the sizes of
+    /// the two names, except for sorting the attributes of each relative
+    /// distinguished name by type, which takes n log n in their number.
     #[must_use]
     pub fn compare(&self, other: &Self) -> NameComparison {
         if self.rdns.len() != other.rdns.len() {
@@ -108,6 +109,8 @@ impl Name {
     /// [`Different`](NameComparison::Different) when the name is shorter
     /// than `subtree`, and otherwise the comparison of the leading
     /// relative distinguished names, as [`Name::compare`] combines them.
+    /// An empty `subtree` holds every name, so an empty name among the
+    /// excluded subtrees excludes every name.
     ///
     /// A name is within a permitted subtree only when the result is
     /// [`Equal`](NameComparison::Equal). A result of
@@ -144,16 +147,19 @@ impl RelativeDistinguishedName {
     #[must_use]
     pub fn compare(&self, other: &Self) -> NameComparison {
         let (ours, theirs) = (&self.attributes, &other.attributes);
-        if ours.len() != theirs.len()
-            || !ours.iter().all(|a| has_type(theirs, a))
-            || !theirs.iter().all(|b| has_type(ours, b))
-        {
+        if ours.len() != theirs.len() {
             return NameComparison::Different;
         }
-        let repeated = ours
-            .iter()
-            .enumerate()
-            .any(|(at, a)| ours.get(at + 1..).is_some_and(|rest| has_type(rest, a)));
+        // Each side sorted by attribute type, so that the sets of types,
+        // the repeated types and the pairs of values of one type are
+        // found by walking the two lists once, after sorting them.
+        let (ours_sorted, theirs_sorted) = (by_type(ours), by_type(theirs));
+        if !distinct_types(&ours_sorted).eq(distinct_types(&theirs_sorted)) {
+            return NameComparison::Different;
+        }
+        let repeated = ours_sorted
+            .windows(2)
+            .any(|pair| matches!(pair, [a, b] if a.attribute_type == b.attribute_type));
         if repeated {
             // The attributes of each are in the order of DER, so their
             // encodings are identical when the attributes are, one by one.
@@ -167,22 +173,41 @@ impl RelativeDistinguishedName {
                 NameComparison::Undetermined
             };
         }
-        // Each type appears once on each side: each value is compared
-        // with the one value of its type.
-        NameComparison::all(ours.iter().flat_map(|a| {
-            theirs
+        // Each type appears once on each side, and the two sets of types
+        // are equal, so the sorted lists pair each value with the one
+        // value of its type.
+        NameComparison::all(
+            ours_sorted
                 .iter()
-                .filter(|b| b.attribute_type == a.attribute_type)
-                .map(|b| a.compare(b))
-        }))
+                .zip(&theirs_sorted)
+                .map(|(a, b)| a.compare(b)),
+        )
     }
 }
 
-/// Whether one of `attributes` has the attribute type of `attribute`.
-fn has_type(attributes: &[AttributeTypeAndValue], attribute: &AttributeTypeAndValue) -> bool {
-    attributes
-        .iter()
-        .any(|other| other.attribute_type == attribute.attribute_type)
+/// The attributes sorted by the contents octets of their types.
+fn by_type(attributes: &[AttributeTypeAndValue]) -> Vec<&AttributeTypeAndValue> {
+    let mut sorted: Vec<&AttributeTypeAndValue> = attributes.iter().collect();
+    sorted.sort_unstable_by(|a, b| {
+        a.attribute_type
+            .as_contents()
+            .cmp(b.attribute_type.as_contents())
+    });
+    sorted
+}
+
+/// The distinct attribute types of attributes sorted by [`by_type`].
+fn distinct_types<'a>(
+    sorted: &'a [&'a AttributeTypeAndValue],
+) -> impl Iterator<Item = &'a [u8]> + 'a {
+    let mut previous: Option<&[u8]> = None;
+    sorted.iter().filter_map(move |attribute| {
+        let contents = attribute.attribute_type.as_contents();
+        (previous != Some(contents)).then(|| {
+            previous = Some(contents);
+            contents
+        })
+    })
 }
 
 impl AttributeTypeAndValue {
