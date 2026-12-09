@@ -3,9 +3,12 @@
 //!
 //! Names are kept as they are encoded. Their attribute types are object
 //! identifiers made through [`ObjectIdentifier::from_contents`], and their
-//! values are kept as their DER. Names are not compared here: comparison
-//! by the rules of RFC 5280, section 7.1, is a later step, so these types
-//! do not implement `PartialEq`, which would compare octets.
+//! values are kept as their DER. They are compared by the rules of
+//! RFC 5280, section 7.1, as ADR-0032 applies them, in `comparison`,
+//! with three results, so these types do not implement `PartialEq`, which
+//! would compare octets.
+
+mod comparison;
 
 use der::Encode as _;
 use x509_cert::ext::pkix::name::{DirectoryString, GeneralName as X509GeneralName};
@@ -16,6 +19,8 @@ use super::reader::{Slot, SlotKind, Values};
 use super::{Deviation, DeviationKind};
 use crate::error::{Error, ErrorKind};
 use crate::oid::ObjectIdentifier;
+
+pub use comparison::NameComparison;
 
 const EMPTY_RDN: &str = "a relative distinguished name has no attribute";
 const EMPTY_GENERAL_NAMES: &str = "a GeneralNames has no general name";

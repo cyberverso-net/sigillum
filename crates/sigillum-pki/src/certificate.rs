@@ -20,7 +20,9 @@ pub use extension::{
     AccessDescription, AuthorityKeyIdentifier, BasicConstraints, DistributionPoint,
     DistributionPointName, KeyUsage, KeyUsageBit, ReasonFlag, ReasonFlags,
 };
-pub use name::{AttributeTypeAndValue, GeneralName, Name, RelativeDistinguishedName};
+pub use name::{
+    AttributeTypeAndValue, GeneralName, Name, NameComparison, RelativeDistinguishedName,
+};
 
 use self::extension::{Encoded, Extensions};
 use self::reader::{FreshOid, Gap, Slot, Substituted, Value, Values};
