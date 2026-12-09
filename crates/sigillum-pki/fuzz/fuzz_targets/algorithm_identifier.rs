@@ -175,7 +175,8 @@ fn visit_identifiers(data: &[u8]) {
 
 /// Parses checked contents octets with `const-oid`, then formats the
 /// identifier and iterates its arcs, each of which must be the
-/// matching component of the dotted form.
+/// matching component of the dotted form, which the dotted parser of
+/// `const-oid` reads back to the same arcs.
 fn format_and_iterate(contents: &[u8]) {
     if check_object_identifier(contents).is_err() {
         return;
