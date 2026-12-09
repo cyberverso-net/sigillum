@@ -56,7 +56,17 @@
 //!   [`X509Time`], which covers 1950 to 9999, its public key as the DER of
 //!   its `SubjectPublicKeyInfo`, and the extensions that path validation
 //!   and revocation need. The critical extensions it does not recognise
-//!   are recorded for path validation (threat K8).
+//!   are recorded for path validation (threat K8);
+//! - [`Name::compare`] and [`Name::compare_within_subtree`], which compare
+//!   distinguished names by the rules of RFC 5280, section 7.1, as
+//!   ADR-0032 applies them, with a [`NameComparison`] of three results:
+//!   equal, different, or undetermined, which is never a match.
+//!   PrintableString and UTF8String values made only of the characters
+//!   U+0020 to U+007E are compared in full, with the string type ignored,
+//!   the letters A to Z folded to lower case and the spaces handled as
+//!   RFC 4518, section 2.6.1, sets. Any other pair of values is equal only
+//!   when the encodings are identical and hold no code point that RFC
+//!   4518, section 2.4, prohibits, and undetermined otherwise (DIV-19).
 //!
 //! It provides what `prepare`, `assemble` and `resume` share across the
 //! format crates (ADR-0026, decisions 5 and 6):
@@ -132,8 +142,8 @@ pub use algorithm::{
 pub use certificate::{
     AccessDescription, AttributeTypeAndValue, AuthorityKeyIdentifier, BasicConstraints,
     Certificate, CertificateVersion, Deviation, DeviationKind, DistributionPoint,
-    DistributionPointName, GeneralName, KeyUsage, KeyUsageBit, Name, ReasonFlag, ReasonFlags,
-    RelativeDistinguishedName, Validity,
+    DistributionPointName, GeneralName, KeyUsage, KeyUsageBit, Name, NameComparison, ReasonFlag,
+    ReasonFlags, RelativeDistinguishedName, Validity,
 };
 pub use context::Context;
 pub use error::{Error, ErrorKind, JsonPointer, JsonPointerToken, Location};
