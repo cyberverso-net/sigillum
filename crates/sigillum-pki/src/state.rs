@@ -66,7 +66,7 @@
 //! in more octets than needed, and an integer that is negative, without
 //! contents octets or with a leading zero octet that is not needed. Each
 //! state therefore has one encoding. What the walk does not support, an
-//! object identifier with an arc of 2^28 or more or a tag number of more
+//! object identifier with an arc of 2^32 or more or a tag number of more
 //! than four octets, is malformed here, because a state holds neither. A
 //! state that is well formed but belongs to another format, version, step
 //! or layout is a state mismatch, so the line between the two kinds is the

@@ -625,10 +625,12 @@ fn every_key_of_the_corpus_has_its_type() -> TestResult {
             | "ocsp-responder"
             | "signer-expired"
             | "signer-large-policy-arc"
+            | "signer-largest-purpose-arc"
             | "signer-not-yet-valid"
             | "signer-p256"
             | "signer-p256-revoked"
             | "signer-p256-revoked-after-signing"
+            | "signer-too-large-purpose-arc"
             | "signer-under-ca-after-unicode-3-2"
             | "signer-under-ca-non-ascii-case"
             | "signer-under-ca-without-basic-constraints"
@@ -642,7 +644,7 @@ fn every_key_of_the_corpus_has_its_type() -> TestResult {
         assert_eq!(key_type, expected, "{name}");
         count += 1;
     }
-    assert_eq!(count, 38);
+    assert_eq!(count, 40);
     Ok(())
 }
 

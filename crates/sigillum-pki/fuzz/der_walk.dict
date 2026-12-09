@@ -20,8 +20,12 @@ long_5="\x85"
 reserved="\xff"
 huge="\x84\xff\xff\xff\xff"
 end_of_contents="\x00\x00"
-# Subidentifiers: a leading 0x80, the largest of four octets, five octets.
+# Subidentifiers: a leading 0x80, the largest of four octets, the
+# smallest and largest of five octets below 2^32, 2^32, and six octets.
 not_minimal="\x80\x01"
 arc_four="\xff\xff\xff\x7f"
 arc_five="\x81\x80\x80\x80\x00"
+arc_five_largest="\x8f\xff\xff\xff\x7f"
+arc_2_pow_32="\x90\x80\x80\x80\x00"
+arc_six="\x81\x80\x80\x80\x80\x00"
 first_arcs="\x2a"

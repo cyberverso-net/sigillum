@@ -174,7 +174,9 @@ fn visit_identifiers(data: &[u8]) {
 }
 
 /// Parses checked contents octets with `const-oid`, then formats the
-/// identifier and iterates its arcs, each below 2^28.
+/// identifier and iterates its arcs, each of which must be the
+/// matching component of the dotted form, which the dotted parser of
+/// `const-oid` reads back to the same arcs.
 fn format_and_iterate(contents: &[u8]) {
     if check_object_identifier(contents).is_err() {
         return;
@@ -185,7 +187,11 @@ fn format_and_iterate(contents: &[u8]) {
     let text = oid.to_string();
     let arcs: Vec<u32> = oid.arcs().collect();
     assert_eq!(text.split('.').count(), arcs.len());
-    for arc in arcs {
-        assert!(arc < 1 << 28, "{text}");
+    for (arc, part) in arcs.iter().zip(text.split('.')) {
+        assert_eq!(part, arc.to_string(), "{text}");
     }
+    // The dotted parser of `const-oid`, independent of the decoder of
+    // contents, reads the same arcs back.
+    let reparsed = ConstOid::new(&text).unwrap_or_else(|error| panic!("{text}: {error}"));
+    assert_eq!(reparsed.arcs().collect::<Vec<u32>>(), arcs, "{text}");
 }

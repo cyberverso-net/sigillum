@@ -29,16 +29,16 @@ const ROUND_TRIP: &str = "an object identifier does not survive the round trip";
 const TEXT_TOO_LONG: &str = "dotted text has more than 156 characters";
 const SYNTAX: &str = "dotted text is not digits separated by single dots";
 const LEADING_ZERO: &str = "an object identifier arc in dotted text has a leading zero";
-const ARC_TOO_LARGE: &str = "an object identifier arc in dotted text is 2^28 or more";
+const ARC_TOO_LARGE: &str = "an object identifier arc in dotted text is 2^32 or more";
 const TOO_MANY_ARCS: &str = "dotted text has more than 40 arcs";
 const TOO_FEW_ARCS: &str = "dotted text has fewer than two arcs";
 const FIRST_ARC: &str = "the first arc of an object identifier is not 0, 1 or 2";
 const SECOND_ARC: &str = "the second arc of an object identifier under 0 or 1 is 40 or more";
 const ENCODING_TOO_LONG: &str = "dotted text encodes to more than 39 contents octets";
 
-/// The limit on every arc in dotted text, 2^28 (ADR-0024, rule 4.2, and
-/// DIV-2 of `docs/design/divergences.md`).
-const ARC_LIMIT: u32 = 1 << 28;
+/// The limit on every arc in dotted text, 2^32 (ADR-0024, rule 4.2, and
+/// its note of 2026-12-07; DIV-2 of `docs/design/divergences.md`).
+const ARC_LIMIT: u64 = 1 << 32;
 
 /// The universal tag of OBJECT IDENTIFIER, in the identifier octet of the
 /// primitive form (ITU-T X.690 (02/2021), clauses 8.1.2 and 8.19.1).
@@ -63,7 +63,7 @@ const TAG: u8 = 0x06;
 /// Every value made from untrusted input has passed the length limit, the
 /// content check of the length walk (rule 4.4), parsing by `const-oid` and
 /// the round trip of rule 4.5, so `const-oid` formats it and iterates its
-/// arcs without fault. Every arc of such a value is below 2^28. The type
+/// arcs without fault. Every arc of such a value is below 2^32. The type
 /// offers no dotted form and no arcs of its own: an identifier is used by
 /// comparison with known ones.
 #[derive(Clone)]
@@ -79,7 +79,7 @@ impl ObjectIdentifier {
     ///
     /// This is the length limit that ADR-0024, rule 4, documents from the
     /// structural limits of `const-oid` ("The documented length limit is
-    /// therefore 39 contents octets"), which `const-oid` 0.10.2 keeps. It
+    /// therefore 39 contents octets"), which `const-oid` 0.10.3 keeps. It
     /// applies to this owned type only. The length walk, [`check`] and
     /// [`check_object_identifier`] do not apply it, because rule 4.4 sets
     /// no such limit for the walk.
@@ -100,7 +100,8 @@ impl ObjectIdentifier {
     /// The longest dotted text of an identifier: 156 characters.
     ///
     /// A subidentifier of `k` octets is below 2^(7k), so it has at most 3,
-    /// 5, 7 or 9 decimal digits for `k` from 1 to 4. With its dot, an arc
+    /// 5, 7 or 9 decimal digits for `k` from 1 to 4, and at most 10 for
+    /// `k` of 5, since it is then below 2^32. With its dot, an arc
     /// therefore takes at most four characters per contents octet, and the
     /// first octet gives at most the four characters of `1.39`. 39
     /// contents octets give at most 4 times 39 characters, reached by
@@ -130,11 +131,11 @@ impl ObjectIdentifier {
     /// - The error of [`check_object_identifier`], without a location:
     ///   [`ErrorKind::Malformed`] for contents that do not follow X.690,
     ///   clause 8.19.2, and [`ErrorKind::NotSupported`] for a
-    ///   subidentifier of more than four octets, which covers every arc of
-    ///   2^28 or more.
+    ///   subidentifier of 2^32 or more, which covers every arc of 2^32 or
+    ///   more.
     /// - [`ErrorKind::NotSupported`] for contents that `const-oid` does
     ///   not parse, such as `78` (`2.40`) or `88 37 03` (`2.999.3`):
-    ///   `const-oid` 0.10.2 reads the first subidentifier as one octet,
+    ///   `const-oid` 0.10.3 reads the first subidentifier as one octet,
     ///   with a first arc of at most 2 and a second arc of at most 39.
     /// - [`ErrorKind::NotSupported`] when the round trip fails.
     ///
@@ -155,7 +156,7 @@ impl ObjectIdentifier {
     /// - digits and single dots only, at least two arcs, no empty arc, and
     ///   no arc with a leading zero;
     /// - a first arc of 0, 1 or 2, and a second arc below 40 under 0 or 1;
-    /// - every arc below 2^28, an intentional restriction recorded as
+    /// - every arc below 2^32, an intentional restriction recorded as
     ///   DIV-2 in `docs/design/divergences.md`;
     /// - at most [`MAXIMUM_ARCS`](Self::MAXIMUM_ARCS) arcs, and at most
     ///   [`MAXIMUM_DOTTED_LEN`](Self::MAXIMUM_DOTTED_LEN) characters, which
@@ -192,7 +193,7 @@ impl ObjectIdentifier {
             // ADR-0024, rule 4.3, requires the walk before const-oid sees
             // the contents. It is defence in depth: the encoder writes
             // only well-formed contents, and the only refusal the walk can
-            // give here, a first subidentifier of five octets under
+            // give here, a first subidentifier of 2^32 or more under
             // root 2, is the content check that parse repeats, with the
             // same error. No test can tell the two calls apart.
             der_walk::check(wrapped, &Limits::new())?;
@@ -257,8 +258,7 @@ impl ObjectIdentifier {
         // const-oid reads the first subidentifier as one octet, with a
         // first arc of at most 2 and a second arc of at most 39: below
         // 0x78, which is 3 times 40. The later subidentifiers are arcs
-        // below 2^28, so none has more than the four octets that the
-        // content check of the walk allows.
+        // below 2^32, which the content check of the walk allows.
         let [first, ..] = encoded.octets;
         if first >= 0x78 {
             return None;
@@ -403,7 +403,9 @@ const fn encode(text: &[u8]) -> Result<Encoded, &'static str> {
                 None
             }
             2 if first < 2 && arc >= 40 => return Err(SECOND_ARC),
-            // Both arcs are below 2^28, so the sum is below 2^29.
+            // Both arcs are below 2^32, so the sum is below 2^33, which
+            // five groups of seven bits hold. Under root 2 it can be 2^32
+            // or more, which the walk then refuses.
             2 => Some(first * 40 + arc),
             _ => Some(arc),
         };
@@ -426,9 +428,9 @@ const fn encode(text: &[u8]) -> Result<Encoded, &'static str> {
 
 /// Reads the decimal digits of one arc at the start of `text`, and returns
 /// the arc and the text after it.
-const fn read_arc(text: &[u8]) -> Result<(u32, &[u8]), &'static str> {
+const fn read_arc(text: &[u8]) -> Result<(u64, &[u8]), &'static str> {
     let mut rest = text;
-    let mut value: u32 = 0;
+    let mut value: u64 = 0;
     let mut digits = 0;
     while let [digit @ b'0'..=b'9', tail @ ..] = rest {
         // An integer-valued Unicode label has no leading zeros (X.660,
@@ -436,8 +438,8 @@ const fn read_arc(text: &[u8]) -> Result<(u32, &[u8]), &'static str> {
         if digits == 1 && value == 0 {
             return Err(LEADING_ZERO);
         }
-        // The value is below 2^28, so the next is below 2^32.
-        value = value * 10 + (*digit - b'0') as u32;
+        // The value is below 2^32, so the next is below 2^36.
+        value = value * 10 + (*digit - b'0') as u64;
         if value >= ARC_LIMIT {
             return Err(ARC_TOO_LARGE);
         }
@@ -452,12 +454,12 @@ const fn read_arc(text: &[u8]) -> Result<(u32, &[u8]), &'static str> {
 
 /// The shifts of the groups of seven bits of a subidentifier, most
 /// significant first. Five groups hold any value below 2^35.
-const SHIFTS: [u32; 5] = [28, 21, 14, 7, 0];
+const SHIFTS: [u64; 5] = [28, 21, 14, 7, 0];
 
 /// Appends one subidentifier in base 128, in the fewest octets (X.690,
 /// clause 8.19.2).
-const fn push(encoded: &mut Encoded, value: u32) -> Result<(), &'static str> {
-    let mut shifts: &[u32] = &SHIFTS;
+const fn push(encoded: &mut Encoded, value: u64) -> Result<(), &'static str> {
+    let mut shifts: &[u64] = &SHIFTS;
     let mut started = false;
     while let [shift, tail @ ..] = shifts {
         shifts = tail;

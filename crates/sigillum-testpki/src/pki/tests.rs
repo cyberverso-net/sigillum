@@ -24,7 +24,8 @@ use x509_cert::ext::pkix::{
 
 use super::hierarchy::{CERTIFICATES, CertSpec, Offset, Role, ca, chain, find, revoked, signer};
 use super::issue::{
-    LARGE_ARC_POLICIES, ORGANISATION, TEST_ARC, UNKNOWN_CRITICAL_EXTENSION, URI_BASE, issue,
+    LARGE_ARC_POLICIES, LARGEST_ARC_PURPOSES, ORGANISATION, TEST_ARC, TOO_LARGE_ARC_PURPOSES,
+    UNKNOWN_CRITICAL_EXTENSION, URI_BASE, issue,
 };
 use super::keys::{KeyPair, KeyType, RSA_PKCS1_SHA3_256, SMALL_ORDER_ED25519, SignatureAlgorithm};
 use super::rng::TestRng;
@@ -725,7 +726,13 @@ fn check_extensions(
     ) {
         expected.push(rfc5280::ID_CE_BASIC_CONSTRAINTS);
     }
-    if matches!(spec.role, Role::TimeStamping | Role::OcspSigning) {
+    if matches!(
+        spec.role,
+        Role::TimeStamping
+            | Role::OcspSigning
+            | Role::SignerWithLargestPurposeArc
+            | Role::SignerWithTooLargePurposeArc
+    ) {
         expected.push(rfc5280::ID_CE_EXT_KEY_USAGE);
     }
     if spec.issuer.is_some() {
@@ -775,7 +782,11 @@ fn check_extensions(
         }
         Role::Signer
         | Role::SignerWithUnknownCriticalExtension
-        | Role::SignerWithLargePolicyArc => KeyUsages::DigitalSignature | KeyUsages::NonRepudiation,
+        | Role::SignerWithLargePolicyArc
+        | Role::SignerWithLargestPurposeArc
+        | Role::SignerWithTooLargePurposeArc => {
+            KeyUsages::DigitalSignature | KeyUsages::NonRepudiation
+        }
         _ => KeyUsages::DigitalSignature.into(),
     };
     assert_eq!(usage.0, expected_usage, "{name}");
@@ -794,15 +805,27 @@ fn check_extensions(
 
     // RFC 5280, section 4.2.1.12; RFC 3161, section 2.3; RFC 6960, section 4.2.2.2.
     if let Some(eku) = extension(certificate, rfc5280::ID_CE_EXT_KEY_USAGE) {
-        let purposes = ExtendedKeyUsage::from_der(eku.extn_value.as_bytes())?.0;
-        match spec.role {
-            Role::TimeStamping => {
-                assert!(eku.critical);
-                assert_eq!(purposes, [rfc5280::ID_KP_TIME_STAMPING]);
-            }
-            _ => {
-                assert!(!eku.critical);
-                assert_eq!(purposes, [rfc5280::ID_KP_OCSP_SIGNING]);
+        // The large arcs of the cases of DIV-2 are compared as octets:
+        // const-oid 0.9.6 does not decode them.
+        let large = match spec.role {
+            Role::SignerWithLargestPurposeArc => Some(&LARGEST_ARC_PURPOSES),
+            Role::SignerWithTooLargePurposeArc => Some(&TOO_LARGE_ARC_PURPOSES),
+            _ => None,
+        };
+        if let Some(value) = large {
+            assert!(!eku.critical);
+            assert_eq!(eku.extn_value.as_bytes(), value, "{name}");
+        } else {
+            let purposes = ExtendedKeyUsage::from_der(eku.extn_value.as_bytes())?.0;
+            match spec.role {
+                Role::TimeStamping => {
+                    assert!(eku.critical);
+                    assert_eq!(purposes, [rfc5280::ID_KP_TIME_STAMPING]);
+                }
+                _ => {
+                    assert!(!eku.critical);
+                    assert_eq!(purposes, [rfc5280::ID_KP_OCSP_SIGNING]);
+                }
             }
         }
     }
@@ -853,6 +876,8 @@ fn check_extensions(
                 | Role::SignerWithoutNonRepudiation
                 | Role::SignerWithUnknownCriticalExtension
                 | Role::SignerWithLargePolicyArc
+                | Role::SignerWithLargestPurposeArc
+                | Role::SignerWithTooLargePurposeArc
                 | Role::TimeStamping
         ) {
             expected.push((
@@ -1089,8 +1114,9 @@ fn the_large_policy_arc_case_has_its_policy() -> TestResult {
     // X.690, clause 8.19.4: the first subidentifier is 40 * 1 + 3.
     let values: Vec<u64> = arcs.iter().map(|&(value, _)| value).collect();
     assert_eq!(values, [43, 6, 1, 4, 1, 32_473, 1, 3, 268_435_456]);
-    // The arc 2^28 takes five octets, one more than the walk of
-    // sigillum-pki accepts (ADR-0024, rule 4.4), so it is refused there.
+    // The arc 2^28 takes five octets, the shortest subidentifier of five
+    // octets, which the walk of sigillum-pki accepts since #270 (ADR-0024,
+    // note of 2026-12-07).
     assert_eq!(arcs.last(), Some(&(1 << 28, 5)));
     assert!(
         arcs[..arcs.len() - 1]
@@ -1114,12 +1140,12 @@ fn the_subidentifiers_are_split_as_clause_8_19_2_defines() -> TestResult {
     Ok(())
 }
 
-/// The DIV-2 fixture follows the convention of DIV-7: `expected-dss`
-/// holds what DSS is predicted to give, PASSED, with no `dss-divergence`,
-/// and the notes name DIV-2 and say why sigillum, which keeps the value of
-/// the certificate policies as octets, does not refuse the identifier.
+/// The fixture with the policy arc 2^28 no longer shows DIV-2: sigillum
+/// supports the arc since #270, and keeps the value of the certificate
+/// policies as octets in any case. Both DSS and sigillum are predicted to
+/// give PASSED.
 #[test]
-fn the_large_policy_arc_case_names_the_divergence_div_2() -> TestResult {
+fn the_large_policy_arc_case_no_longer_names_div_2() -> TestResult {
     let fixture = spec("signer-large-policy-arc")?;
     assert_eq!(fixture.role, Role::SignerWithLargePolicyArc);
     assert_eq!(fixture.issuer, Some("ca-ecdsa"));
@@ -1127,7 +1153,7 @@ fn the_large_policy_arc_case_names_the_divergence_div_2() -> TestResult {
     assert_eq!(fixture.expected_dss.sub_indication, None);
     assert_eq!(fixture.dss_divergence, None);
     let notes = fixture.notes.ok_or("no notes")?;
-    assert!(notes.contains("DIV-2"), "{notes}");
+    assert!(!notes.contains("DIV-2"), "{notes}");
     assert!(notes.contains("ADR-0028, decision 2"), "{notes}");
     assert!(notes.contains("1.3.6.1.4.1.32473.1.3.268435456"), "{notes}");
     // Only this certificate carries the policy.
@@ -1137,6 +1163,104 @@ fn the_large_policy_arc_case_names_the_divergence_div_2() -> TestResult {
         .map(|spec| spec.name)
         .collect();
     assert_eq!(carriers, ["signer-large-policy-arc"]);
+    Ok(())
+}
+
+/// Acceptance criterion 6 of #270: the key purposes of the cases at and
+/// above the bound of DIV-2 carry the arcs 2^32 - 1 and 2^32, encoded by
+/// hand, never through `const-oid`, in the order of the arcs and octets of
+/// ITU-T X.690 (02/2021), clause 8.19.
+#[test]
+fn the_large_purpose_arc_cases_have_their_purpose() -> TestResult {
+    for (name, value, arc, first) in [
+        (
+            "signer-largest-purpose-arc",
+            LARGEST_ARC_PURPOSES,
+            u64::from(u32::MAX),
+            0x8f,
+        ),
+        (
+            "signer-too-large-purpose-arc",
+            TOO_LARGE_ARC_PURPOSES,
+            1 << 32,
+            0x90,
+        ),
+    ] {
+        let fixture = certificate(name)?;
+        let eku =
+            extension(&fixture, rfc5280::ID_CE_EXT_KEY_USAGE).ok_or("no extended key usage")?;
+        assert!(!eku.critical, "{name}");
+        assert_eq!(eku.extn_value.as_bytes(), value, "{name}");
+        // RFC 5280, section 4.2.1.12: ExtKeyUsageSyntax, a SEQUENCE of one
+        // KeyPurposeId.
+        assert_eq!(value[..4], [0x30, 0x11, 0x06, 0x0f], "{name}");
+        let contents = &value[4..];
+        assert_eq!(contents.len(), 0x0f, "{name}");
+        let arcs = subidentifiers(contents)?;
+        let values: Vec<u64> = arcs.iter().map(|&(value, _)| value).collect();
+        assert_eq!(values, [43, 6, 1, 4, 1, 32_473, 1, 4, arc], "{name}");
+        // Five octets: the first is at most 0x8f below 2^32, and above it
+        // from 2^32, which the walk of sigillum-pki does not support
+        // (ADR-0024, rule 4.4, and its note of 2026-12-07).
+        assert_eq!(arcs.last(), Some(&(arc, 5)), "{name}");
+        assert_eq!(contents[contents.len() - 5], first, "{name}");
+        // Under the sigillum test arc, at 1.3.6.1.4.1.32473.1.4.
+        let test_arc = TEST_ARC.as_bytes();
+        assert_eq!(&contents[..test_arc.len()], test_arc, "{name}");
+        assert_eq!(contents[test_arc.len()], 0x04, "{name}");
+    }
+    Ok(())
+}
+
+/// The fixture above the bound follows the convention of DIV-7:
+/// `expected-dss` holds what DSS is predicted to give, PASSED, with no
+/// `dss-divergence`, and the notes name DIV-2 and give the result of
+/// sigillum. The fixture at the bound is supported by both and names no
+/// divergence of its own.
+#[test]
+fn the_large_purpose_arc_cases_name_the_divergence_div_2() -> TestResult {
+    let above = spec("signer-too-large-purpose-arc")?;
+    let at = spec("signer-largest-purpose-arc")?;
+    assert_eq!(above.role, Role::SignerWithTooLargePurposeArc);
+    assert_eq!(at.role, Role::SignerWithLargestPurposeArc);
+    for fixture in [&above, &at] {
+        assert_eq!(fixture.issuer, Some("ca-ecdsa"));
+        assert_eq!(fixture.expected_dss.indication, Indication::Passed);
+        assert_eq!(fixture.expected_dss.sub_indication, None);
+        assert_eq!(fixture.dss_divergence, None);
+    }
+    let notes = above.notes.ok_or("no notes")?;
+    assert!(notes.contains("DIV-2"), "{notes}");
+    assert!(
+        notes.contains("INDETERMINATE with \"not supported\""),
+        "{notes}"
+    );
+    assert!(
+        notes.contains("1.3.6.1.4.1.32473.1.4.4294967296"),
+        "{notes}"
+    );
+    let notes = at.notes.ok_or("no notes")?;
+    assert!(
+        notes.contains("1.3.6.1.4.1.32473.1.4.4294967295"),
+        "{notes}"
+    );
+    assert!(notes.contains("boundary of DIV-2"), "{notes}");
+    assert!(!notes.contains("not supported"), "{notes}");
+    // Only these certificates carry the purposes.
+    let carriers: Vec<&str> = CERTIFICATES
+        .iter()
+        .filter(|spec| {
+            matches!(
+                spec.role,
+                Role::SignerWithLargestPurposeArc | Role::SignerWithTooLargePurposeArc
+            )
+        })
+        .map(|spec| spec.name)
+        .collect();
+    assert_eq!(
+        carriers,
+        ["signer-largest-purpose-arc", "signer-too-large-purpose-arc"]
+    );
     Ok(())
 }
 

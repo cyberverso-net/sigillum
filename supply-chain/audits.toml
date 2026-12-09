@@ -1,7 +1,10 @@
 
 # cargo-vet audits file
 
-[audits]
+[[audits.const-oid]]
+who = "Paolo De Rosa <paolo.de.rosa@linux.com>"
+criteria = "safe-to-deploy"
+delta = "0.10.2 -> 0.10.3"
 
 [[trusted.aead]]
 criteria = "safe-to-deploy"

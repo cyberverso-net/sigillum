@@ -182,7 +182,7 @@ impl Validity {
 /// The `extnValue` of a recognised extension passes the length walk, and
 /// counts towards [`MAXIMUM_VALUES`](Certificate::MAXIMUM_VALUES), before
 /// anything reads it (ADR-0024, rule 2), so an object identifier in it
-/// with an arc of 2^28 or more is not supported (DIV-2). The `extnValue`
+/// with an arc of 2^32 or more is not supported (DIV-2). The `extnValue`
 /// of an extension that this module does not recognise, such as the
 /// certificate policies of `pki/signer-large-policy-arc` in the corpus, is
 /// kept as octets: nothing is decoded or used from it, it is neither
@@ -444,7 +444,7 @@ impl Certificate {
     /// - [`ErrorKind::NotSupported`] for a valid encoding that sigillum
     ///   does not decode, an object identifier that
     ///   [`ObjectIdentifier::from_contents`] does not support, such as
-    ///   one with an arc of 2^28 or more (DIV-2), a signature algorithm
+    ///   one with an arc of 2^32 or more (DIV-2), a signature algorithm
     ///   that [`SignatureAlgorithm::from_der`] does not recognise, or more
     ///   than [`MAXIMUM_VALUES`](Self::MAXIMUM_VALUES) values.
     pub fn from_der(der: &[u8], limits: &Limits) -> Result<Self, Error> {

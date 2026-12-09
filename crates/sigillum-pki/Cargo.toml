@@ -19,7 +19,7 @@ readme = "../../README.md"
 aes = "0.9.4"
 aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "alloc"] }
 cbc = "0.2.1"
-const-oid = "0.10.2"
+const-oid = "0.10.3"
 der = { version = "0.8.3", features = ["alloc", "derive", "oid"] }
 ed25519-dalek = "3.0.0"
 elliptic-curve = { version = "0.14.3", default-features = false, features = ["arithmetic"] }

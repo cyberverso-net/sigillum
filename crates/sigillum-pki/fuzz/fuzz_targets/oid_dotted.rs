@@ -31,8 +31,8 @@ fuzz_target!(|data: &[u8]| {
     assert!(contents.len() <= ObjectIdentifier::MAXIMUM_CONTENTS);
     // The contents octets give the same identifier in DER.
     assert_eq!(ObjectIdentifier::from_contents(contents).as_ref(), Ok(&oid));
-    // const-oid gives back the text exactly, and every arc is below 2^28
-    // (ADR-0024, rule 4.7).
+    // const-oid gives back the text exactly, and every arc is the matching
+    // component of it (ADR-0024, rule 4.7).
     let Ok(parsed) = ConstOid::from_bytes(contents) else {
         panic!("const-oid does not parse an identifier that was accepted: {text}");
     };
@@ -40,7 +40,7 @@ fuzz_target!(|data: &[u8]| {
     let arcs: Vec<u32> = parsed.arcs().collect();
     assert!(arcs.len() >= 2 && arcs.len() <= ObjectIdentifier::MAXIMUM_ARCS);
     assert_eq!(text.split('.').count(), arcs.len());
-    for arc in &arcs {
-        assert!(*arc < 1 << 28, "{text}");
+    for (arc, part) in arcs.iter().zip(text.split('.')) {
+        assert_eq!(part, arc.to_string(), "{text}");
     }
 });

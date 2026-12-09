@@ -504,13 +504,13 @@ fn not_identifiers() -> Made<Vec<(Vec<u8>, ErrorKind)>> {
         // Three components.
         (seq(&[&sha256, &NULL, &NULL]), ErrorKind::Malformed),
         // Object identifiers that the walk refuses: a leading 0x80 octet,
-        // and a subidentifier of five octets.
+        // and a subidentifier of 2^32.
         (
             seq(&[&[0x06, 0x03, 0x2a, 0x80, 0x01]]),
             ErrorKind::Malformed,
         ),
         (
-            seq(&[&[0x06, 0x06, 0x2a, 0x81, 0x80, 0x80, 0x80, 0x00]]),
+            seq(&[&[0x06, 0x06, 0x2a, 0x90, 0x80, 0x80, 0x80, 0x00]]),
             ErrorKind::NotSupported,
         ),
         // One that const-oid does not parse.

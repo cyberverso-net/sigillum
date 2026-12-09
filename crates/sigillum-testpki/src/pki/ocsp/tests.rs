@@ -32,7 +32,7 @@ type Error = Box<dyn std::error::Error>;
 
 /// Every end entity of the test PKI other than the responder, in the
 /// order of `CERTIFICATES`.
-const END_ENTITIES: [&str; 26] = [
+const END_ENTITIES: [&str; 28] = [
     "signer-rsa-2048",
     "signer-rsa-3072",
     "signer-rsa-sha3-256",
@@ -53,6 +53,8 @@ const END_ENTITIES: [&str; 26] = [
     "signer-under-ca-after-unicode-3-2",
     "signer-unknown-critical-extension",
     "signer-large-policy-arc",
+    "signer-largest-purpose-arc",
+    "signer-too-large-purpose-arc",
     "signer-ed25519-small-order",
     "signer-rsa-revoked",
     "signer-rsa-pss-revoked",
@@ -1181,17 +1183,26 @@ fn a_revocation_counts_from_this_update() -> TestResult {
 
 /// The response for the DIV-2 fixture has no large arc of its own. It
 /// takes the prediction of DSS for the certificate it covers, PASSED, as
-/// every regular response does, and its notes name DIV-2 and say why
-/// sigillum does not refuse the identifier.
+/// every regular response does, and its notes name DIV-2. The response for
+/// the fixture with the policy arc 2^28, which sigillum supports since
+/// #270, has no notes.
 #[test]
-fn the_response_for_the_large_policy_arc_case_names_div_2() -> TestResult {
-    let spec = spec("signer-large-policy-arc")?;
-    assert_eq!(spec.covered, "signer-large-policy-arc");
-    assert_eq!(spec.expected_dss, indication(Indication::Passed, None));
-    assert_eq!(spec.dss_divergence, None);
-    let notes = spec.notes.as_deref().ok_or("no notes")?;
+fn the_response_for_the_too_large_purpose_arc_case_names_div_2() -> TestResult {
+    let above = spec("signer-too-large-purpose-arc")?;
+    assert_eq!(above.covered, "signer-too-large-purpose-arc");
+    assert_eq!(above.expected_dss, indication(Indication::Passed, None));
+    assert_eq!(above.dss_divergence, None);
+    let notes = above.notes.as_deref().ok_or("no notes")?;
     assert!(notes.contains("DIV-2"), "{notes}");
-    assert!(notes.contains("ADR-0028, decision 2"), "{notes}");
+    assert!(
+        notes.contains("INDETERMINATE with \"not supported\""),
+        "{notes}"
+    );
+    for name in ["signer-large-policy-arc", "signer-largest-purpose-arc"] {
+        let other = spec(name)?;
+        assert_eq!(other.expected_dss, indication(Indication::Passed, None));
+        assert_eq!(other.notes, None, "{name}");
+    }
     Ok(())
 }
 
