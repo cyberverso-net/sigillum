@@ -1103,7 +1103,7 @@ fn every_recognised_extension_value_is_walked() -> TestResult {
         )]
     );
     // An object identifier with an arc of 2^32 in it, as in the extended
-    // key usage of pki/signer-arc-above-limit, is not supported (DIV-2) in
+    // key usage of pki/signer-too-large-purpose-arc, is not supported (DIV-2) in
     // the value of a recognised extension, here a key purpose.
     let large = seq(&[&tlv(0x06, &[0x2b, 0x06, 0x90, 0x80, 0x80, 0x80, 0x00])]);
     let parts = Parts::valid().with_extension(4, extension(EKU, false, &large));

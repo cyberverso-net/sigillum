@@ -189,4 +189,8 @@ fn format_and_iterate(contents: &[u8]) {
     for (arc, part) in arcs.iter().zip(text.split('.')) {
         assert_eq!(part, arc.to_string(), "{text}");
     }
+    // The dotted parser of `const-oid`, independent of the decoder of
+    // contents, reads the same arcs back.
+    let reparsed = ConstOid::new(&text).unwrap_or_else(|error| panic!("{text}: {error}"));
+    assert_eq!(reparsed.arcs().collect::<Vec<u32>>(), arcs, "{text}");
 }
