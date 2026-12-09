@@ -85,7 +85,7 @@ fn structural(error: &Error) -> Result<Option<Refusal>, String> {
         | "an object identifier has no contents octets"
         | "an object identifier subidentifier does not use the fewest octets"
         | "the last object identifier subidentifier is not terminated"
-        | "an object identifier subidentifier has more than four octets" => return Ok(None),
+        | "an object identifier subidentifier is 2^32 or more" => return Ok(None),
         other => return Err(format!("an unknown refusal of the library walk: {other}")),
     }))
 }
@@ -429,9 +429,46 @@ fn the_walks_agree_at_each_refusal() -> TestResult {
             Verdict::Accepted,
             1,
         ),
+        // The bound of ADR-0024, rule 4.4, as its note of 2026-12-07 sets
+        // it: arcs of 2^28 to 2^32 - 1 pass both walks unmapped, and an
+        // arc of 2^32 or more, or a leading 0x80 octet at any length, is
+        // refused by the library walk only, and mapped.
         (
             "arc of 2^28",
             vec![0x06, 0x06, 0x2a, 0x81, 0x80, 0x80, 0x80, 0x00],
+            Verdict::Accepted,
+            0,
+        ),
+        (
+            "arc of 2^32 - 1",
+            vec![0x06, 0x06, 0x2a, 0x8f, 0xff, 0xff, 0xff, 0x7f],
+            Verdict::Accepted,
+            0,
+        ),
+        (
+            "arc of 2^32",
+            vec![0x06, 0x06, 0x2a, 0x90, 0x80, 0x80, 0x80, 0x00],
+            Verdict::Accepted,
+            1,
+        ),
+        (
+            "subidentifier of six octets",
+            vec![0x06, 0x07, 0x2a, 0x81, 0x80, 0x80, 0x80, 0x80, 0x00],
+            Verdict::Accepted,
+            1,
+        ),
+        (
+            "leading 0x80 in five octets",
+            vec![0x06, 0x06, 0x2a, 0x80, 0x80, 0x80, 0x80, 0x01],
+            Verdict::Accepted,
+            1,
+        ),
+        (
+            "arc of 2^32 - 1 and arc of 2^32 in one SEQUENCE",
+            vec![
+                0x30, 0x10, 0x06, 0x06, 0x2a, 0x8f, 0xff, 0xff, 0xff, 0x7f, 0x06, 0x06, 0x2a, 0x90,
+                0x80, 0x80, 0x80, 0x00,
+            ],
             Verdict::Accepted,
             1,
         ),

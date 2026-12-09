@@ -68,9 +68,15 @@ const MAXIMUM_DEPTH: usize = EncodingKind::Der.maximum_depth() as usize;
 const MAXIMUM_SUBSEQUENT_OCTETS: usize = 4;
 
 /// The most octets of one subidentifier of an object identifier
-/// (ADR-0024, rule 4.4). A longer subidentifier covers every arc of 2^28
-/// or more; see [`check_object_identifier`] for the edge under root 2.
-const MAXIMUM_SUBIDENTIFIER_OCTETS: usize = 4;
+/// (ADR-0024, rule 4.4, and its note of 2026-12-07). A longer
+/// subidentifier is 2^35 or more; see [`check_object_identifier`] for the
+/// edge under root 2.
+const MAXIMUM_SUBIDENTIFIER_OCTETS: usize = 5;
+
+/// The largest first octet of a subidentifier of
+/// [`MAXIMUM_SUBIDENTIFIER_OCTETS`] octets: bit 8 set and the four bits
+/// 2^31 to 2^28 of the value. A larger one makes the value 2^32 or more.
+const MAXIMUM_FIRST_OF_FIVE: u8 = 0x8f;
 
 const TAG_TRUNCATED: &str = "the DER identifier octets run past their parent or the input";
 const TAG_NOT_MINIMAL: &str = "a DER tag number does not use the fewest octets";
@@ -86,7 +92,7 @@ const OID_CONSTRUCTED: &str = "an object identifier has the constructed form";
 const OID_EMPTY: &str = "an object identifier has no contents octets";
 const OID_NOT_MINIMAL: &str = "an object identifier subidentifier does not use the fewest octets";
 const OID_UNTERMINATED: &str = "the last object identifier subidentifier is not terminated";
-const OID_TOO_LONG: &str = "an object identifier subidentifier has more than four octets";
+const OID_TOO_LARGE: &str = "an object identifier subidentifier is 2^32 or more";
 
 /// Checks that `input` holds exactly one DER value, whose every length,
 /// at every level of nesting, fits in its parent and in the input.
@@ -162,23 +168,25 @@ pub(crate) fn check_all(input: &[u8], limits: &Limits) -> Result<Option<Error>, 
 /// two components (clause 8.19.3; ITU-T X.680 (02/2021), clause 32.11,
 /// note). Each subidentifier must use the fewest octets, so its first
 /// octet is not 0x80, and must end with an octet whose bit 8 is zero. A
-/// subidentifier may have at most four octets. A subidentifier of more
-/// than four octets covers every arc of 2^28 or more, which is an
-/// intentional restriction, DIV-2 of `docs/design/divergences.md`, until
-/// `const-oid` decodes such arcs without truncation (ADR-0024, rule 4).
-/// The limit is on subidentifiers, not on arcs. Under root 2 the first
-/// subidentifier is 80 plus the second arc (X.690, clause 8.19.4), so
-/// `2.Y` with `Y` from 2^28 - 80 to 2^28 - 1 is refused too, although
-/// each of its arcs is below 2^28.
+/// subidentifier must be below 2^32: it may have at most five octets, and
+/// a subidentifier of five octets must start with an octet of at most
+/// 0x8f. Such encodings are exactly the shortest encodings of the values
+/// below 2^32, so the check reads no value. `const-oid` holds an arc in 32
+/// bits, and a subidentifier of 2^32 or more is an intentional
+/// restriction, DIV-2 of `docs/design/divergences.md` (ADR-0024, rule 4,
+/// and its note of 2026-12-07). The limit is on subidentifiers, not on
+/// arcs. Under root 2 the first subidentifier is 80 plus the second arc
+/// (X.690, clause 8.19.4), so `2.Y` with `Y` from 2^32 - 80 to 2^32 - 1 is
+/// refused too, although each of its arcs is below 2^32.
 ///
 /// # Errors
 ///
 /// - [`ErrorKind::Malformed`] for empty contents, a subidentifier whose
 ///   first octet is 0x80, or a last octet whose bit 8 is set. These take
 ///   precedence, wherever they occur in the contents.
-/// - [`ErrorKind::NotSupported`] for a subidentifier of more than four
-///   octets, which covers every arc of 2^28 or more, in contents that are
-///   otherwise well formed.
+/// - [`ErrorKind::NotSupported`] for a subidentifier of 2^32 or more,
+///   that is of more than five octets, or of five octets whose first is
+///   above 0x8f, in contents that are otherwise well formed.
 ///
 /// The error has no location. The caller adds the offset of the value
 /// with [`Error::at`].
@@ -186,22 +194,27 @@ pub fn check_object_identifier(contents: &[u8]) -> Result<(), Error> {
     if contents.is_empty() {
         return Err(Error::new(ErrorKind::Malformed, OID_EMPTY));
     }
-    let mut too_long = false;
+    let mut too_large = false;
     let mut octets = 0;
+    let mut first = 0;
     for &octet in contents {
-        if octets == 0 && octet == 0x80 {
-            return Err(Error::new(ErrorKind::Malformed, OID_NOT_MINIMAL));
+        if octets == 0 {
+            if octet == 0x80 {
+                return Err(Error::new(ErrorKind::Malformed, OID_NOT_MINIMAL));
+            }
+            first = octet;
         }
         octets += 1;
-        too_long |= octets > MAXIMUM_SUBIDENTIFIER_OCTETS;
+        too_large |= octets > MAXIMUM_SUBIDENTIFIER_OCTETS
+            || (octets == MAXIMUM_SUBIDENTIFIER_OCTETS && first > MAXIMUM_FIRST_OF_FIVE);
         if octet & 0x80 == 0 {
             octets = 0;
         }
     }
     if octets != 0 {
         Err(Error::new(ErrorKind::Malformed, OID_UNTERMINATED))
-    } else if too_long {
-        Err(Error::new(ErrorKind::NotSupported, OID_TOO_LONG))
+    } else if too_large {
+        Err(Error::new(ErrorKind::NotSupported, OID_TOO_LARGE))
     } else {
         Ok(())
     }

@@ -52,15 +52,15 @@ fuzz_target!(|data: &[u8]| {
 });
 
 /// Formats an identifier that const-oid parsed and iterates its arcs. The
-/// content check allows no subidentifier of more than four octets, so
-/// every arc is below 2^28.
+/// content check allows no subidentifier of 2^32 or more, and every arc
+/// must be the matching component of the dotted form.
 fn format_and_iterate(parsed: &ConstOid) -> String {
     let text = parsed.to_string();
     let arcs: Vec<u32> = parsed.arcs().collect();
     assert!(arcs.len() >= 2 && arcs.len() <= ObjectIdentifier::MAXIMUM_ARCS);
     assert_eq!(text.split('.').count(), arcs.len());
-    for arc in &arcs {
-        assert!(*arc < 1 << 28, "{text}");
+    for (arc, part) in arcs.iter().zip(text.split('.')) {
+        assert_eq!(part, arc.to_string(), "{text}");
     }
     text
 }

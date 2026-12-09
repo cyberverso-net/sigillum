@@ -46,7 +46,7 @@ fn contents_that_the_check_refuses_are_refused() {
         (&[0x2a, 0x80, 0x01], ErrorKind::Malformed),
         (&[0x2a, 0x81], ErrorKind::Malformed),
         (
-            &[0x2a, 0x81, 0x80, 0x80, 0x80, 0x00],
+            &[0x2a, 0x90, 0x80, 0x80, 0x80, 0x00],
             ErrorKind::NotSupported,
         ),
     ];
@@ -217,7 +217,7 @@ fn dotted(arcs: &[u64]) -> String {
 }
 
 /// The known answers: dotted text and DER contents octets.
-const KNOWN_ANSWERS: [(&str, &[u8]); 21] = [
+const KNOWN_ANSWERS: [(&str, &[u8]); 24] = [
     // sha256WithRSAEncryption (RFC 4055, section 5).
     (
         "1.2.840.113549.1.1.11",
@@ -253,8 +253,12 @@ const KNOWN_ANSWERS: [(&str, &[u8]); 21] = [
     ("1.2.2097151", &[0x2a, 0xff, 0xff, 0x7f]),
     ("1.2.2097152", &[0x2a, 0x81, 0x80, 0x80, 0x00]),
     ("1.2.2113535", &[0x2a, 0x81, 0x80, 0xff, 0x7f]),
-    // The largest arc below 2^28.
+    // The largest arc in four octets, the smallest in five, and the
+    // largest that is supported, 2^32 - 1 (ADR-0024, note of 2026-12-07).
     ("1.2.268435455", &[0x2a, 0xff, 0xff, 0xff, 0x7f]),
+    ("1.2.268435456", &[0x2a, 0x81, 0x80, 0x80, 0x80, 0x00]),
+    ("1.2.1111111111", &[0x2a, 0x84, 0x91, 0xe8, 0xeb, 0x47]),
+    ("1.2.4294967295", &[0x2a, 0x8f, 0xff, 0xff, 0xff, 0x7f]),
 ];
 
 #[test]
@@ -307,16 +311,16 @@ fn every_arc_of_the_1520_family_passes_in_both_directions() -> Result<(), Error>
 }
 
 #[test]
-fn an_arc_of_2_to_the_28_or_more_is_not_supported() {
-    const ARC_TOO_LARGE: &str = "an object identifier arc in dotted text is 2^28 or more";
+fn an_arc_of_2_to_the_32_or_more_is_not_supported() {
+    const ARC_TOO_LARGE: &str = "an object identifier arc in dotted text is 2^32 or more";
     for text in [
-        "1.2.268435456",
-        "1.2.1111111111",
-        "1.2.4294967295",
+        "1.2.4294967296",
         "1.2.4294967301",
+        "1.2.10000000000",
         "1.2.99999999999999999999999999999999",
-        "268435456.1",
-        "1.268435456",
+        "4294967296.1",
+        "1.4294967296",
+        "2.4294967296",
         "2.25.329800735698586629295641978511506172918",
     ] {
         assert_eq!(
@@ -326,12 +330,43 @@ fn an_arc_of_2_to_the_28_or_more_is_not_supported() {
         );
         assert_eq!(ObjectIdentifier::known(text), None, "{text}");
     }
-    // The same arcs in DER: a subidentifier of more than four octets.
-    let contents = [0x2a, 0x81, 0x80, 0x80, 0x80, 0x00];
-    assert_eq!(
-        ObjectIdentifier::from_contents(&contents).map_err(|error| error.kind()),
-        Err(ErrorKind::NotSupported)
-    );
+    // The same arcs in DER: a subidentifier of 2^32 or more.
+    for contents in [
+        &[0x2a, 0x90, 0x80, 0x80, 0x80, 0x00][..],
+        &[0x2a, 0x90, 0x80, 0x80, 0x80, 0x05],
+        &[0x2a, 0x81, 0x80, 0x80, 0x80, 0x80, 0x00],
+    ] {
+        assert_eq!(
+            ObjectIdentifier::from_contents(contents),
+            Err(not_supported(
+                "an object identifier subidentifier is 2^32 or more"
+            )),
+            "{contents:02x?}"
+        );
+    }
+}
+
+#[test]
+fn arcs_from_2_to_the_28_to_2_to_the_32_minus_1_are_supported() -> Result<(), Error> {
+    for arc in [
+        1u64 << 28,
+        (1 << 28) + 1,
+        1_111_111_111,
+        (1 << 31) - 1,
+        1 << 31,
+        u64::from(u32::MAX) - 1,
+        u64::from(u32::MAX),
+    ] {
+        for arcs in [vec![1, 2, arc], vec![1, 3, 6, 1, 4, 1, 32_473, 1, 3, arc]] {
+            let text = dotted(&arcs);
+            let contents = reference_contents(&arcs);
+            let from_text = ObjectIdentifier::from_dotted(&text)?;
+            assert_eq!(from_text.as_contents(), &contents[..], "{text}");
+            assert_eq!(ObjectIdentifier::from_contents(&contents)?, from_text);
+            assert_eq!(ObjectIdentifier::known(&text), Some(from_text), "{text}");
+        }
+    }
+    Ok(())
 }
 
 #[test]
@@ -390,7 +425,15 @@ fn identifiers_that_const_oid_does_not_parse_are_not_supported() {
     // Root 2 with a second arc of 40 or more is canonical (X.660,
     // clause 7.6), but const-oid reads the first subidentifier as one
     // octet with a second arc of at most 39.
-    for text in ["2.40", "2.47", "2.48", "2.999.3", "2.268435375"] {
+    for text in [
+        "2.40",
+        "2.47",
+        "2.48",
+        "2.999.3",
+        "2.268435375",
+        "2.268435376",
+        "2.4294967215",
+    ] {
         assert!(super::encode(text.as_bytes()).is_ok(), "{text}");
         assert_eq!(
             ObjectIdentifier::from_dotted(text),
@@ -399,7 +442,13 @@ fn identifiers_that_const_oid_does_not_parse_are_not_supported() {
         );
         assert_eq!(ObjectIdentifier::known(text), None, "{text}");
     }
-    for contents in [&[0x78][..], &[0x7f], &[0x81, 0x00], &[0x88, 0x37, 0x03]] {
+    for contents in [
+        &[0x78][..],
+        &[0x7f],
+        &[0x81, 0x00],
+        &[0x88, 0x37, 0x03],
+        &[0x8f, 0xff, 0xff, 0xff, 0x7f],
+    ] {
         assert_eq!(check_object_identifier(contents), Ok(()));
         assert_eq!(
             ObjectIdentifier::from_contents(contents),
@@ -410,21 +459,29 @@ fn identifiers_that_const_oid_does_not_parse_are_not_supported() {
 }
 
 #[test]
-fn under_root_2_the_walk_refuses_a_first_subidentifier_of_five_octets() {
-    // 2.268435376: the first subidentifier, 80 + 268435376, is 2^28.
-    let text = "2.268435376";
-    let encoded = super::encode(text.as_bytes());
-    assert_eq!(
-        encoded.as_ref().map(super::Encoded::as_contents),
-        Ok(&[0x81, 0x80, 0x80, 0x80, 0x00][..])
-    );
-    assert_eq!(
-        ObjectIdentifier::from_dotted(text),
-        Err(not_supported(
-            "an object identifier subidentifier has more than four octets"
-        ))
-    );
-    assert_eq!(ObjectIdentifier::known(text), None);
+fn under_root_2_the_walk_refuses_a_first_subidentifier_of_2_to_the_32_or_more() {
+    // 2.4294967216 and 2.4294967295: the first subidentifier, 80 + Y, is
+    // 2^32 and 2^32 + 79, although Y is below 2^32 (X.690, clause 8.19.4).
+    let cases: [(&str, &[u8]); 2] = [
+        ("2.4294967216", &[0x90, 0x80, 0x80, 0x80, 0x00]),
+        ("2.4294967295", &[0x90, 0x80, 0x80, 0x80, 0x4f]),
+    ];
+    for (text, contents) in cases {
+        let encoded = super::encode(text.as_bytes());
+        assert_eq!(
+            encoded.as_ref().map(super::Encoded::as_contents),
+            Ok(contents),
+            "{text}"
+        );
+        assert_eq!(
+            ObjectIdentifier::from_dotted(text),
+            Err(not_supported(
+                "an object identifier subidentifier is 2^32 or more"
+            )),
+            "{text}"
+        );
+        assert_eq!(ObjectIdentifier::known(text), None, "{text}");
+    }
 }
 
 #[test]
@@ -536,7 +593,7 @@ fn a_known_identifier_equals_the_same_identifier_from_untrusted_input() -> Resul
 
 #[test]
 fn errors_of_the_dotted_form_carry_no_location() {
-    for text in ["1.02", "2.40", "2.268435376", "1.2.268435456"] {
+    for text in ["1.02", "2.40", "2.4294967216", "1.2.4294967296"] {
         let error = ObjectIdentifier::from_dotted(text).err();
         assert_eq!(error.as_ref().map(Error::location), Some(None), "{text}");
     }
@@ -544,13 +601,19 @@ fn errors_of_the_dotted_form_carry_no_location() {
 
 /// Arcs that form an identifier in the canonical syntax: a first arc of 0
 /// or 1 with a second below 40, or 2 with a second below 40, then arcs
-/// below 2^28.
+/// below 2^32.
 fn arcs_strategy() -> impl Strategy<Value = Vec<u64>> {
     (
         0..3u64,
         0..40u64,
         proptest::collection::vec(
-            prop_oneof![0..128u64, 0..(1u64 << 14), 0..(1u64 << 28)],
+            prop_oneof![
+                0..128u64,
+                0..(1u64 << 14),
+                0..(1u64 << 28),
+                (1u64 << 28)..(1u64 << 32),
+                (u64::from(u32::MAX) - 2)..=u64::from(u32::MAX),
+            ],
             0..12,
         ),
     )
@@ -567,7 +630,7 @@ proptest! {
         let text = dotted(&arcs);
         let contents = reference_contents(&arcs);
         let oid = ObjectIdentifier::from_dotted(&text);
-        // Twelve trailing arcs of up to four octets can exceed the limit of
+        // Twelve trailing arcs of up to five octets can exceed the limit of
         // 39 contents octets, which is then refused on both paths. The text
         // stays within 156 characters, so the length of the encoding is
         // the check that refuses it.
@@ -592,27 +655,65 @@ proptest! {
     #[test]
     fn the_own_encoder_agrees_with_the_walk(
         first in 0..3u64,
-        second in 0..(1u64 << 29),
-        rest in proptest::collection::vec(0..(1u64 << 29), 0..6),
+        second in prop_oneof![0..(1u64 << 29), (1u64 << 31)..(1u64 << 33)],
+        rest in proptest::collection::vec(
+            prop_oneof![0..(1u64 << 29), (1u64 << 31)..(1u64 << 33)],
+            0..6,
+        ),
     ) {
-        // Arcs of any size below 2^29, also outside the canonical syntax.
+        // Arcs of any size below 2^33, also outside the canonical syntax.
         let mut arcs = vec![first, second];
         arcs.extend(rest);
         let text = dotted(&arcs);
         let encoded = super::encode(text.as_bytes());
-        let canonical = (first == 2 || second < 40) && arcs.iter().all(|&arc| arc < 1 << 28);
+        let canonical = (first == 2 || second < 40) && arcs.iter().all(|&arc| arc < 1 << 32);
         prop_assert_eq!(encoded.is_ok(), canonical);
         if let Ok(encoded) = encoded {
             let contents = encoded.as_contents();
             prop_assert_eq!(contents, &reference_contents(&arcs)[..]);
             // The walk accepts the wrapped contents unless a subidentifier,
-            // which under root 2 may be the first, has more than four octets.
+            // which under root 2 may be the first, is 2^32 or more.
             let mut wrapped = vec![0x06, u8::try_from(contents.len()).unwrap_or(u8::MAX)];
             wrapped.extend_from_slice(contents);
             let walked = crate::der_walk::check(&wrapped, &crate::Limits::new());
-            let short = first * 40 + second < 1 << 28;
+            let short = first * 40 + second < 1 << 32;
             prop_assert_eq!(walked.is_ok(), short);
             prop_assert_eq!(check_object_identifier(contents).is_ok(), short);
+        }
+    }
+
+    #[test]
+    fn every_arc_up_to_2_to_the_32_minus_1_passes_and_every_larger_one_is_not_supported(
+        arc in prop_oneof![
+            (1u64 << 28)..=u64::from(u32::MAX),
+            (1u64 << 32)..(1u64 << 36),
+            (1u64 << 36)..=u64::MAX,
+        ],
+        position in 0..3usize,
+    ) {
+        // The arc in third place, under 1.2, or after a test arc.
+        let arcs = match position {
+            0 => vec![1, 2, arc],
+            1 => vec![1, 3, 6, 1, 4, 1, 32_473, 1, 4, arc],
+            _ => vec![2, 5, arc, 1],
+        };
+        let text = dotted(&arcs);
+        if arc <= u64::from(u32::MAX) {
+            let contents = reference_contents(&arcs);
+            let oid = ObjectIdentifier::from_dotted(&text);
+            prop_assert_eq!(oid.as_ref().map(ObjectIdentifier::as_contents), Ok(&contents[..]));
+            prop_assert_eq!(ObjectIdentifier::from_contents(&contents), oid.clone());
+            prop_assert_eq!(ObjectIdentifier::known(&text), oid.ok());
+        } else {
+            prop_assert_eq!(
+                ObjectIdentifier::from_dotted(&text),
+                Err(not_supported("an object identifier arc in dotted text is 2^32 or more"))
+            );
+            prop_assert_eq!(ObjectIdentifier::known(&text), None);
+            prop_assert_eq!(
+                ObjectIdentifier::from_contents(&reference_contents(&arcs)),
+                Err(not_supported("an object identifier subidentifier is 2^32 or more"))
+            );
         }
     }
 

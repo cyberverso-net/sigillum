@@ -17,7 +17,7 @@ const OID_CONSTRUCTED: &str = "an object identifier has the constructed form";
 const OID_EMPTY: &str = "an object identifier has no contents octets";
 const OID_NOT_MINIMAL: &str = "an object identifier subidentifier does not use the fewest octets";
 const OID_UNTERMINATED: &str = "the last object identifier subidentifier is not terminated";
-const OID_TOO_LONG: &str = "an object identifier subidentifier has more than four octets";
+const OID_TOO_LARGE: &str = "an object identifier subidentifier is 2^32 or more";
 
 fn limits() -> Limits {
     Limits::new()
@@ -392,7 +392,7 @@ fn the_depth_counts_from_the_parent_of_each_value() {
 
 #[test]
 fn well_formed_object_identifiers_are_accepted() {
-    let accepted: [&[u8]; 7] = [
+    let accepted: [&[u8]; 13] = [
         // 1.2, one subidentifier: two components (X.680, clause 32.11).
         &[0x06, 0x01, 0x2a],
         // 1.2.840.113549
@@ -403,6 +403,22 @@ fn well_formed_object_identifiers_are_accepted() {
         &[0x06, 0x05, 0x2a, 0x81, 0x80, 0x80, 0x00],
         // 1.2.268435455, the largest arc in four octets.
         &[0x06, 0x05, 0x2a, 0xff, 0xff, 0xff, 0x7f],
+        // 1.2.268435456, 2^28, the smallest arc in five octets.
+        &[0x06, 0x06, 0x2a, 0x81, 0x80, 0x80, 0x80, 0x00],
+        // 1.2.1111111111 and 1.2.4294967295, 2^32 - 1, the largest arc
+        // that the walk accepts (ADR-0024, note of 2026-12-07).
+        &[0x06, 0x06, 0x2a, 0x84, 0x91, 0xe8, 0xeb, 0x47],
+        &[0x06, 0x06, 0x2a, 0x8f, 0xff, 0xff, 0xff, 0x7f],
+        // Two subidentifiers of five octets.
+        &[
+            0x06, 0x0b, 0x2a, 0x8f, 0xff, 0xff, 0xff, 0x7f, 0x81, 0x80, 0x80, 0x80, 0x00,
+        ],
+        // A subidentifier of five octets, then one of two octets whose
+        // first octet is above 0x8f: the bound on the first octet applies
+        // to five octets only.
+        &[0x06, 0x08, 0x2a, 0x8f, 0xff, 0xff, 0xff, 0x7f, 0xff, 0x7f],
+        // 2.268435376, whose first subidentifier, 80 + 268435376, is 2^28.
+        &[0x06, 0x06, 0x81, 0x80, 0x80, 0x80, 0x00, 0x03],
         // 2.999.3 (X.690, clause 8.19.5, example).
         &[0x06, 0x03, 0x88, 0x37, 0x03],
     ];
@@ -420,11 +436,32 @@ fn refused_contents() -> Vec<(Vec<u8>, ErrorKind, &'static str)> {
     vec![
         (vec![], Malformed, OID_EMPTY),
         // X.690, clause 8.19.2: no leading octet 0x80, in the first
-        // subidentifier or a later one.
+        // subidentifier or a later one, whatever the number of octets.
         (vec![0x80, 0x01], Malformed, OID_NOT_MINIMAL),
+        (vec![0x2a, 0x80], Malformed, OID_NOT_MINIMAL),
         (vec![0x2a, 0x80, 0x01], Malformed, OID_NOT_MINIMAL),
         (
             vec![0x2a, 0x03, 0x80, 0x80, 0x01],
+            Malformed,
+            OID_NOT_MINIMAL,
+        ),
+        (
+            vec![0x2a, 0x80, 0x80, 0x80, 0x01],
+            Malformed,
+            OID_NOT_MINIMAL,
+        ),
+        (
+            vec![0x2a, 0x80, 0x80, 0x80, 0x80, 0x01],
+            Malformed,
+            OID_NOT_MINIMAL,
+        ),
+        (
+            vec![0x2a, 0x80, 0x80, 0x80, 0x80, 0x80, 0x01],
+            Malformed,
+            OID_NOT_MINIMAL,
+        ),
+        (
+            vec![0x2a, 0x80, 0x8f, 0xff, 0xff, 0xff, 0x7f],
             Malformed,
             OID_NOT_MINIMAL,
         ),
@@ -432,54 +469,79 @@ fn refused_contents() -> Vec<(Vec<u8>, ErrorKind, &'static str)> {
         (vec![0x2a, 0x81], Malformed, OID_UNTERMINATED),
         (vec![0x81], Malformed, OID_UNTERMINATED),
         (vec![0x2a, 0x03, 0xff, 0xff], Malformed, OID_UNTERMINATED),
-        // A subidentifier of five octets: an arc of 2^28 or more.
+        // A subidentifier of five octets whose first octet is above 0x8f:
+        // 2^32 or more.
         (
-            vec![0x2a, 0x81, 0x80, 0x80, 0x80, 0x00],
+            vec![0x2a, 0x90, 0x80, 0x80, 0x80, 0x00],
             NotSupported,
-            OID_TOO_LONG,
+            OID_TOO_LARGE,
         ),
         (
             vec![0x2a, 0x90, 0x80, 0x80, 0x80, 0x05],
             NotSupported,
-            OID_TOO_LONG,
+            OID_TOO_LARGE,
         ),
         (
-            vec![0x81, 0x80, 0x80, 0x80, 0x00, 0x03],
+            vec![0x2a, 0xff, 0xff, 0xff, 0xff, 0x7f],
             NotSupported,
-            OID_TOO_LONG,
+            OID_TOO_LARGE,
+        ),
+        (
+            vec![0x90, 0x80, 0x80, 0x80, 0x00, 0x03],
+            NotSupported,
+            OID_TOO_LARGE,
+        ),
+        // A subidentifier of more than five octets: 2^35 or more.
+        (
+            vec![0x2a, 0x81, 0x80, 0x80, 0x80, 0x80, 0x00],
+            NotSupported,
+            OID_TOO_LARGE,
         ),
         (
             vec![0x2a, 0x81, 0x80, 0x80, 0x80, 0x80, 0x80, 0x00],
             NotSupported,
-            OID_TOO_LONG,
+            OID_TOO_LARGE,
         ),
-        // Six octets, and two subidentifiers of five octets: the octets
-        // past the fourth are counted, not toggled.
+        // A subidentifier of 2^32 or more after one that is accepted, and
+        // one of six octets whose first octet is at most 0x8f: the octets
+        // past the fifth are counted, not toggled.
         (
-            vec![0x2a, 0x81, 0x80, 0x80, 0x80, 0x80, 0x00],
+            vec![
+                0x2a, 0x8f, 0xff, 0xff, 0xff, 0x7f, 0x90, 0x80, 0x80, 0x80, 0x00,
+            ],
             NotSupported,
-            OID_TOO_LONG,
+            OID_TOO_LARGE,
+        ),
+        (
+            vec![0x2a, 0x8f, 0xff, 0xff, 0xff, 0xff, 0x7f],
+            NotSupported,
+            OID_TOO_LARGE,
         ),
         (
             vec![
-                0x2a, 0x81, 0x80, 0x80, 0x80, 0x00, 0x81, 0x80, 0x80, 0x80, 0x00,
+                0x2a, 0x81, 0x80, 0x80, 0x80, 0x80, 0x00, 0x81, 0x80, 0x80, 0x80, 0x80, 0x00,
             ],
             NotSupported,
-            OID_TOO_LONG,
+            OID_TOO_LARGE,
         ),
         // A malformed encoding is malformed, whatever the size of its arcs.
         (
-            vec![0x2a, 0x81, 0x80, 0x80, 0x80, 0x00, 0x80, 0x01],
+            vec![0x2a, 0x90, 0x80, 0x80, 0x80, 0x00, 0x80, 0x01],
             Malformed,
             OID_NOT_MINIMAL,
         ),
         (
-            vec![0x2a, 0x81, 0x80, 0x80, 0x80, 0x00, 0x81],
+            vec![0x2a, 0x90, 0x80, 0x80, 0x80, 0x00, 0x81],
             Malformed,
             OID_UNTERMINATED,
         ),
         (
-            vec![0x2a, 0x81, 0x81, 0x81, 0x81, 0x81],
+            vec![0x2a, 0x90, 0x80, 0x80, 0x80],
+            Malformed,
+            OID_UNTERMINATED,
+        ),
+        (
+            vec![0x2a, 0x81, 0x81, 0x81, 0x81, 0x81, 0x81],
             Malformed,
             OID_UNTERMINATED,
         ),
@@ -610,28 +672,46 @@ fn errors_carry_fixed_messages_only() {
 #[test]
 fn the_limit_is_on_subidentifiers_not_on_arcs() {
     // Under root 2 the first subidentifier is 80 + Y (X.690, clause
-    // 8.19.4). From 2^28 to 2^28 + 79 it needs five octets although Y,
-    // from 2^28 - 80 to 2^28 - 1, is below 2^28: 2.268435376 and
-    // 2.268435455 are refused too. 8F FF FF FF 7F is 2.4294967215.
-    let refused: [&[u8]; 3] = [
-        &[0x81, 0x80, 0x80, 0x80, 0x00],
-        &[0x81, 0x80, 0x80, 0x80, 0x4f],
-        &[0x8f, 0xff, 0xff, 0xff, 0x7f],
+    // 8.19.4). From 2^32 to 2^32 + 79 it is 2^32 or more although Y, from
+    // 2^32 - 80 to 2^32 - 1, is below 2^32: 2.4294967216 and 2.4294967295
+    // are refused too.
+    let refused: [&[u8]; 2] = [
+        &[0x90, 0x80, 0x80, 0x80, 0x00],
+        &[0x90, 0x80, 0x80, 0x80, 0x4f],
     ];
     for contents in refused {
         assert_eq!(
             check_object_identifier(contents),
-            Err(Error::new(ErrorKind::NotSupported, OID_TOO_LONG)),
+            Err(Error::new(ErrorKind::NotSupported, OID_TOO_LARGE)),
             "{contents:02x?}"
         );
         assert_eq!(
             check(&tlv(0x06, contents), &limits()),
-            Err(error(ErrorKind::NotSupported, OID_TOO_LONG, 0)),
+            Err(error(ErrorKind::NotSupported, OID_TOO_LARGE, 0)),
             "{contents:02x?}"
         );
     }
-    // 2.268435375, first subidentifier 2^28 - 1, still fits in four octets.
-    assert_eq!(check_object_identifier(&[0xff, 0xff, 0xff, 0x7f]), Ok(()));
+    // 2.4294967215, first subidentifier 2^32 - 1, passes the walk.
+    assert_eq!(
+        check_object_identifier(&[0x8f, 0xff, 0xff, 0xff, 0x7f]),
+        Ok(())
+    );
+}
+
+/// The contents octets of `subidentifiers`, each in base 128, most
+/// significant group first, in the fewest octets (X.690, clause 8.19.2).
+fn encode_subidentifiers(subidentifiers: &[u64]) -> Vec<u8> {
+    let mut contents = Vec::new();
+    for &value in subidentifiers {
+        let mut septets = vec![u8::try_from(value & 0x7f).unwrap_or_default()];
+        let mut rest = value >> 7;
+        while rest > 0 {
+            septets.push(0x80 | u8::try_from(rest & 0x7f).unwrap_or_default());
+            rest >>= 7;
+        }
+        contents.extend(septets.into_iter().rev());
+    }
+    contents
 }
 
 proptest! {
@@ -675,20 +755,31 @@ proptest! {
     }
 
     #[test]
-    fn subidentifiers_of_at_most_four_octets_are_accepted(
-        arcs in proptest::collection::vec(0..(1u32 << 28), 1..12),
+    fn subidentifiers_below_2_pow_32_are_accepted(
+        subidentifiers in proptest::collection::vec(0..=u64::from(u32::MAX), 1..12),
     ) {
-        let mut contents = Vec::new();
-        for arc in arcs {
-            let mut septets = vec![u8::try_from(arc & 0x7f).unwrap_or_default()];
-            let mut rest = arc >> 7;
-            while rest > 0 {
-                septets.push(0x80 | u8::try_from(rest & 0x7f).unwrap_or_default());
-                rest >>= 7;
-            }
-            contents.extend(septets.into_iter().rev());
-        }
+        let contents = encode_subidentifiers(&subidentifiers);
         prop_assert_eq!(check_object_identifier(&contents), Ok(()));
         prop_assert_eq!(check(&tlv(0x06, &contents), &limits()), Ok(()));
+    }
+
+    #[test]
+    fn a_subidentifier_of_2_pow_32_or_more_is_not_supported(
+        before in proptest::collection::vec(0..=u64::from(u32::MAX), 0..4),
+        large in prop_oneof![(1u64 << 32)..(1u64 << 36), (1u64 << 36)..=u64::MAX],
+        after in proptest::collection::vec(0..=u64::from(u32::MAX), 0..4),
+    ) {
+        let mut subidentifiers = before;
+        subidentifiers.push(large);
+        subidentifiers.extend(after);
+        let contents = encode_subidentifiers(&subidentifiers);
+        prop_assert_eq!(
+            check_object_identifier(&contents),
+            Err(Error::new(ErrorKind::NotSupported, OID_TOO_LARGE))
+        );
+        prop_assert_eq!(
+            check(&tlv(0x06, &contents), &limits()),
+            Err(error(ErrorKind::NotSupported, OID_TOO_LARGE, 0))
+        );
     }
 }

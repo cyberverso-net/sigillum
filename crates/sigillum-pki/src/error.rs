@@ -33,7 +33,7 @@ pub enum ErrorKind {
     LimitExceeded,
     /// The input or option is valid, but outside the scope of sigillum
     /// (ADR-0007), such as an excluded algorithm or an object identifier
-    /// with an arc of 2^28 or more (ADR-0024, rule 4).
+    /// with an arc of 2^32 or more (ADR-0024, rule 4).
     NotSupported,
     /// The arguments are inconsistent with each other or with the rules of
     /// the API, such as a key type that does not match the signature
