@@ -613,8 +613,8 @@ fn the_expected_results_follow_the_documented_convention() -> TestResult {
             OpensslResult::Verified
         };
         assert_eq!(spec.expected_openssl, openssl, "{name}");
-        // A certificate that DSS is predicted to reject passes that
-        // prediction on to its response.
+        // A certificate that DSS rejects passes that result on to its
+        // response.
         let expected = if certificate.dss_rejects {
             DssResult::Rejected
         } else {
