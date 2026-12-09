@@ -43,6 +43,12 @@ fn defaults_are_the_documented_values() {
     assert_eq!(limits.requests(), Limits::DEFAULT_REQUESTS);
     assert_eq!(limits.response_size(), Limits::DEFAULT_RESPONSE_SIZE);
     assert_eq!(limits.chain_length(), Limits::DEFAULT_CHAIN_LENGTH);
+    assert_eq!(limits.path_length(), Limits::DEFAULT_PATH_LENGTH);
+    assert_eq!(limits.path_candidates(), Limits::DEFAULT_PATH_CANDIDATES);
+    assert_eq!(
+        limits.path_certificates(),
+        Limits::DEFAULT_PATH_CERTIFICATES
+    );
     for kind in KINDS {
         assert_eq!(limits.input_size(kind), kind.default_size(), "{kind:?}");
     }
@@ -71,6 +77,24 @@ fn documented_values_are_fixed() {
         (Limits::DEFAULT_CHAIN_LENGTH, Limits::MAXIMUM_CHAIN_LENGTH),
         (8, 32)
     );
+    assert_eq!(
+        (Limits::DEFAULT_PATH_LENGTH, Limits::MAXIMUM_PATH_LENGTH),
+        (8, 32)
+    );
+    assert_eq!(
+        (
+            Limits::DEFAULT_PATH_CANDIDATES,
+            Limits::MAXIMUM_PATH_CANDIDATES
+        ),
+        (1024, 4096)
+    );
+    assert_eq!(
+        (
+            Limits::DEFAULT_PATH_CERTIFICATES,
+            Limits::MAXIMUM_PATH_CERTIFICATES
+        ),
+        (256, 4096)
+    );
     let sizes = [
         (InputKind::Document, 64 * MIB, GIB),
         (InputKind::Certificate, 64 * KIB, MIB),
@@ -96,7 +120,10 @@ fn every_default_is_within_its_maximum() -> TestResult {
         .with_rounds(Limits::DEFAULT_ROUNDS)?
         .with_requests(Limits::DEFAULT_REQUESTS)?
         .with_response_size(Limits::DEFAULT_RESPONSE_SIZE)?
-        .with_chain_length(Limits::DEFAULT_CHAIN_LENGTH)?;
+        .with_chain_length(Limits::DEFAULT_CHAIN_LENGTH)?
+        .with_path_length(Limits::DEFAULT_PATH_LENGTH)?
+        .with_path_candidates(Limits::DEFAULT_PATH_CANDIDATES)?
+        .with_path_certificates(Limits::DEFAULT_PATH_CERTIFICATES)?;
     for encoding in ENCODINGS {
         assert!(encoding.default_depth() <= encoding.maximum_depth());
         limits = limits.with_depth(encoding, encoding.default_depth())?;
@@ -115,7 +142,10 @@ fn maxima_are_accepted() -> TestResult {
         .with_rounds(Limits::MAXIMUM_ROUNDS)?
         .with_requests(Limits::MAXIMUM_REQUESTS)?
         .with_response_size(Limits::MAXIMUM_RESPONSE_SIZE)?
-        .with_chain_length(Limits::MAXIMUM_CHAIN_LENGTH)?;
+        .with_chain_length(Limits::MAXIMUM_CHAIN_LENGTH)?
+        .with_path_length(Limits::MAXIMUM_PATH_LENGTH)?
+        .with_path_candidates(Limits::MAXIMUM_PATH_CANDIDATES)?
+        .with_path_certificates(Limits::MAXIMUM_PATH_CERTIFICATES)?;
     for encoding in ENCODINGS {
         limits = limits.with_depth(encoding, encoding.maximum_depth())?;
     }
@@ -133,6 +163,12 @@ fn maxima_are_accepted() -> TestResult {
     assert_eq!(limits.requests(), Limits::MAXIMUM_REQUESTS);
     assert_eq!(limits.response_size(), Limits::MAXIMUM_RESPONSE_SIZE);
     assert_eq!(limits.chain_length(), Limits::MAXIMUM_CHAIN_LENGTH);
+    assert_eq!(limits.path_length(), Limits::MAXIMUM_PATH_LENGTH);
+    assert_eq!(limits.path_candidates(), Limits::MAXIMUM_PATH_CANDIDATES);
+    assert_eq!(
+        limits.path_certificates(),
+        Limits::MAXIMUM_PATH_CERTIFICATES
+    );
     for kind in KINDS {
         assert_eq!(limits.input_size(kind), kind.maximum_size(), "{kind:?}");
     }
@@ -145,7 +181,10 @@ fn zero_is_accepted() -> TestResult {
         .with_rounds(0)?
         .with_requests(0)?
         .with_response_size(0)?
-        .with_chain_length(0)?;
+        .with_chain_length(0)?
+        .with_path_length(0)?
+        .with_path_candidates(0)?
+        .with_path_certificates(0)?;
     for encoding in ENCODINGS {
         limits = limits.with_depth(encoding, 0)?;
     }
@@ -158,6 +197,8 @@ fn zero_is_accepted() -> TestResult {
     assert_eq!((limits.rounds(), limits.requests()), (0, 0));
     assert_eq!(limits.response_size(), 0);
     assert_eq!(limits.chain_length(), 0);
+    assert_eq!((limits.path_length(), limits.path_candidates()), (0, 0));
+    assert_eq!(limits.path_certificates(), 0);
     for kind in KINDS {
         assert_eq!(limits.input_size(kind), 0, "{kind:?}");
     }
@@ -197,6 +238,24 @@ fn values_above_the_maximum_are_refused() {
         refused_kind(limits.with_chain_length(Limits::MAXIMUM_CHAIN_LENGTH + 1)),
         invalid
     );
+    assert_eq!(
+        refused_kind(limits.with_path_length(Limits::MAXIMUM_PATH_LENGTH + 1)),
+        invalid
+    );
+    assert_eq!(refused_kind(limits.with_path_length(u32::MAX)), invalid);
+    assert_eq!(
+        refused_kind(limits.with_path_candidates(Limits::MAXIMUM_PATH_CANDIDATES + 1)),
+        invalid
+    );
+    assert_eq!(refused_kind(limits.with_path_candidates(u32::MAX)), invalid);
+    assert_eq!(
+        refused_kind(limits.with_path_certificates(Limits::MAXIMUM_PATH_CERTIFICATES + 1)),
+        invalid
+    );
+    assert_eq!(
+        refused_kind(limits.with_path_certificates(u32::MAX)),
+        invalid
+    );
     for kind in KINDS {
         assert_eq!(
             refused_kind(limits.with_input_size(kind, kind.maximum_size() + 1)),
@@ -221,6 +280,9 @@ fn refusals_carry_no_location_and_distinct_messages() {
         limits.with_requests(u32::MAX).err(),
         limits.with_response_size(u64::MAX).err(),
         limits.with_chain_length(u32::MAX).err(),
+        limits.with_path_length(u32::MAX).err(),
+        limits.with_path_candidates(u32::MAX).err(),
+        limits.with_path_certificates(u32::MAX).err(),
         limits.with_input_size(InputKind::Document, u64::MAX).err(),
     ];
     let mut messages = Vec::new();
@@ -249,6 +311,13 @@ fn setting_one_limit_leaves_the_others() -> TestResult {
         );
     }
     assert_eq!(limits.response_size(), Limits::DEFAULT_RESPONSE_SIZE);
+    let limits = Limits::default().with_path_length(3)?;
+    assert_eq!(limits.path_length(), 3);
+    assert_eq!(limits.path_candidates(), Limits::DEFAULT_PATH_CANDIDATES);
+    assert_eq!(limits.chain_length(), Limits::DEFAULT_CHAIN_LENGTH);
+    let limits = Limits::default().with_path_candidates(3)?;
+    assert_eq!(limits.path_candidates(), 3);
+    assert_eq!(limits.path_length(), Limits::DEFAULT_PATH_LENGTH);
     Ok(())
 }
 
