@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
 use base64ct::{Base64, Encoding};
-use sigillum_pki::{Certificate, Limits, NameComparison};
+use sigillum_pki::{Certificate, ErrorKind, Limits, NameComparison};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -23,6 +23,11 @@ const AFTER_UNICODE_3_2: &str = "pki/signer-under-ca-after-unicode-3-2";
 /// The CAs of DIV-19, whose subjects hold a common name that is not in
 /// ASCII.
 const NON_ASCII_CAS: [&str; 2] = ["pki/ca-non-ascii-case", "pki/ca-after-unicode-3-2"];
+
+/// The certificates of the corpus that the library refuses as not
+/// supported, an intentional restriction, so that their names are not
+/// compared: the key purpose of the first has an arc of 2^32 (DIV-2).
+const NOT_SUPPORTED: [&str; 1] = ["pki/signer-too-large-purpose-arc"];
 
 fn testdata() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata")
@@ -62,11 +67,14 @@ fn field(block: &str, key: &str) -> Option<String> {
 /// of its linked issuer.
 type Corpus = BTreeMap<String, (Certificate, Option<String>)>;
 
-/// Every certificate of the manifest, decoded, with the issuer that its
-/// `links` name, or none for the self-issued root.
+/// Every certificate of the manifest that the library decodes, with the
+/// issuer that its `links` name, or none for the self-issued root. A
+/// certificate refused as not supported is skipped only when it is one of
+/// [`NOT_SUPPORTED`], and each of those must be refused so.
 fn corpus() -> Result<Corpus, Box<dyn std::error::Error>> {
     let text = std::fs::read_to_string(testdata().join("manifest.toml"))?;
     let mut certificates = BTreeMap::new();
+    let mut refused = Vec::new();
     for block in text.split("[[artefact]]").skip(1) {
         if field(block, "kind").as_deref() != Some("certificate") {
             continue;
@@ -74,8 +82,17 @@ fn corpus() -> Result<Corpus, Box<dyn std::error::Error>> {
         let id = field(block, "id").ok_or("an artefact has no id")?;
         let path = testdata().join(field(block, "path").ok_or("an artefact has no path")?);
         let der = pem(&std::fs::read_to_string(path)?)?;
-        let certificate = Certificate::from_der(&der, &Limits::new())
-            .map_err(|error| format!("{id}: {error}"))?;
+        let certificate = match Certificate::from_der(&der, &Limits::new()) {
+            Ok(certificate) => certificate,
+            Err(error)
+                if error.kind() == ErrorKind::NotSupported
+                    && NOT_SUPPORTED.contains(&id.as_str()) =>
+            {
+                refused.push(id);
+                continue;
+            }
+            Err(error) => return Err(format!("{id}: {error}").into()),
+        };
         let issuer = block.lines().find_map(|line| {
             let rest = line.trim().strip_prefix("links = {")?;
             let rest = rest.split("issuer = \"").nth(1)?;
@@ -83,13 +100,14 @@ fn corpus() -> Result<Corpus, Box<dyn std::error::Error>> {
         });
         certificates.insert(id, (certificate, issuer));
     }
+    assert_eq!(refused, NOT_SUPPORTED);
     Ok(certificates)
 }
 
 #[test]
 fn the_chaining_of_the_corpus_gives_the_links_of_the_manifest() -> TestResult {
     let certificates = corpus()?;
-    assert_eq!(certificates.len(), 38);
+    assert_eq!(certificates.len(), 39);
     let mut undetermined_pairs = Vec::new();
     for (id, (certificate, linked)) in &certificates {
         // Every certificate of the corpus whose subject compares with the
@@ -141,7 +159,7 @@ fn the_chaining_of_the_corpus_gives_the_links_of_the_manifest() -> TestResult {
         }
     }
     assert_eq!(undetermined_pairs, expected);
-    assert_eq!(undetermined_pairs.len(), 148);
+    assert_eq!(undetermined_pairs.len(), 152);
     Ok(())
 }
 
