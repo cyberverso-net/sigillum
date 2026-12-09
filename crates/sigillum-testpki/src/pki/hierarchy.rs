@@ -170,8 +170,8 @@ pub struct CertSpec {
     /// matches: [`super::keys::SMALL_ORDER_ED25519`]. Such a certificate
     /// has no private-key file.
     pub fixed_public_key: Option<[u8; 32]>,
-    /// Whether DSS is predicted to reject the certificate, being unable to
-    /// load it, in place of `expected_dss`.
+    /// Whether DSS rejects the certificate, being unable to load it, in
+    /// place of `expected_dss`.
     pub dss_rejects: bool,
     /// The common name written in the issuer field, in place of the
     /// subject of the issuer's certificate, which is otherwise copied octet
@@ -236,10 +236,12 @@ pub const AFTER_UNICODE_3_2_CA: &str = "sigillum test CA \u{20b9}";
 ///
 /// It is the prediction from the standard for
 /// `pki/signer-under-ca-after-unicode-3-2`, whose names cannot be
-/// prepared, and the result that DSS 6.5.1 is predicted to give for
+/// prepared, and the result that DSS 6.5.1 gives for
 /// `pki/signer-under-ca-non-ascii-case` in the `validate-certificate` mode
-/// of `tools/dss-oracle`, where the CA is an adjunct certificate: DSS
-/// looks up the issuer by the encoding of the issuer name and finds none.
+/// of `tools/dss-oracle`, where the CA is an adjunct certificate, as run
+/// 48281573691 of the fixture verification with DSS showed. By the
+/// sources of DSS 6.5.1, it looks up the issuer by the encoding of the
+/// issuer name and finds none.
 /// With the CA carried in a signed document, DSS would find it by its
 /// signature and build the chain.
 pub const NO_CHAIN: ExpectedDss = ExpectedDss {
@@ -249,9 +251,10 @@ pub const NO_CHAIN: ExpectedDss = ExpectedDss {
 
 /// DIV-19 of `docs/design/divergences.md`, case (a): for
 /// `pki/signer-under-ca-non-ascii-case`, whose names RFC 5280, section
-/// 7.1, makes equal, DSS 6.5.1 is predicted to give [`NO_CHAIN`] where a
-/// valid path is predicted, in the `validate-certificate` mode with the CA
-/// as an adjunct certificate.
+/// 7.1, makes equal, DSS 6.5.1 gives [`NO_CHAIN`] where a valid path is
+/// predicted, in the `validate-certificate` mode with the CA as an adjunct
+/// certificate, as run 48281573691 of the fixture verification with DSS
+/// showed.
 pub const DIV_19_NON_ASCII_CASE: DssDivergence = DssDivergence {
     entry: "DIV-19",
     result: NO_CHAIN,
@@ -259,8 +262,9 @@ pub const DIV_19_NON_ASCII_CASE: DssDivergence = DssDivergence {
 
 /// DIV-19 of `docs/design/divergences.md`, case (b): for
 /// `pki/signer-under-ca-after-unicode-3-2`, whose names cannot be
-/// prepared, DSS 6.5.1 is predicted to give PASSED, since it compares the
-/// identical encodings, where [`NO_CHAIN`] is predicted.
+/// prepared, DSS 6.5.1 gives PASSED where [`NO_CHAIN`] is predicted, as
+/// run 48281573691 of the fixture verification with DSS showed. By its
+/// sources, it compares the identical encodings.
 pub const DIV_19_AFTER_UNICODE_3_2: DssDivergence = DssDivergence {
     entry: "DIV-19",
     result: PASSED,
@@ -688,7 +692,7 @@ pub const CERTIFICATES: [CertSpec; 40] = [
         expected_openssl: OpensslResult::Rejected,
         dss_divergence: Some(DIV_19_NON_ASCII_CASE),
         notes: Some(
-            "Its issuer name differs from the subject of pki/ca-non-ascii-case, which signs it, only in one letter of the common name, a UTF8String: U+00E4 LATIN SMALL LETTER A WITH DIAERESIS where the subject has U+00C4 LATIN CAPITAL LETTER A WITH DIAERESIS. RFC 5280, section 7.1, compares names after the preparation of RFC 4518, whose case folding, table B.2 of RFC 3454, maps U+00C4 to U+00E4, so the two names are equal, the path is a prospective certificate chain (ETSI EN 319 102-1 V1.4.1, clause 3.1; RFC 5280, section 6.1) and the certificate is valid: PASSED is predicted. OpenSSL folds the case of ASCII letters only when it compares names, so it finds no issuer and rejects the certificate. DSS 6.5.1 is predicted to give INDETERMINATE with NO_CERTIFICATE_CHAIN_FOUND in the validate-certificate mode of tools/dss-oracle, where the CA is an adjunct certificate: it looks up the issuer of a certificate by the encoding of its issuer name and finds none. With the CA carried in a signed document, DSS would find the CA by its signature and build the chain, so this pair is not to be used in document fixtures. The prediction rests on the sources of DSS 6.5.1 and is to be confirmed by the fixture verification with DSS; it is recorded in dss-divergence as the case (a) of DIV-19 in docs/design/divergences.md. Under ADR-0032, decision 4, sigillum finds the comparison of the two values undetermined, since they are not in the ASCII case and their encodings differ, and is to give INDETERMINATE with \"name comparison not supported\" (decision 7), an intentional restriction recorded in the same entry, which the implementation of #210 is to test.",
+            "Its issuer name differs from the subject of pki/ca-non-ascii-case, which signs it, only in one letter of the common name, a UTF8String: U+00E4 LATIN SMALL LETTER A WITH DIAERESIS where the subject has U+00C4 LATIN CAPITAL LETTER A WITH DIAERESIS. RFC 5280, section 7.1, compares names after the preparation of RFC 4518, whose case folding, table B.2 of RFC 3454, maps U+00C4 to U+00E4, so the two names are equal, the path is a prospective certificate chain (ETSI EN 319 102-1 V1.4.1, clause 3.1; RFC 5280, section 6.1) and the certificate is valid: PASSED is predicted. OpenSSL folds the case of ASCII letters only when it compares names, so it finds no issuer and rejects the certificate. DSS 6.5.1 gives INDETERMINATE with NO_CERTIFICATE_CHAIN_FOUND in the validate-certificate mode of tools/dss-oracle, where the CA is an adjunct certificate, as run 48281573691 of the fixture verification with DSS showed. By the sources of DSS 6.5.1, it looks up the issuer of a certificate by the encoding of its issuer name and finds none. With the CA carried in a signed document, DSS would find the CA by its signature and build the chain, so this pair is not to be used in document fixtures. The result is recorded in dss-divergence as the case (a) of DIV-19 in docs/design/divergences.md. Under ADR-0032, decision 4, sigillum finds the comparison of the two values undetermined, since they are not in the ASCII case and their encodings differ, and is to give INDETERMINATE with \"name comparison not supported\" (decision 7), an intentional restriction recorded in the same entry, which the implementation of #210 is to test.",
         ),
         ..signer(
             "signer-under-ca-non-ascii-case",
@@ -716,7 +720,7 @@ pub const CERTIFICATES: [CertSpec; 40] = [
         expected_dss: NO_CHAIN,
         dss_divergence: Some(DIV_19_AFTER_UNICODE_3_2),
         notes: Some(
-            "Its issuer name and the subject of pki/ca-after-unicode-3-2, which signs it, are identical octet for octet, and their common name, a UTF8String, ends in U+20B9 INDIAN RUPEE SIGN, assigned in Unicode 6.0. Table A.1 of RFC 3454 lists the code points unassigned in Unicode 3.2, U+20B9 among them, and RFC 4518, section 2.4, prohibits them, so the preparation of either name fails and the comparison is Undefined (RFC 4518, section 2). Condition (a) of RFC 5280, section 6.1, that the subject of the CA is the issuer of the certificate, therefore does not hold, no prospective certificate chain can be built (ETSI EN 319 102-1 V1.4.1, clause 3.1), and clause 5.2.6.4, step 2 a), gives INDETERMINATE with NO_CERTIFICATE_CHAIN_FOUND. OpenSSL and DSS 6.5.1 find the issuer by its identical name: OpenSSL verifies the certificate, and DSS is predicted to give PASSED, recorded in dss-divergence as the case (b) of DIV-19 in docs/design/divergences.md, which the fixture verification with DSS is to confirm. Under ADR-0032, decisions 2 and 4, sigillum finds the comparison undetermined although the encodings are identical, and is to give INDETERMINATE with \"name comparison not supported\" (decision 7), an intentional restriction recorded in the same entry, which the implementation of #210 is to test.",
+            "Its issuer name and the subject of pki/ca-after-unicode-3-2, which signs it, are identical octet for octet, and their common name, a UTF8String, ends in U+20B9 INDIAN RUPEE SIGN, assigned in Unicode 6.0. Table A.1 of RFC 3454 lists the code points unassigned in Unicode 3.2, U+20B9 among them, and RFC 4518, section 2.4, prohibits them, so the preparation of either name fails and the comparison is Undefined (RFC 4518, section 2). Condition (a) of RFC 5280, section 6.1, that the subject of the CA is the issuer of the certificate, therefore does not hold, no prospective certificate chain can be built (ETSI EN 319 102-1 V1.4.1, clause 3.1), and clause 5.2.6.4, step 2 a), gives INDETERMINATE with NO_CERTIFICATE_CHAIN_FOUND. OpenSSL and DSS 6.5.1 find the issuer by its identical name: OpenSSL verifies the certificate, and DSS gives PASSED, as run 48281573691 of the fixture verification with DSS showed, recorded in dss-divergence as the case (b) of DIV-19 in docs/design/divergences.md. Under ADR-0032, decisions 2 and 4, sigillum finds the comparison undetermined although the encodings are identical, and is to give INDETERMINATE with \"name comparison not supported\" (decision 7), an intentional restriction recorded in the same entry, which the implementation of #210 is to test.",
         ),
         ..signer(
             "signer-under-ca-after-unicode-3-2",
@@ -746,7 +750,7 @@ pub const CERTIFICATES: [CertSpec; 40] = [
     CertSpec {
         role: Role::SignerWithLargePolicyArc,
         notes: Some(
-            "Its non-critical certificatePolicies extension holds one policy, 1.3.6.1.4.1.32473.1.3.268435456, whose last arc is 2^28, a subidentifier of five octets (ITU-T X.690 (02/2021), clause 8.19). The certificate is otherwise valid, so DSS 6.5.1 is predicted to accept the identifier and give PASSED. sigillum supports arcs up to 2^32 - 1 since const-oid 0.10.3 (ADR-0024, note of 2026-12-07), and it does not recognise the certificatePolicies extension, whose value it keeps as octets without reading it (ADR-0028, decision 2), so it is to give PASSED too.",
+            "Its non-critical certificatePolicies extension holds one policy, 1.3.6.1.4.1.32473.1.3.268435456, whose last arc is 2^28, a subidentifier of five octets (ITU-T X.690 (02/2021), clause 8.19). The certificate is otherwise valid, so DSS 6.5.1 gives PASSED, as run 48281573691 of the fixture verification with DSS showed, and thus accepts the identifier. sigillum supports arcs up to 2^32 - 1 since const-oid 0.10.3 (ADR-0024, note of 2026-12-07), and it does not recognise the certificatePolicies extension, whose value it keeps as octets without reading it (ADR-0028, decision 2), so it is to give PASSED too.",
         ),
         ..signer(
             "signer-large-policy-arc",
@@ -761,7 +765,7 @@ pub const CERTIFICATES: [CertSpec; 40] = [
     CertSpec {
         role: Role::SignerWithLargestPurposeArc,
         notes: Some(
-            "Its non-critical extended key usage extension holds one key purpose, 1.3.6.1.4.1.32473.1.4.4294967295, whose last arc is 2^32 - 1, a subidentifier of five octets whose first octet is 0x8f (ITU-T X.690 (02/2021), clause 8.19). It is the largest arc that sigillum supports (ADR-0024, note of 2026-12-07), the boundary of DIV-2 in docs/design/divergences.md. sigillum reads the extended key usage and decodes the identifier. The certificate is otherwise valid, so DSS 6.5.1 and sigillum are both predicted to give PASSED, which the fixture verification with DSS is to confirm for DSS.",
+            "Its non-critical extended key usage extension holds one key purpose, 1.3.6.1.4.1.32473.1.4.4294967295, whose last arc is 2^32 - 1, a subidentifier of five octets whose first octet is 0x8f (ITU-T X.690 (02/2021), clause 8.19). It is the largest arc that sigillum supports (ADR-0024, note of 2026-12-07), the boundary of DIV-2 in docs/design/divergences.md. sigillum reads the extended key usage and decodes the identifier. The certificate is otherwise valid, so DSS 6.5.1 gives PASSED, as run 48281573691 of the fixture verification with DSS showed, and sigillum is to give PASSED too.",
         ),
         ..signer(
             "signer-largest-purpose-arc",
@@ -776,7 +780,7 @@ pub const CERTIFICATES: [CertSpec; 40] = [
     CertSpec {
         role: Role::SignerWithTooLargePurposeArc,
         notes: Some(
-            "Its non-critical extended key usage extension holds one key purpose, 1.3.6.1.4.1.32473.1.4.4294967296, whose last arc is 2^32, a subidentifier of five octets whose first octet is 0x90 (ITU-T X.690 (02/2021), clause 8.19). The certificate is otherwise valid, so DSS 6.5.1 is predicted to accept the identifier and give PASSED, which the fixture verification with DSS is to confirm. sigillum reads the extended key usage and does not support an object identifier with an arc of 2^32 or more: it reports INDETERMINATE with \"not supported\" (ADR-0024, rule 4), a class 3 divergence recorded as DIV-2 in docs/design/divergences.md.",
+            "Its non-critical extended key usage extension holds one key purpose, 1.3.6.1.4.1.32473.1.4.4294967296, whose last arc is 2^32, a subidentifier of five octets whose first octet is 0x90 (ITU-T X.690 (02/2021), clause 8.19). The certificate is otherwise valid, so DSS 6.5.1 gives PASSED, as run 48281573691 of the fixture verification with DSS showed, and thus accepts the identifier. sigillum reads the extended key usage and does not support an object identifier with an arc of 2^32 or more: it reports INDETERMINATE with \"not supported\" (ADR-0024, rule 4), a class 3 divergence recorded as DIV-2 in docs/design/divergences.md.",
         ),
         ..signer(
             "signer-too-large-purpose-arc",
@@ -792,7 +796,7 @@ pub const CERTIFICATES: [CertSpec; 40] = [
         fixed_public_key: Some(SMALL_ORDER_ED25519),
         dss_rejects: true,
         notes: Some(
-            "Its subject public key is the point of order 8 whose encoding is c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a, so no private key matches it and the certificate has no key file. RFC 8032 does not address public keys of small order, and a signature under one can verify for many or all messages. The certificate is otherwise valid. DSS 6.5.1 is predicted to reject it: Bouncy Castle 1.86 refuses an Ed25519 public key of small order when DSS loads the certificate, so no validation runs; the fixture verification with DSS is to confirm it. sigillum decodes the key and refuses any signature value under it as not supported, INDETERMINATE with \"not supported\" (ADR-0019), a class 3 divergence recorded as DIV-8 in docs/design/divergences.md.",
+            "Its subject public key is the point of order 8 whose encoding is c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a, so no private key matches it and the certificate has no key file. RFC 8032 does not address public keys of small order, and a signature under one can verify for many or all messages. The certificate is otherwise valid. DSS 6.5.1 rejects it, as run 48281573691 of the fixture verification with DSS showed: by the sources of DSS 6.5.1, Bouncy Castle 1.86 refuses an Ed25519 public key of small order when DSS loads the certificate, so no validation runs. sigillum decodes the key and refuses any signature value under it as not supported, INDETERMINATE with \"not supported\" (ADR-0019), a class 3 divergence recorded as DIV-8 in docs/design/divergences.md.",
         ),
         ..signer(
             "signer-ed25519-small-order",

@@ -251,7 +251,7 @@ pub const CRLS: [CrlSpec; 15] = [
     CrlSpec {
         dss_divergence: Some(hierarchy::DIV_19_NON_ASCII_CASE),
         notes: Some(
-            "The issuer name of the CRL is the subject of pki/ca-non-ascii-case, whose common name ends in U+00C4. The covered certificate names its issuer with U+00E4 in its place. RFC 5280, section 7.1, makes the two names equal, so the CRL applies to the certificate (section 6.3.3, step (b)) and the result predicted for it, PASSED, holds with this CRL. DSS 6.5.1 is predicted to give the result it gives for the certificate, INDETERMINATE with NO_CERTIFICATE_CHAIN_FOUND, the case (a) of DIV-19 in docs/design/divergences.md, whose notes on the certificate give the conditions.",
+            "The issuer name of the CRL is the subject of pki/ca-non-ascii-case, whose common name ends in U+00C4. The covered certificate names its issuer with U+00E4 in its place. RFC 5280, section 7.1, makes the two names equal, so the CRL applies to the certificate (section 6.3.3, step (b)) and the result predicted for it, PASSED, holds with this CRL. DSS 6.5.1 gives the result it gives for the certificate, INDETERMINATE with NO_CERTIFICATE_CHAIN_FOUND, as run 48281573691 of the fixture verification with DSS showed, the case (a) of DIV-19 in docs/design/divergences.md, whose notes on the certificate give the conditions.",
         ),
         ..current(
             "ca-non-ascii-case",
@@ -264,7 +264,7 @@ pub const CRLS: [CrlSpec; 15] = [
         expected_dss: hierarchy::NO_CHAIN,
         dss_divergence: Some(hierarchy::DIV_19_AFTER_UNICODE_3_2),
         notes: Some(
-            "The issuer name of the CRL is the subject of pki/ca-after-unicode-3-2, whose common name ends in U+20B9, a character assigned after Unicode 3.2. The result predicted for the covered certificate, INDETERMINATE with NO_CERTIFICATE_CHAIN_FOUND, does not depend on this CRL: no prospective certificate chain can be built. DSS 6.5.1 is predicted to give PASSED, the case (b) of DIV-19 in docs/design/divergences.md.",
+            "The issuer name of the CRL is the subject of pki/ca-after-unicode-3-2, whose common name ends in U+20B9, a character assigned after Unicode 3.2. The result predicted for the covered certificate, INDETERMINATE with NO_CERTIFICATE_CHAIN_FOUND, does not depend on this CRL: no prospective certificate chain can be built. DSS 6.5.1 gives PASSED, as run 48281573691 of the fixture verification with DSS showed, the case (b) of DIV-19 in docs/design/divergences.md.",
         ),
         ..current(
             "ca-after-unicode-3-2",
