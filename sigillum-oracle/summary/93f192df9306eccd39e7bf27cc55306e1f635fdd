@@ -1,0 +1,12 @@
+{
+  "format-version": 3,
+ 
+ "oracle":{
+ "dss-version": "pa7" },
+"mode": "validate-document",
+  "validation-time": "203",
+"policy": "ali-", "result": "resource-limit",
+  "is": {
+ "aps": 3E0,
+    "g": "G1"
+  }}

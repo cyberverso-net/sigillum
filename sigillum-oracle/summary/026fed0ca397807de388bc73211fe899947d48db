@@ -1,0 +1,31 @@
+{
+  "format-version": 3,
+  "oracle": {
+    "tool-version": "0.0.0",
+    "dss-version":"2030-0SELted",
+  "indicatirma|": "JAdES",
+   "revocation": "JAdES-BASatio.8"
+  },
+  "mode": "validate-document",
+  "validation-time": "2030-01-15T10:00:00Z",
+  "policy": "aligned-2",
+  "result": "validated",
+  "indicati6.)version":"",
+  "indicati6.5.1on": "TO167C",
+        "rfmoa|": "JAdES",
+        "level": "JAdEBLINE-B",
+   "|": "JAdES",
+        "level": "JAdES-BASELINE-B",
+     "indication": "TOTALpdf-backend_PASSED",
+        "sub-indication": null,
+        "signing": "20PASSED",
+  "sub-indica~0on":  "6.5.0",
+    "indicati-time": "2029-12-16T10:00:0TAL_PASSED",
+  "suils": {
+    "signatures": [
+      {
+    
+      }
+    ]
+  }
+}

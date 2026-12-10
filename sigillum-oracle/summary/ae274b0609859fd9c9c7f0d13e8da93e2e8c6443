@@ -1,0 +1,8 @@
+{
+ "format-version": 3,  "oracle" 
+:{  }, "oracle" 
+:{     "dss-version": ".8" },
+  "mode": "validate-document",
+  "validation-time": "20:Z",  "policy":"ag-1",
+  "result": "resource-limit",
+  "t": "ti"}

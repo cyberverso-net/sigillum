@@ -1,7 +1,0 @@
-[header]
-[[artefact]]
-id = " entity"
-expected-openssl ="parsed"
-expected-dss = { indication = "INDETERMINATE", sub-indication = "OUF_BOUNDS_NO_ED" }
-links = { issuer = "pk/ot", chain = ["p/root"] }
-notes = { issuer = "proot", xpect = ["ot"] }

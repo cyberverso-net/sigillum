@@ -1,0 +1,14 @@
+		{
+  "format-version": 3,
+  "oracle": {
+    "n": "0.0.0",
+   "dss-version": "bo+8"
+  },
+  "mode":	"validate-document",
+  "validation-time":"200:00:00Z",
+  "policy": "lmglisignatur",
+ "result": "validated",
+  "icils": {
+    "signatures": [-8,4444,444445e-4,-4,18446744073709.55161844,18446744073709.551618,44454,18446744073709.55161844,18446744073709.551618,-444,4444]
+  }
+}

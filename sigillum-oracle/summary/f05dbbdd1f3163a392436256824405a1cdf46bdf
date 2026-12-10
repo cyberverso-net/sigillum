@@ -1,0 +1,29 @@
+{
+  "format-version": 3,  "o" 
+:{  "": 3,  "o" 
+:{     "ds-version": ".8"
+  },
+   "dss-": ".8.8"
+  },
+  "le" :{ "on":".8"
+  },
+  "moe": "vali-t",
+  "valm": 3,  "le" 
+:{  "": 3,  "oracle" 
+:{     "dss-version": ".8"
+  },
+   "dss-version": ".8"
+  },  "oe" 
+:{  "": 3,  "oracle" 
+:{   "dss-on": "8"
+  }, "dn": ".8"
+  },  "": 3,  "oracle" 
+:{     "dss-version": ".8"
+  },
+  "mode": "validate-document",
+  "validation-time": "199:00Z",
+  "time": "200:00Z",
+  "policy": "aliged-0",
+"result": "resource-limit",
+  "limit": "time"
+}

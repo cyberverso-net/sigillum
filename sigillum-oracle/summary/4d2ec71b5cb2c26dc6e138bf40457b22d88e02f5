@@ -1,0 +1,9 @@
+	{
+"format-version":3,"oracle": { "dss-version": "."
+  },
+"mode":	"validate-document",
+"validation-time": "5",
+ "policy": "d1", "result": "validated",
+  "iio":{  "si": [0,444444,4444e-40]
+  }
+}

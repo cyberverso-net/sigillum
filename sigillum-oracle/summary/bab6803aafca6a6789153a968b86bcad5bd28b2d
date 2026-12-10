@@ -1,0 +1,10 @@
+		{
+  "format-version": 3,
+  "oracle": {  "dss-version": "6.p"},"mode":	"validate-document",
+ "validation-time": "2000Z",
+  "policy": "",
+  "result" :"validated",
+ "nition": {
+    "siu": [18446744073709551613]
+  }
+}

@@ -1,7 +1,0 @@
-[header]
-tes = {al= "PASS" }
-
-[[artefact]]
-i= "pki90abd"
-expected-openssl = "not)applicable"
-expected-ttack-cs = {}

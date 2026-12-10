@@ -1,6 +1,0 @@
-forr= "65.1"
-
-[[artefact]]
-id = "pkt"
-path = ""
-sha256vergence = { 90 = ["'''r"] }
