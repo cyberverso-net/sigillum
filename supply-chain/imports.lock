@@ -515,8 +515,8 @@ user-login = "tarcieri"
 user-name = "Tony Arcieri"
 
 [[publisher.p521]]
-version = "0.14.0"
-when = "2026-07-08"
+version = "0.14.1"
+when = "2026-12-10"
 trusted-publisher = "github:RustCrypto/elliptic-curves"
 
 [[publisher.pem-rfc7468]]
