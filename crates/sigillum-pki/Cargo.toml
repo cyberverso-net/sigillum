@@ -25,7 +25,7 @@ ed25519-dalek = "3.0.0"
 elliptic-curve = { version = "0.14.3", default-features = false, features = ["arithmetic"] }
 p256 = { version = "0.14.0", default-features = false, features = ["ecdsa"] }
 p384 = { version = "0.14.0", default-features = false, features = ["ecdsa"] }
-p521 = { version = "0.14.0", default-features = false, features = ["ecdsa"] }
+p521 = { version = "0.14.1", default-features = false, features = ["ecdsa"] }
 # ADR-0025, rule 2: updated on its own. ADR-0010: public-key operations
 # only, enforced by clippy.toml. The default features of the release
 # candidates, `encoding` and `std`, with `pkcs1v15`, which 0.10.0 needs
