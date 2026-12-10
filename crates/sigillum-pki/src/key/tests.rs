@@ -1256,3 +1256,95 @@ proptest! {
         prop_assert_eq!(verify(S::Ecdsa(digest), &key, &other, &signature), Some(ErrorKind::SignatureMismatch));
     }
 }
+
+#[test]
+fn key_can_serve_reads_the_type_of_the_key_from_its_identifier() {
+    use crate::algorithm::ExcludedSignature as X;
+    // The key octets are never decoded: a curve that sigillum does not
+    // support still names an elliptic-curve key.
+    let secp256k1 = ec_spki("2b8104000a", &[0x11; 65]);
+    let ed25519 = ed25519_spki(&[0; 32]);
+    let rsa = rsa_spki(&[0x01], &[0x03]);
+    let key_of = |text: &str| spki(&tlv(0x30, &oid(text)), &[0; 32]);
+    let rsa_pss = key_of("2a864886f70d01010a");
+    let ed448 = key_of("2b6571");
+    let x25519 = key_of("2b656e");
+    let x448 = key_of("2b656f");
+    let dsa = key_of("2a8648ce380401");
+    let unknown = key_of("2a0304");
+    let ecdh = key_of("2b8104010c");
+    let ecmqv = key_of("2b8104010d");
+    let oaep = key_of("2a864886f70d010107");
+    // id-ml-dsa-44 and id-slh-dsa-sha2-128s, whose identifiers name the
+    // key as well as the signature.
+    let ml_dsa = key_of("608648016503040311");
+    let slh_dsa = key_of("608648016503040314");
+    let cases: &[(&[u8], SignatureAlgorithm, Option<bool>)] = &[
+        // RSA PKCS#1 v1.5, any digest, SHA-1 included.
+        (&rsa, S::RsaPkcs1v15(D::Sha256), Some(true)),
+        (&rsa, S::RsaPkcs1v15(D::Sha1), Some(true)),
+        (&rsa_pss, S::RsaPkcs1v15(D::Sha256), Some(false)),
+        (&secp256k1, S::RsaPkcs1v15(D::Sha256), Some(false)),
+        // RSASSA-PSS, in the closed list or outside it.
+        (&rsa, S::RsaPss(D::Sha256), Some(true)),
+        (&rsa_pss, S::RsaPss(D::Sha256), Some(true)),
+        (&rsa, S::Excluded(X::RsaPssParameters), Some(true)),
+        (&rsa_pss, S::Excluded(X::RsaPssParameters), Some(true)),
+        (&ed25519, S::Excluded(X::RsaPssParameters), Some(false)),
+        (&secp256k1, S::RsaPss(D::Sha256), Some(false)),
+        // ECDSA.
+        (&secp256k1, S::Ecdsa(D::Sha256), Some(true)),
+        (&rsa, S::Ecdsa(D::Sha256), Some(false)),
+        (&dsa, S::Ecdsa(D::Sha256), Some(false)),
+        // Ed25519.
+        (&ed25519, S::Ed25519, Some(true)),
+        (&secp256k1, S::Ed25519, Some(false)),
+        (&rsa, S::Ed25519, Some(false)),
+        (&ed448, S::Ed25519, Some(false)),
+        (&x25519, S::Ed25519, Some(false)),
+        (&x448, S::Ed25519, Some(false)),
+        // Excluded algorithms of a family, and of none named here.
+        (&ed448, S::Excluded(X::Ed448), Some(true)),
+        (&ed25519, S::Excluded(X::Ed448), Some(false)),
+        (&dsa, S::Excluded(X::Dsa), Some(true)),
+        (&rsa, S::Excluded(X::Dsa), Some(false)),
+        // ML-DSA and SLH-DSA, which no key of a family named here serves.
+        (&rsa, S::Excluded(X::MlDsa), Some(false)),
+        (&rsa_pss, S::Excluded(X::MlDsa), Some(false)),
+        (&secp256k1, S::Excluded(X::MlDsa), Some(false)),
+        (&ed25519, S::Excluded(X::MlDsa), Some(false)),
+        (&ed448, S::Excluded(X::MlDsa), Some(false)),
+        (&x25519, S::Excluded(X::MlDsa), Some(false)),
+        (&dsa, S::Excluded(X::MlDsa), Some(false)),
+        (&ml_dsa, S::Excluded(X::MlDsa), None),
+        (&rsa, S::Excluded(X::SlhDsa), Some(false)),
+        (&ed25519, S::Excluded(X::SlhDsa), Some(false)),
+        (&x448, S::Excluded(X::SlhDsa), Some(false)),
+        (&slh_dsa, S::Excluded(X::SlhDsa), None),
+        // Keys restricted to key agreement or key transport serve no
+        // signature.
+        (&ecdh, S::Ecdsa(D::Sha256), Some(false)),
+        (&ecmqv, S::Ecdsa(D::Sha256), Some(false)),
+        (&ecdh, S::Ed25519, Some(false)),
+        (&oaep, S::RsaPkcs1v15(D::Sha256), Some(false)),
+        (&oaep, S::RsaPss(D::Sha256), Some(false)),
+        (&oaep, S::Excluded(X::RsaPssParameters), Some(false)),
+        // A key of an identifier that names no family.
+        (&unknown, S::Ed25519, None),
+        (&unknown, S::RsaPkcs1v15(D::Sha256), None),
+    ];
+    for &(key, algorithm, expected) in cases {
+        assert_eq!(
+            key_can_serve(key, algorithm),
+            expected,
+            "{algorithm:?} {key:02x?}"
+        );
+    }
+    // Bytes that are no SEQUENCE, a SEQUENCE that does not decode, and a
+    // SEQUENCE whose algorithm identifier is malformed say nothing.
+    assert_eq!(key_can_serve(&tlv(0x04, &[0; 4]), S::Ed25519), None);
+    assert_eq!(key_can_serve(&[0x30], S::Ed25519), None);
+    assert_eq!(key_can_serve(&tlv(0x30, &[0x05]), S::Ed25519), None);
+    let malformed_identifier = spki(&tlv(0x30, &tlv(0x02, &[0x01])), &[0; 32]);
+    assert_eq!(key_can_serve(&malformed_identifier, S::Ed25519), None);
+}

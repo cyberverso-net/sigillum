@@ -89,6 +89,13 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "path_building"
+path = "fuzz_targets/path_building.rs"
+test = false
+doc = false
+bench = false
+
 # The fuzz targets form their own workspace, built with the nightly toolchain.
 [workspace]
 members = ["."]

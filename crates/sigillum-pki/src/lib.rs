@@ -68,6 +68,29 @@
 //!   when the encodings are identical and hold no code point that RFC
 //!   4518, section 2.4, prohibits, and undetermined otherwise (DIV-19).
 //!
+//! It builds certification paths to the trust anchors of the context
+//! (RFC 5280, section 6.1; ADR-0012), before their validation:
+//!
+//! - [`CertificationPaths`], which finds the paths of a certificate
+//!   through the certificates of the context and those embedded in the
+//!   signed object, one [`CertificationPath`] at a time, depth first in a
+//!   documented order. A candidate is an issuer only when its subject
+//!   compares equal with the issuer name and its key verifies the
+//!   signature, and key identifiers only order the candidates (ADR-0032,
+//!   decision 5). The search is bounded by [`Limits::path_length`],
+//!   [`Limits::path_candidates`] and [`Limits::path_certificates`], never
+//!   repeats a certificate on a path, and records the certificates for
+//!   which no issuer was found, those of them for which the verification
+//!   refused the key of a candidate or the signature value, those for
+//!   which an undetermined name comparison excluded one (ADR-0032,
+//!   decision 7), those that a second link whose verification is not
+//!   supported keeps from a trust anchor, those whose issuer is not a CA
+//!   (RFC 5280, section 6.1.4 (k)), whether the search through embedded
+//!   certificates ended at the work bound after a path of the context,
+//!   and the
+//!   trust anchors, certificates of the context and embedded
+//!   certificates that do not decode.
+//!
 //! It provides what `prepare`, `assemble` and `resume` share across the
 //! format crates (ADR-0026, decisions 5 and 6):
 //!
@@ -131,6 +154,7 @@ mod flow;
 mod key;
 mod limits;
 mod oid;
+mod path;
 mod provider;
 mod signature_value;
 mod state;
@@ -158,6 +182,7 @@ pub use flow::{
 pub use key::{PublicKey, PublicKeyType};
 pub use limits::{EncodingKind, InputKind, Limits};
 pub use oid::ObjectIdentifier;
+pub use path::{CertificationPath, CertificationPaths};
 pub use signature_value::{SignatureEncoding, SignatureValue};
 pub use state::{StateField, StateLayout, StateStep, StateValue};
 pub use time::{UnixTime, X509Time};

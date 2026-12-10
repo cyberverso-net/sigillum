@@ -192,6 +192,14 @@ impl EncodingKind {
 /// The number of certificates of the signer chain, and the size of each,
 /// are bounded too, before the chain is copied or decoded
 /// ([`check_signer_chain`](Self::check_signer_chain)).
+///
+/// The search for certification paths is bounded by the number of
+/// certificates of a path, by its work in signature verifications and
+/// issuers taken, and by the number of certificates it takes from the
+/// context and the signed object
+/// ([`path_length`](Self::path_length),
+/// [`path_candidates`](Self::path_candidates) and
+/// [`path_certificates`](Self::path_certificates)).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Limits {
     der_depth: u32,
@@ -200,6 +208,9 @@ pub struct Limits {
     requests: u32,
     response_size: u64,
     chain_length: u32,
+    path_length: u32,
+    path_candidates: u32,
+    path_certificates: u32,
     document: u64,
     certificate: u64,
     crl: u64,
@@ -242,6 +253,52 @@ impl Limits {
     /// The largest number of certificates of the signer chain that can be
     /// set: 32.
     pub const MAXIMUM_CHAIN_LENGTH: u32 = 32;
+    /// The default number of certificates of a certification path, the
+    /// target and the trust anchor included: 8, as for the signer chain.
+    /// A path from an end-entity certificate to a qualified trust anchor
+    /// has three or four certificates, and a cross-certificate adds one.
+    pub const DEFAULT_PATH_LENGTH: u32 = 8;
+    /// The largest number of certificates of a certification path that
+    /// can be set: 32, as for the signer chain.
+    pub const MAXIMUM_PATH_LENGTH: u32 = 32;
+    /// The default amount of work of the search for the certification
+    /// paths of one certificate, over all its paths: 1024 units, one for
+    /// each certificate searched, each signature verification and each
+    /// issuer taken. A path of three certificates with one issuer at each
+    /// step takes five, and a hierarchy with renewed keys and
+    /// cross-certificates a few tens. The default is four times
+    /// [`DEFAULT_PATH_CERTIFICATES`](Self::DEFAULT_PATH_CERTIFICATES). The
+    /// paths made only of certificates of the context come before any
+    /// through an embedded certificate, and the shortest first, so a true
+    /// path of `k` intermediates supplied in the context comes first at
+    /// 4 × `k` + 1 units, whatever the certificates of the signed object.
+    /// Once such a path is given, a search through embedded certificates
+    /// that reaches the bound ends without a refusal, and records it. A
+    /// true path embedded after `n` copies of its first intermediate,
+    /// under an issuer name held by `n` certificates of distinct keys, the
+    /// case of residual risk 12 of `docs/design/threat-model.md`, costs
+    /// with two intermediates or more `n` × `n` + 3 × `n` + 9 units before
+    /// it is given, beyond this default from `n` = 31 (64 certificates)
+    /// and beyond [`MAXIMUM_PATH_CANDIDATES`](Self::MAXIMUM_PATH_CANDIDATES)
+    /// from `n` = 63 (128 certificates); with one, 2 × `n` + 5 units.
+    pub const DEFAULT_PATH_CANDIDATES: u32 = 1024;
+    /// The largest amount of work that can be set: 4096 units. Each unit
+    /// is at most one signature verification, and the names of all the
+    /// candidates are compared at most once for each unit, so that the
+    /// work of a search is at most this many verifications and this many
+    /// passes over at most [`MAXIMUM_PATH_CERTIFICATES`](Self::MAXIMUM_PATH_CERTIFICATES)
+    /// certificates and the trust anchors (threat P2).
+    pub const MAXIMUM_PATH_CANDIDATES: u32 = 4096;
+    /// The default number of certificates that the search for
+    /// certification paths takes from the context and from the signed
+    /// object together: 256. A signed object embeds its chain and the
+    /// chains of its evidence, a few tens of certificates.
+    pub const DEFAULT_PATH_CERTIFICATES: u32 = 256;
+    /// The largest number of such certificates that can be set: 4096,
+    /// which with the largest size of a certificate, 1 MiB, bounds what
+    /// one search decodes to 4 GiB, and with the default, 64 KiB, to
+    /// 256 MiB.
+    pub const MAXIMUM_PATH_CERTIFICATES: u32 = 4096;
 
     /// Creates the limits with every default.
     #[must_use]
@@ -253,6 +310,9 @@ impl Limits {
             requests: Self::DEFAULT_REQUESTS,
             response_size: Self::DEFAULT_RESPONSE_SIZE,
             chain_length: Self::DEFAULT_CHAIN_LENGTH,
+            path_length: Self::DEFAULT_PATH_LENGTH,
+            path_candidates: Self::DEFAULT_PATH_CANDIDATES,
+            path_certificates: Self::DEFAULT_PATH_CERTIFICATES,
             document: InputKind::Document.default_size(),
             certificate: InputKind::Certificate.default_size(),
             crl: InputKind::Crl.default_size(),
@@ -389,6 +449,88 @@ impl Limits {
             ));
         }
         self.chain_length = certificates;
+        Ok(self)
+    }
+
+    /// Returns the largest number of certificates of a certification
+    /// path, the target and the trust anchor included
+    /// ([`CertificationPaths`](crate::CertificationPaths)).
+    #[must_use]
+    pub const fn path_length(&self) -> u32 {
+        self.path_length
+    }
+
+    /// Sets the largest number of certificates of a certification path.
+    /// One allows only a target that is itself a trust anchor, and zero
+    /// allows no path.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::InvalidInput`] if `certificates` is above
+    /// [`MAXIMUM_PATH_LENGTH`](Self::MAXIMUM_PATH_LENGTH).
+    pub fn with_path_length(mut self, certificates: u32) -> Result<Self, Error> {
+        if certificates > Self::MAXIMUM_PATH_LENGTH {
+            return Err(above_maximum(
+                "the certification path length limit is above its maximum",
+            ));
+        }
+        self.path_length = certificates;
+        Ok(self)
+    }
+
+    /// Returns the largest amount of work of the search for the
+    /// certification paths of one certificate, over all its paths: one
+    /// unit for each certificate explored, one for each signature
+    /// verification and one for each issuer taken
+    /// ([`CertificationPaths`](crate::CertificationPaths)).
+    #[must_use]
+    pub const fn path_candidates(&self) -> u32 {
+        self.path_candidates
+    }
+
+    /// Sets the largest amount of work of one search for certification
+    /// paths. Zero refuses every search that verifies a signature or
+    /// takes an issuer.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::InvalidInput`] if `candidates` is above
+    /// [`MAXIMUM_PATH_CANDIDATES`](Self::MAXIMUM_PATH_CANDIDATES).
+    pub fn with_path_candidates(mut self, candidates: u32) -> Result<Self, Error> {
+        if candidates > Self::MAXIMUM_PATH_CANDIDATES {
+            return Err(above_maximum(
+                "the certification path candidate limit is above its maximum",
+            ));
+        }
+        self.path_candidates = candidates;
+        Ok(self)
+    }
+
+    /// Returns the largest number of certificates of the context and
+    /// embedded certificates together that one search for certification
+    /// paths takes, counted before they are decoded
+    /// ([`CertificationPaths`](crate::CertificationPaths)). The trust
+    /// anchors are not counted.
+    #[must_use]
+    pub const fn path_certificates(&self) -> u32 {
+        self.path_certificates
+    }
+
+    /// Sets the largest number of certificates of the context and
+    /// embedded certificates of one search for certification paths. Zero
+    /// allows only the trust anchors.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::InvalidInput`] if `certificates` is above
+    /// [`MAXIMUM_PATH_CERTIFICATES`](Self::MAXIMUM_PATH_CERTIFICATES).
+    pub fn with_path_certificates(mut self, certificates: u32) -> Result<Self, Error> {
+        if certificates > Self::MAXIMUM_PATH_CERTIFICATES {
+            return Err(above_maximum(
+                "the certification path certificate limit is above its maximum",
+            ));
+        }
+        self.path_certificates = certificates;
         Ok(self)
     }
 

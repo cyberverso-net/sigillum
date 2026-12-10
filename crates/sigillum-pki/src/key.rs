@@ -250,6 +250,94 @@ impl std::fmt::Debug for PublicKey {
     }
 }
 
+/// The type of a key that a `SubjectPublicKeyInfo` names by the object
+/// identifier of its algorithm, decoded by sigillum or not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum KeyFamily {
+    /// `rsaEncryption`, for any RSA algorithm (RFC 3279, section 2.3.1;
+    /// RFC 4055, section 1.2).
+    Rsa,
+    /// `id-RSASSA-PSS`, 1.2.840.113549.1.1.10, for RSASSA-PSS only (RFC
+    /// 4055, sections 1.2 and 3.1).
+    RsaPss,
+    /// `id-ecPublicKey`, on any curve (RFC 5480, section 2.1.1).
+    Ec,
+    /// `id-Ed25519`, 1.3.101.112 (RFC 8410, section 3).
+    Ed25519,
+    /// `id-Ed448`, 1.3.101.113 (RFC 8410, section 3).
+    Ed448,
+    /// Keys restricted to key agreement or key transport, which serve no
+    /// signature: `id-X25519` and `id-X448`, 1.3.101.110 and 1.3.101.111
+    /// (RFC 8410, section 3), `id-ecDH` and `id-ecMQV`, 1.3.132.1.12 and
+    /// 1.3.132.1.13 (RFC 5480, section 2.1.2), and `id-RSAES-OAEP`,
+    /// 1.2.840.113549.1.1.7 (RFC 4055, sections 1.2 and 4).
+    NoSignature,
+    /// `id-dsa`, 1.2.840.10040.4.1 (RFC 3279, section 2.3.2).
+    Dsa,
+}
+
+/// The key identifiers of the families, as dotted text.
+const KEY_FAMILIES: [(&str, KeyFamily); 11] = [
+    (RSA_ENCRYPTION, KeyFamily::Rsa),
+    ("1.2.840.113549.1.1.10", KeyFamily::RsaPss),
+    (EC_PUBLIC_KEY, KeyFamily::Ec),
+    (ED25519, KeyFamily::Ed25519),
+    ("1.3.101.113", KeyFamily::Ed448),
+    ("1.3.101.110", KeyFamily::NoSignature),
+    ("1.3.101.111", KeyFamily::NoSignature),
+    ("1.3.132.1.12", KeyFamily::NoSignature),
+    ("1.3.132.1.13", KeyFamily::NoSignature),
+    ("1.2.840.113549.1.1.7", KeyFamily::NoSignature),
+    ("1.2.840.10040.4.1", KeyFamily::Dsa),
+];
+
+/// Whether the key that the DER `SubjectPublicKeyInfo` `spki` names by
+/// the object identifier of its algorithm can serve `algorithm`, read
+/// without decoding the key or its parameters.
+///
+/// It is `Some(false)` when the key provably cannot: a key of one of the
+/// families of [`KeyFamily`] and an algorithm of another family, such as
+/// an elliptic-curve key on any curve with Ed25519, or an
+/// `id-RSASSA-PSS` key with RSA PKCS#1 v1.5. It is `Some(true)` when the
+/// families match, and `None` when nothing is known: a key of another
+/// identifier, such as an ML-DSA or SLH-DSA key, or bytes that do not
+/// decode as far as the key identifier. Excluded algorithms of a family named here,
+/// such as RSA PKCS#1 v1.5 with SHA-1, RSASSA-PSS outside the closed
+/// list, Ed448 and DSA, take the keys of their family. ML-DSA and
+/// SLH-DSA, whose keys belong to none of these families, take none of
+/// them.
+///
+/// Path building uses it so that a key of the wrong type is never kept as
+/// an issuer when the decoding of the key itself is not supported, such
+/// as an elliptic-curve key on another curve.
+pub(crate) fn key_can_serve(spki: &[u8], algorithm: SignatureAlgorithm) -> Option<bool> {
+    use crate::algorithm::ExcludedSignature as X;
+    let value = AnyRef::try_from(spki).ok()?;
+    if value.tag() != Tag::Sequence {
+        return None;
+    }
+    let mut reader = SliceReader::new(value.value()).ok()?;
+    let identifier: AnyRef<'_> = reader.decode().ok()?;
+    let identifier = identifier::read_identifier_value(identifier).ok()?;
+    let &(_, family) = KEY_FAMILIES
+        .iter()
+        .find(|(text, _)| is(&identifier.algorithm, text))?;
+    let served: &[KeyFamily] = match algorithm {
+        SignatureAlgorithm::RsaPkcs1v15(_) => &[KeyFamily::Rsa],
+        SignatureAlgorithm::RsaPss(_) | SignatureAlgorithm::Excluded(X::RsaPssParameters) => {
+            &[KeyFamily::Rsa, KeyFamily::RsaPss]
+        }
+        SignatureAlgorithm::Ecdsa(_) => &[KeyFamily::Ec],
+        SignatureAlgorithm::Ed25519 => &[KeyFamily::Ed25519],
+        SignatureAlgorithm::Excluded(X::Ed448) => &[KeyFamily::Ed448],
+        SignatureAlgorithm::Excluded(X::Dsa) => &[KeyFamily::Dsa],
+        // The match is exhaustive within the crate, so an excluded
+        // algorithm added later must be placed here.
+        SignatureAlgorithm::Excluded(X::MlDsa | X::SlhDsa) => &[],
+    };
+    Some(served.contains(&family))
+}
+
 /// Verifies `signature` over `data` with `key`, for
 /// [`SignatureAlgorithm::verify`].
 pub(crate) fn verify(
