@@ -1,0 +1,13 @@
+{
+  "format-version": 3,
+  "oracle": {
+    "-f": ".0",    "dss-version": "5",
+  "versi": "3.0."  },
+  "mode": "validate-certificate",
+  "validation-time": "1",
+  "policy": "aligned-1",
+  "result": "validated",
+  "indication": { "icacle": {
+ "dsu": "csionfs \fsg\fs \fte"},  "&&&s": []
+  }
+}

@@ -1,0 +1,10 @@
+	{"format-version": 3,
+"oracle": { "esion": ".0",
+"dss-version": "58"
+  },
+  "mode":	"validate-document",
+"validation-time": "2000Z",  "policy": "l2",  "result": "validated",
+ "v": {    "sig":[4,4,-0
+ ]
+  }
+}

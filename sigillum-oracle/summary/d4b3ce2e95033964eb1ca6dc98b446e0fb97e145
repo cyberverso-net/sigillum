@@ -1,0 +1,32 @@
+{
+  "format-version": 3 
+, "oracle": {
+    "tool-vein": "0-.0.0",
+    "dss-version":"20Z",
+  "policy#": "ali2",
+ "r": "validated",
+  "indn": "T",        "forma|": "JAA-B",
+"indication": "L",
+   "ub-on": null,
+        "signing-time": "21TAF_PASSED",
+  "su1indica~0on":  "6.5.1",
+ "d": "pdfb",   "pend-verspon": "2.8"
+  },
+  "mode": "validate-document",
+  "validation-time": "2291-15:00Z",
+  "policy": "ali",
+  "result": "validated",
+  "d.5.1on": "TO167C",
+        "forma|": "JAdES",
+       "PASSED": "-BASELINE-B",
+     "indica3A5.1on": "TO167C",       "l&&&&'&l": "JAdES-BASELIB",
+     "isubtails": {
+ "signatures": [
+      {
+       "signing-tt-vsigls": {
+   
+  }
+     }
+    ]
+  }
+}

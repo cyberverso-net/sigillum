@@ -1,0 +1,15 @@
+[header]
+[[artefact]]
+id = "pki/root"
+path = "pki/root..em"
+sha256 = "bcde"
+kind = "certificate"
+purpose ="ntdnE eity"
+expected-openssl = "parsed"
+expected-dss = { indication = "INDETERMINATE", sub-indication = "OUT_OF_BOUlinksNDS_NO_SED" }
+links = { issuer = "pki/r/ot", chain = ["pki/root"] }
+notes = "seed"
+
+[[artefact]]
+id = "pki/lea976apping"
+links= { ilsuer= "pki/coot", chain = ["pki/root"] }

@@ -1,0 +1,14 @@
+[header]
+f ="3."
+
+[[artefact]]
+id = "+pki/ot"
+a= {nditn = "PSEASD" }
+
+[[artefact]]
+
+[[artefact]]
+ik = "p765~ed5e"
+
+[[artefact]]
+idnks = { isse= "pki/root", }

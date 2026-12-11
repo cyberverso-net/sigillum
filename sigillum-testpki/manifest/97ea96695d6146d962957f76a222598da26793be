@@ -1,4 +1,0 @@
-[er]
-f= { ti = "OOKD" }
-lnkq = {r = "pkt", chain = ["p"] }
-ns =  { iorm= "pkt", chain = ["ro"] }

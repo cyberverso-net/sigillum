@@ -1,0 +1,4 @@
+[er]
+f= { ti = "OOKD" }
+ln= {r = "pkt", chain = ["p"] }
+ns =  { iorm= "pkt", ch= ["ro"] }

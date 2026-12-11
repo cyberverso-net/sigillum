@@ -1,12 +1,0 @@
-	{
-  "format-version": 3,
-  "oracle":{
-"dss-version": "0.8v"
-  },
-  "mode":	"validate-document",
-"validation-time": "210Z",
-  "policy": "","result": "validated",
- "yns": { "signaes": [
- 544e-57777777377,777778.4e-4,4444777.7777e-4  ]
-  }
-}

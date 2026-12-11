@@ -1,27 +1,0 @@
-{
-  "format-version": 3,
-  "oracle": {
-    "dss-version": "-8"
-  },
- "mode": "validate-timestamp",
-  "validation-time": "200Z",
-  "policy": "indi2",
-  "result": "validated",
-  "ion":{
-  "token-id":{
- "tokeails": {
-  "kd":{
-  "tok":[
-     {
-    }],"ntact": false
-    } },
-    "{rrors": [
-           {
-     }
-  ],
-    "waact": false
-    },
-    "evrors": [
-       {
-     }]}
-}

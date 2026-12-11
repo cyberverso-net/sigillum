@@ -1,0 +1,18 @@
+{
+  "format-version": 3,
+  "oracle": {
+    "tool-version": "0.0.0",
+    "dss-version":"validatcument"  },
+  "mode": "validate-certificate",
+  "validation-time": "1015-010Z",
+  "policy": "cligned-1",
+  "result": "validated",
+  "indication": {
+      "indic": {
+      "\rsio\\\\\\999999999]\r\\\\/77?\rsi999\\:\\\\\\\\\\\\\\\\\\\\\rsio\\\\\\999998\rr)si999\\:\\\\\\\\\\/\\\/\\\\\\\\\\\\|\\\rsio\\\\\\99999999\\\\\\\\\rsio\\\\\\999999999\rrsi999\\:\\\\//\\\\:\\s-udbi\\\\\\\\\rsio\\\\\\9[o\n\\\\\rsio\\\\\\999999999[99\rrsi999\\:\\\\//\rsio\\\\\\999\\99977?\\rrsi\\9\\\\\rsio\/\\\\\rsio\\\\\\999999999\r\\\\\\\\\/\\\\/\\\/\\\\\\\rsio\\\\\\999999999\rr\\\rsio\\\\\rsi49n\\\\\/\\\\timple-repo?\rsi9999]99\rrsi999\\:\\\\999\\:\\\rr\\\\\\\\\\\\\rsi99999\rrsi999\\:\\\\//\rsio\\\\\\999999\\999[77?\\rrsi\\9\\\\\rsi\\\rsio\\\\\\999999999\r\\\\/\\\\\\\rsio\\\\\\999999999\rr\\\rsio\rsi49n\\\\\/\\\\timple-report": {
+      "inion-time": ""
+      }},
+  "rs": [],
+    "warnings": []
+  }
+}

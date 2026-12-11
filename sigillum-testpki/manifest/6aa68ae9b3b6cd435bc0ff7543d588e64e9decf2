@@ -1,0 +1,11 @@
+[header]
+ftime = "10ified"
+expe_ted-dss = { indication = "PASSED" }
+
+[[artefact]]
+id = "pki/tc876543210f298302"
+kind = "ocsp-response"
+purps = "nicable"
+
+[[artefact]]
+is = { indication = "TOTAL-FAILED", sub-indationain = ["pkiissuer/root"] }

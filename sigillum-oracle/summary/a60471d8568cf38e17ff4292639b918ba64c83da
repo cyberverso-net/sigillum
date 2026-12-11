@@ -1,0 +1,15 @@
+{
+  "format-version": 3,
+ "oracle": {  "dss-version": "3.5.1",
+    "keon": "1``."
+  },
+  "mode": "validate-certificate",
+  "validation-time": "400Z",
+  "policy": "aligned-1",
+  "result": "validated",
+"indication": {    "timn": "TSED", "s\fs \fsA \fsg\fme": "2063-0100Z",
+  "pcy":"align1",
+  "r": "valied",
+  "indiors": [],"wa": []
+  }
+}

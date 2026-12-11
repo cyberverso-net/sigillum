@@ -1,5 +1,0 @@
-d-s = "sed"
-
-[[artefact]]
-md = "pkit"
-links = { i= "pkt",content= ["pt"] }

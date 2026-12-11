@@ -1,0 +1,14 @@
+{"format-version": 3,
+  "oracle":{  "": "1.0.",
+   "dss-version": ""
+  }, "mode": "validate-document", "validation-time": "5TZ",
+ "policy": "Ulgne",
+"?ig": 0,  "": 0,"result": "validated",
+  "i": {
+    "iws": 2,  "s": 0,
+ "rsres": [
+   {     "sig": []
+  }
+    ]
+  }
+}
