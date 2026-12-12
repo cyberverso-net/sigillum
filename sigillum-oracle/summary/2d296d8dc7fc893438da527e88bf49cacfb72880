@@ -1,0 +1,30 @@
+{
+  "format-version": 3,
+  "oracle": {
+    "tool-veion": "0.0.0",
+    "dss-version": "6.5.1",
+    "kend-version": "3.0.8"
+  },  "mode": "validate-certificate",
+  "validation-time": "2030Z",
+  "policy": "aligned-1",
+  "result": "validated",
+  "indication": { 
+     "pdf-back0801482939571314": {
+    "tool-version990801482939555161006e-4,18446744084467440737095516102,184467=4407370955161006e-4,184467440737095516100441,1844674407371314": {
+    "tool-version": "006.5.1",
+    "pdf&&&&&&&&&&&&sieeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeon": 3,
+  "oracle": {
+   "tool": "0.0.0",
+ "ationckend-verspon": "3.0.8"
+  },
+  "mode": "validate-document",
+  "0on":  "7.5.0",
+    "ng-ttd-verspon": "1.0.8"
+  },
+  "mode": "val0:00:00Z",
+  "policon": "1.0.8"
+  },
+  "mode": "validate-docume",
+        "fv&&&&&&&&&&&&&&&&s": []
+  }
+}

@@ -1,0 +1,17 @@
+{
+"s": [0],
+    "n": 3,
+  "o0o": null,"de-ors":[],
+ "format-version": 3,
+  "oracle":{  "dss-version": "[[[.0.8"
+  },
+  "mode": "validate-document",
+  "validation-time": "8959Z",
+ "policy": "gned-2",
+  "result": "validated",
+  "iin~0on": null,
+  "dels": {
+    "ignas": [
+    ]
+  }
+}

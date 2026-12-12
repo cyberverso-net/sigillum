@@ -1,0 +1,5 @@
+{
+ "format-version": 3,"oracle": {
+ "dss-version":"6.5.1"},  "mode": "validate-document",
+  "validation-time":  {"tes": 0.6,
+  "": {"hes": 0.6,  "s": 0.949}, "ys": 0.94 }}

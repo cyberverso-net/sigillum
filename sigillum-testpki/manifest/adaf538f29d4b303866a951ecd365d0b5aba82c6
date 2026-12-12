@@ -1,0 +1,4 @@
+ss=  { ind = "PASS" }
+
+[[artefact]]
+expected-dss =99999999999999999999998997###"f0-"

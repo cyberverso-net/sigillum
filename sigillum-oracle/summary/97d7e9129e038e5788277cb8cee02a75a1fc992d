@@ -1,0 +1,16 @@
+{
+  "format-version": 3,
+  "oracle": {
+  
+    "dss-version": "1.0.8"
+  },
+  "mode": "validate-certificate",
+  "validation-time": "37Z",
+  "policy": "ali",
+  "result": "validated",
+  "indication": {
+  "indizon": {
+    "ooning-time": "-v-\t\\\ti\\\\\tjver\t2i\tim\\\\\\\\\\\tim\tRM\\{\\\\\\\tio\\\\\\\\\ti\\\\\timvidatio\\\tym4\tim\\\\\\\\\timver\tim\\{\\\\\\\timet\\\\\\\\\\\timvr" },
+"val": []
+  }
+}

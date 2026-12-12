@@ -1,7 +1,0 @@
-{ "format-version": 3,
-"oracle": {"dss-version": "4.0.8"
-  },
-  "mode":	"validate-document",
-  "validation-time": "2015T1Z","policy": "ted0",  "result": "validated", "ind": {"es": [
-44,                44e-444444,44e-4 ]}
-}

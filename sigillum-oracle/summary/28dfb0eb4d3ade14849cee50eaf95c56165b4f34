@@ -1,9 +1,0 @@
-{
-"format-version": 3,  "oracle": {
-   "dss-version": "s-pbo"
-}, "mode": "validate-certificate","validation-time":"2Z-510",
-  "policy": "c",
-"result": "validated",
- " ion": {    "indic": {     "": "OD","": {}}, "rngs": []
-  }
-}

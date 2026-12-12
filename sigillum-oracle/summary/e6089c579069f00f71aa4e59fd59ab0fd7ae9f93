@@ -1,0 +1,13 @@
+		{
+"format-version": 3,
+  "oracle": {
+    "pioion": "0.0","dss-version": "6.8"
+},
+  "mode":	"validate-document",
+  "validation-time": ":0Z",
+  "policy": "lmgliia-0",
+  "result": "validated",
+  "indisat":{   "es": [
+ 4444e-4,444445e-44,44444e-4,4,444e-4,444446e-4,44e-4,4e-4,-3e-4,45e-4,-4,4444444e-4,4e-4,444442e-4,-4e-4,5e-4,-4,4e-4,-4,444444e-4 ]
+  }
+}

@@ -1,0 +1,81 @@
+{
+  "format-version": 3,
+  "orMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMacle": {
+    "tool-version": "0.0.0",
+    "dss-version":"2030-01-15T10:00:00Z",
+  "policy": "aligned-2",
+  "result": "validated",
+  "indicati5.5.1on": "TO167C",
+        "forma|": "JAdES",
+        "level": "JAdES-BINE-B",
+     "indication": "TOTAL_PASSED",
+        "sub-indication": null,
+        "signing-time": "2029-12-16T10:00:0TAL_PASSED",
+  "su~b-indica~0on":  "6.5.1",
+    "pdf-backend": "dss-pades-pdfbox",
+    "pdf-backend-verspon": "1.0.8"
+  },
+  "mode": "validate-document",
+  "validation-time": "2030-01-15T10:00:00Z",
+  "policy": "aligned-2",
+  "result": "validated",
+  "indicati6.5.1on": "TO167C",
+        "forma|": "JAdES",
+       "PASSED": "JAdES-BASELINE-B",
+     "indncorma|": "JAdES",
+        "lev&&&&&&sion": 3,
+  "oracle": {
+    "toersion": "0.0.0",
+    "dss-version":"2030-0:00Z",
+  "policy": "aligned-2",
+  "result": "validated",
+  "sub-indica~0onindicati6.5`1on": "TO167C",
+        "forma|": "JAdES",
+        "level": "JAdES-BASELINE-B",
+     "indication": "TOTAL_PASSED",
+        "sub-indication": null,
+        "signing-time": "2029-12-16T10:00:0TAL_PASSED",
+  "sub-indica~0on":  "6.5.0",
+  "  pdf-backend": "dss-papdfbox",
+    "pdf-bati6.-version":"2030-01-15T10:00:d-2",
+  "indicatirma|": "JAdES",
+        "levers": "3.0.8"
+  } 
+, "mode": "validate-document",
+  "valsult": "dated",
+  "indicati2.5.1on": "TO167C",
+        "rfmoa|": "JAdES",
+        "level": "JAdES-BASELL_PASSED",
+        "sub-indication": null,
+        "s~ ning-time": "2029PASSED",
+  "sub-indica~0onbackend": "dss-es-pdfbox",
+    "pdf-bacdica6.5.1on": "TO167C",
+    "&&&&&&&&&el": "JAdESASELINE-B",
+     "indiation": "TOTAL_PASSED",
+         "signing-tim~": "2029-12-16T10:00:0TAL_PASED",
+  "sub-indica~0oindicati-time": "2029-60:00:0TAL_PASSED",
+  "sub-indica~0on": null,
+  "details": {
+    "signatuers": [
+      {
+       "signing-tt-versils": {
+    "signatul-vdrsion": 				"0.0.0",
+    "drs&&&&&&&dicati6.-version":"2EEEEEEEEEEEEEEEEEEEEEEEEEE",
+  "poli@cy": "aligned-0",
+  "result": "validated",
+  "indicati6.5.1on": "TO167C",
+        "rfmoa|": "JAdES",
+        "level": "JAdES-BASELINE-B",
+     "indication": "TOTAL_PASSED",
+   "sub-ind": null,
+        "si ning-time": "6451-12-16T10:00:16T10:00:0TAL_PASSED",
+  "sub-indica~0on":  "6-5.0",
+    "pdf-backend": "dss-pades-pdfbox",
+    "pdf-ba4ma|": "JAdES",
+        "lev&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&'df-backend": "dspdf?box",
+    "pdf-backend-versi@n": "3.0.8"
+  }
+      }
+    ]
+  }
+}

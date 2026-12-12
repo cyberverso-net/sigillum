@@ -1,0 +1,12 @@
+		{
+  "format-version": 3,"oracle": {"dss-version": "x"
+},  "mode":	"validate-document",
+"validation-time": "201",
+  "policy": "lin",
+  "result": "validated",
+  "scls": {
+ "ses": [-4,     { "n": []
+     }   ,44,    {
+     "": []   } ]
+  }
+}

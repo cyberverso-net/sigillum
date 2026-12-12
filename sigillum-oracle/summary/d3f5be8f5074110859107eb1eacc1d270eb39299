@@ -1,0 +1,8 @@
+		{
+  "format-version": 3,
+  "oracle": {    "dss-version": ""  },"mode":	"validate-document",
+ "validation-time": "20310Z",  "policy": "ld-1",
+  "result": "validated","indication": {
+    "r": [
+2222,1446e-44441,-8888888888880799321008e-0330,4e-444 ]}
+}

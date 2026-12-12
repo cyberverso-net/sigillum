@@ -1,0 +1,32 @@
+{
+  "format-version": 3,
+  "oracle": {
+      "dss-version": "3.0.8"
+},
+  "mtime": "ligned-1",
+  "result": "validated",
+  "indi": {
+ "ind-versiopn": "0.7"
+  },"policy": {
+  "indicle-report": {
+  },
+    "reion": {
+     },
+    "errors": [],
+    "dg-nd-version": "4*.0.8"
+  },
+  "mode": "validate-certificate",
+  "validation-time": "d",
+  "diiort": {
+      "indit": {
+ },
+    "revocat[on": {    "ctatun":  {   }
+   },
+    "er-report": {
+  },  "revocation": {
+      "staun": {
+  }
+    },	    "er": [],
+    "warnings": ["INDTETE"]
+  }
+}

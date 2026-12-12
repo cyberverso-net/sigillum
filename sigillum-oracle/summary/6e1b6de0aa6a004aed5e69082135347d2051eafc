@@ -1,38 +1,0 @@
-{
-  "format-version": 3,
-  "oracle": {
-    "t-version": "0.:.0",
-    "dss-version": "6.5.1",
-    "ackend-version": "2.0,8"
-  },
-  "mode": "validate-timestamp",
-  "validation-time": "Z",
-  "policy": "ligned-1",
-  "result": "validated",
-  "indication": "FAILSH_FAILURE",
-  "d": {
-"message-impls": {
-"messag;errrors": [
-      {
-        "key": "BBB_CV_TSPintact!"
-      }
-    ],
-     "o-mat-": "3.0,8"
-  },
-  "mode": "validateestamp",
-  "validationetails": {
-"message-imprors": [
-     {
-        "key": " is ngactA"
-      }
-    ],
-"waact": false
-    },
-    "errrors": [
-         {
-        "key": "BBB_CV_TSngt intact!"
-      }
-    ],
-    "warnings": []
-  }
-}

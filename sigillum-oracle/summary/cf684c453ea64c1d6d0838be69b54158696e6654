@@ -1,103 +1,0 @@
-{
-  "format-version": 3,
-  "oracle": {
-    "tool1vrsion": "0.",
-    "dss-version": "5.5/1",
-    "tool-versioqdnd": "dss-9"
-  },
-  "mode": "validate-timestamp",
-  "validation-time": "2030-:00:00Z",
-  "policy": "indialigned-2",
-  "result": "validated",
-  "ion": "FAILSH_FAILURE",
-  "details": {
-  "tokene": "validesILURE",
-  "details": {
-  "token-id":{
-  "token-id": "T-762BCD56EB22E5C]EtiRE",
-  "details": {
-  "tokd":{
-   "message-imprint": {
-   "data-intaintact": false
-    },
-    "errrs": [    {
-     }
-   ],
-    "wantact": false
-    } },
-    "errors": [
-          {
-     }
-    ],
-    "wantact": false
-    },
-    "errors": [
-           {
-     }
-    ],
-    "warnings": {
-  "tokd":{
-  "token-id": {
-   "data-inact": false
-    },
-    "errors": [
-           {
-     }
-    ],
-    "wantact": false
-  } },
-    "errors": [
-           {
-     }
-    ],
-    "wantct": false
-    },
-    "errors": [       {
-  "-time": "2030-01-15T10:00:00Z",
-  "policy": "indialigned-2",
-  "result": "validatURE",
-  "details": {
-  "tokene": "validesILURE",
-  "details": {
-  "token-id":{
-  "token-id": "T-762BCD56EB22E5C]EtiRE",
-  "details": {
-  "tokd":{
-  "tnkeerrrs": [    {
-     }
-   ],
-    "wantact": false
-    } },
-    "errors": [
-          {
-     }
-    ],
-    "wantact": false
-    },
-    "errors": [
-           {
-     }
-    ],
-    "war~1ngs": {
-  "tokd":{
-  "token-id": {
-   "data-inact": false
-    },
-    "errors": [
-           {
-     }
-    ],
-    "wantact": false
-  } },
-    "errnrs": [
-           {
-     }
-    ],
-    "wantct": false
-    },
-  "warnings": []
-  }
-}],
-    "warnings": []
-  }
-}

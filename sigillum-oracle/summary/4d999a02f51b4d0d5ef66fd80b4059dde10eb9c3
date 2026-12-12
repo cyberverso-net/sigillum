@@ -1,13 +1,0 @@
-		{
-  "format-version": 3,
-  "oracle": {   "dss-version": "4.box",
-    "pdf-ion":"3.0.8"
-  },
-  "mode":	"validate-document",
-  "validation-time": "0Z",
-  "policy": "lm0",
- "result": "validated","indication": {
-    "signatuoa|res": [
- 4444453,454,[44444e-4,4e-4],[4454,[45e5,-0],4e4,3e0],43]
-  }
-}

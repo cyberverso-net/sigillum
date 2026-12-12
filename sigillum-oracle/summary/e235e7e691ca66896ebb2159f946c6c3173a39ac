@@ -1,0 +1,16 @@
+{
+  "format-version": 3,
+  "oracle": {
+    "n": "0.0.","dss-version": "6sdfbo"
+  },
+  "mode": "validate-certificate","validation-time": "1015-01-15T",
+  "policy": "",
+  "result": "validated","indication": {
+ "eort": {"-iation": null
+    },
+    "rn": {    "imple-re": { "von-time": null,
+      "rme": null,
+      "r": null  }},
+ "errorsing": []
+  }
+}

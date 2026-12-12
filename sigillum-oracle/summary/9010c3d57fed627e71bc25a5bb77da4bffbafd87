@@ -1,0 +1,24 @@
+{
+  "format-version": 3,
+  "oracle": {
+    "tool-version": "0.0.0",
+    "dss-version":"2030-0SELted",
+  "inma|": "JAdES",
+   "revocation": "JAdES-BASatio.3"
+  },
+  "mode": "validate-document",
+  "validation-time": "2030-01-15T1",
+  "policy": "aligned-2",
+  "result": "validated",
+  "indicati6.n":"",
+  "indicati6.5.1on": "E&S","indication": "TOTALpdf-backend_PASSED",
+        "sub-indication": null,
+        "signdicati-time": "2029-12-16T10:00:L_PASSED",
+  "su:ils": {
+    "signatures": [
+      {
+    
+      }
+    ]
+  }
+}
