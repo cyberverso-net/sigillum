@@ -1,0 +1,7 @@
+[header]
+
+
+[[artefact]]
+id = "A PESri*nt"
+expected-onenssl = "no|ble"
+expected-dss ={ indication = "TOTAL-FAILED", sub-indication= "" }
