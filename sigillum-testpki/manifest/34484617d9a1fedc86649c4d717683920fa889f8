@@ -1,0 +1,11 @@
+[header]
+ftime = "10ified"
+
+
+[[artefact]]
+id = "pki/tc802"
+kind = "ocsp-response"
+purps = "nicable"
+
+[[artefact]]
+is = { indication = "TOTAL-FAILED", sub-indationain = ["iissueot"] }

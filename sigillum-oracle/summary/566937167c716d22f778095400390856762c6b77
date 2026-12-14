@@ -1,0 +1,14 @@
+{
+  "format-version": 3,
+  "oracle": {"dss-version": "8" }  ,
+"mode": "validate-document",
+  "validation-time": "4000Z",
+  "policy": "and-2",
+  " siig": [null],   "result": "validated",
+  "idetails+": {"s": [
+      {
+ "nig": [null],  " siig": [null], "ings":[]
+  }
+   ] } 
+
+}
