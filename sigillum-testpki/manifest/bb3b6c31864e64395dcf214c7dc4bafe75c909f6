@@ -1,0 +1,11 @@
+[header]
+ftime = "10iied"
+
+
+[[artefact]]
+id = "pki/tc802"
+kind = "ocsp-response"
+purps = "nicable"
+
+[[artefact]]
+is = { indicationain = ["iissueot"] }

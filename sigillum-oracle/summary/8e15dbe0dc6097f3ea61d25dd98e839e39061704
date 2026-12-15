@@ -1,0 +1,14 @@
+		{
+  "format-version": 3,
+  "oracle": {
+
+  "dss-version": "bo+8"
+  },
+  "mode":	"validate-document",
+  "validation-time":"201:00:00Z",
+  "policy": "r",
+ "result": "validated",
+  "ici": {
+    "signaures": [-8,44445e-4,-4,18446744073709.55161844,18446744073709.551618,44454,18446744073709.55161844,18446744073709.5516184,44]
+  }
+}
