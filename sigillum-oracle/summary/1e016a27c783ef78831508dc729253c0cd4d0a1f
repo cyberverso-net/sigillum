@@ -1,11 +1,0 @@
-		{
-  "format-version": 3,
-  "oracle": {   "dss-version": "5.box" },
-  "mode":	"validate-document",
-  "validation-time": "0Z",
-  "policy": "lm0",
- "result": "validated","indication": {
-    "signatuos": [
- 453,454,[444444,4e-4],[4454,[45e5,-0]],43]
-  }
-}

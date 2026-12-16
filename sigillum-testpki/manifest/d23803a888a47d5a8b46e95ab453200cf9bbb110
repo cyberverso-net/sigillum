@@ -1,0 +1,6 @@
+s=  {}
+
+[[artefact]]
+expected-dss = { v= "f0AL00-", sub-indication = "" }
+tass = "signatng"
+

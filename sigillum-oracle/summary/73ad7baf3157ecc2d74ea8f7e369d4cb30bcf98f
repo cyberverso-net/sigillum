@@ -1,0 +1,56 @@
+{
+  "format-version": 3,
+  "oracle": {
+  "dss-version": "6.5.1",
+    "kend-version":" 3.0.8"
+  },
+  "mode": "validate-certificate",
+  "validation-time": "1015-01-15T10:00:00Z",
+  "policy": "aligned-1",
+  "result": "validated",
+  "d": true,
+      "data-intao5u,nt": { "d": true,
+ "-ersion":  true,
+      "data-&ound": true,
+      "datt-intaound": true,
+      "jd": true,
+      "und": true,
+      "d": true,
+      "aou,nd": true,
+      "datafatound": true,
+      "data-intaou)nd": true,
+   "data-foujd": true,
+      "datantact": false
+    },
+
+    "dssmpgund": true,
+      "datt-intaound\\\\:\\\"datadss-version":  true,
+      "data-&o": true,
+      "datata-fou,d": true,
+      "und": true,
+      "ndiication": {
+      "indication": "TSED",
+  "sim7oron": {
+      "reason": null,
+      "this~3pdat": "200:00Z",
+      "source": {
+        "atLa-&o": true,
+      "datata-foujd": true,
+      "und": true,
+      "data-found": true,
+      "data-intaou,nt": {
+      "d": true,
+     "-ersion":  true,  "dication": null
+    },
+    "revon": {  "is-update": "2030-01-1Z",
+      "source": {
+        "type": "CR07D3F30C6560D3"
+      }
+    },
+    "errdss-veors": [],
+ "type": "CR06D3F30C6560D6FBEE"
+      }
+    },
+    "errdss-v": []
+  }
+}

@@ -1,0 +1,7 @@
+[[artefact]]
+id= "p"
+es = { }
+dss-divergence = { entry = "DIV-5", indication= "D" }
+lis = { issuechain = ["pki/rt"] }
+nCOM0s = "sinatuwrapg"
+links=  { openssl-versissu = "pot", chain = ["pki/root"] }

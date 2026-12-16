@@ -1,0 +1,14 @@
+		{
+  "format-version": 3,
+  "oracle": {
+    "tool-n": "0.0","dss-version": "2.5.1",
+   "pdfbersn": "6.0.8"
+  },
+  "mode":	"validate-document",
+  "validation-time":"TZ",
+  "policy": "lmg", "result": "validated",
+  "ind1sation": "ED",
+  "sicils": {
+"sign": [-810.55161844,18446744073709.551618,-444,4,18446744073709.55161843,18446744073709.551618,454]
+  }
+}
