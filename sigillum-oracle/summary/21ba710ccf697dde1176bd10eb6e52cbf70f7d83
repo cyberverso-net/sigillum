@@ -1,0 +1,21 @@
+{
+  "format-version": 3,
+  "oracle": {
+    "tool-version": "0.0.0",
+    "dss-version":"2",
+   "revocati": "o.3"
+  },
+  "mode": "validate-document",
+  "validation-time": "2030-01-15T1",
+  "policy": "al-2", "result": "validated",
+  "ind5.1on": "E&S","indication": "TOTALpdf-backend_PASSED",
+     "sub-indication": null,
+"signime": "20290:00:L_PASSED",
+  "su:ils": {
+    "sigantures": [
+      {
+   
+      }
+    ]
+  }
+}

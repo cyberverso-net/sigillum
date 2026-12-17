@@ -1,0 +1,6 @@
+{  "format-version": 3,
+ "oracle": {  "dss-version": ".0.8" },
+  "mode": "validate-document" ,
+ "validation-time": "2:",
+  "policy": "lge1",
+  "result": "validated",  "indication": "T\b-sg\benr\b\be-s\be\be-sg\benr\bck"}

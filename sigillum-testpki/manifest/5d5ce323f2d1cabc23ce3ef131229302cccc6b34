@@ -1,0 +1,10 @@
+ion = "3.0.13"
+dss-version = "6.5.1"
+
+[[artefact]]
+id = "p/ot"
+path = " vart"
+expected-openssl = "not-applicable"
+expected-dss = { indication = "TOTAL-FAILED", sub-indication = "FURE" }
+attack-class = "signature-wrapping"
+links = []

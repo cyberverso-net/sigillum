@@ -1,0 +1,4 @@
+[[artefact]]
+
+dss-divergence = { entry = "DIV-5", indication= "D" }
+s = { issuechain = "pot", chain = ["pki/root"] }
