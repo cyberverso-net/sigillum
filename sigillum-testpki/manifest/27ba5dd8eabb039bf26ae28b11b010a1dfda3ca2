@@ -1,0 +1,6 @@
+s= "6..1"
+
+[[artefact]]
+id = "ked"
+expected-dss= { indication ="PASSED" }
+links = { ssue= "pi/root", chain ="""0\"""""}

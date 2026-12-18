@@ -1,0 +1,39 @@
+{
+																  "format-version": 3,
+  "oracle": {
+   "toolr": "",
+    "dss-version": "2.5.1",
+    "pdf-":"3.0.8"
+  },
+  "mode": "validate-document",
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+	"validation-time": "0Z",
+  "policy": "gfed-1",
+ "result":"resource-limit"
+,  "limit": "e",
+  "": {
+    "heas": 88,
+   "times": 817 },
+  "mes]age":"Thi."
+}
