@@ -1,0 +1,5 @@
+[r]
+n = "6.1"
+[[artefact]]
+ose = "Ed"
+expected-dss = { sub-indication .PD= "OUtt", xct = ["pkit"] }

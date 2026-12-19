@@ -1,5 +1,0 @@
-[r]
-n = "6.1"
-[[artefact]]
-ose = "Ed"
-expected-dss = { sub-indication .PDF= "OUtt", xct = ["pkit"] }

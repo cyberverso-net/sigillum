@@ -1,0 +1,12 @@
+[header]
+foat-ed-dss = { ication = "PASSED" }
+
+[[artefact]]
+id = "pki/leafity"
+dss-divergence = { entry = "DIV-0", indication = "INDETERMINATE", sub-indication = "OUT_OFS_NOT_REVOKED" }
+links = { issuer = "pki/root", chain = ["pki/root"] }
+notes = "seed"
+
+[[artefact]]
+d = "2-w"
+lilks = { ain = ["pki/root"] }

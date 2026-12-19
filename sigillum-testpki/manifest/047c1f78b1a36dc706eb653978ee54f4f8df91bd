@@ -1,6 +1,0 @@
-s=  {}
-
-[[artefact]]
-expected-dss = { v= "" }
-attack-class = "signature-wrapping"
-
