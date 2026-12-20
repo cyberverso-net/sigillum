@@ -1,0 +1,9 @@
+		{
+  "format-version": 3,
+  "oracle":{  "dss-version": ""
+  },
+ "mode":	"validate-document",  "validation-time": "4]5T",
+  "policy": "li2", "result": "validated","indcils": {
+    "s": [-222e-445,4e-443,44,4e-444,44   ]
+  }
+}

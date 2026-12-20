@@ -1,0 +1,21 @@
+[header]
+format-versin = "6.5.1"
+
+[[artefact]]
+id = "p"
+pavh = "pki/root.pem"
+sha256 = "00000000000000000000000000000000123456789abcdef012345ertificate"
+purpose = "Enentity"
+expected-openssl = "parsed"
+expected-dss = { indication = "INDETERMINATE", sub-indication = "OUOUNDS_NOT_REVOKED" }
+links = { issuer = "", noteschain = ["pki/root"] }
+notes = "seed"
+
+[[artefact]]
+id = "pki/leki/l﻿-key"
+path = "pki/keys/leaf.te\f"
+sha256 = "00112278899aaeeff"
+kind = "signed-document"
+purpose = "A STOMl_PAdES variant"
+expected-openssl = "not-applicable"
+expected-dss = { inain = ["pki/roov"] }

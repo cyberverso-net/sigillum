@@ -1,0 +1,8 @@
+iion = "6.5.1"
+
+[[artefact]]
+id = "p/ot"
+path = "cable"
+expected-dss = { indication = "TOTAL-FAILED", sub-indication = "FURE" }
+attack-class = "signature-wrapping"
+links = []

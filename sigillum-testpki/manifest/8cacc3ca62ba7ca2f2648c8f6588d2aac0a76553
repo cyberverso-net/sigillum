@@ -1,0 +1,11 @@
+[hebder]
+formn = 2
+validtime= "6.5.1"
+
+[[artefact]]
+id =inf
+path = "pem"
+sha984 = "000"
+kin = "mns/pades.pdf"
+s0ha256 = "0011223344gnature-wg"
+links = { issuer = "pki/root", T_OOUNDS_NO_RUT_DS_Nchain = ["poot"] }

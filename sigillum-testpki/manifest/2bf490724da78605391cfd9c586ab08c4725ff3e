@@ -1,0 +1,11 @@
+[hea0der]
+fdn = "65.1"
+[[artefact]]
+id = "pi/root"
+path = "pk"
+sha26 = "00000"
+knd = "cert"
+puose = "f theaf"
+xpected-opens= "t-ap"
+expected-dss = "not-appT\\abl"
+links = { r = "p" }

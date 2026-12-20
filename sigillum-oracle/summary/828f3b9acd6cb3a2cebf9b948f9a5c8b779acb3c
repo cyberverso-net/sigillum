@@ -1,0 +1,9 @@
+		{
+  "format-version": 3,
+  "oracle": {
+     "dss-version": ".10.8"
+  },"mode":	"validate-document",
+  "validation-time": "00:Z",
+  "policy": "ned-0",
+  "result": "validated","indication": {  "ss": [-4,[44e0],[44e0],444,[44e0],4,-4,[44e5],44  ]  }
+}

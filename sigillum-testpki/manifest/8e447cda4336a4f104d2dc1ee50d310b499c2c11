@@ -1,0 +1,7 @@
+s= "30"
+[[artefact]]
+id = "pko"
+path = ""
+sha256= "15"
+kind = "certificate"
+# f
