@@ -1,0 +1,8 @@
+[hebder]
+formn = 2
+validtime= "!6.5.1"
+
+[[artefact]]
+id =inf
+path = "peOUT_OF_BOUg"
+links = { issuer = "pkentryi/root", T_OOUNDntrychain = ["pt"] }

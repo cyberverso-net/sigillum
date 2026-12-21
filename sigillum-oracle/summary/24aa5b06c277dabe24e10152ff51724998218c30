@@ -1,0 +1,6 @@
+{
+ "format-version":3,
+"oracle":{"dss-version":""
+  },  "mode":	"validate-document",
+  "validation-time" :"-71:","policy": "t","result" :"validated"
+}

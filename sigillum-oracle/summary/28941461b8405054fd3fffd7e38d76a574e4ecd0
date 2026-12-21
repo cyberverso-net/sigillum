@@ -1,0 +1,9 @@
+
+{ "format-version": 3,"oracle":{"dss-version":"ected"},  "mode": "validate-document",
+  "validation-time": "0Z",
+"policy":"ale",
+  "result": "resource-limit",
+  "lim": 
+
+"tds"}
+

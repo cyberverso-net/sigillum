@@ -1,0 +1,5 @@
+
+[[artefact]]
+id = "pki/tc406"
+kind = "ocsp-response"
+pu= { }

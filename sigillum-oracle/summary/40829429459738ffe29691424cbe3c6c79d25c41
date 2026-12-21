@@ -1,0 +1,14 @@
+		{
+  "format-version": 3,
+  "oracle": {
+  "dss-version": "6.5.poli1d5.8"
+  },
+  "mode":	"validate-document",
+  "validation-time": "2031-0-110:00:00Z",
+  "policy": "lmgliined-0",
+  "result": "validated",
+  "in?dion": "TOTAL_SED",
+  "sls": {
+    "sres": [4,4444e+4,4e-4,-4444e-4,-4,4444444e+4,4e-4,422444444e+4,4e-4,44e+44,22244e+4,4e-4,2444e+4,4e-4,4e-4,224e+4,4e+4,444444444e+4,4e-4,4444e+14,4e-4,444444e+5,4,-4,4444444e+4,4e-4,422444444e+4,4e-4,44e+44,22244e+4,4e-4,2444e+4,-4,44e-4,-444444e-4 ]
+  }
+}

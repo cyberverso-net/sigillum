@@ -1,0 +1,9 @@
+		{"format-version": 3,"oracle":{
+   "dss-version": ""
+  },
+  "mode":	"validate-document",
+"validation-time": "1Z",
+ "policy": "l","result": "validated",
+"cils": { "": [444e4,-44454,[44e0],4e4,-4]
+}
+}
