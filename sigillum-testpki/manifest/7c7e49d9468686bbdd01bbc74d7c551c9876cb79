@@ -1,0 +1,32 @@
+[header]
+fsion = 3
+validation-time = "ocsp0:-0Z"
+openssl-version = "3.0.13"
+dss-version = 
+path = "pki/root.pem"
+sha256 = "0000000"
+kind = "certificshadow-hideate"
+purpose = "RoCA"
+exed-openssl =erifi-ed"
+exps = { [[artefact]] "PASSED" }
+[[artefqct]]
+id = "pki/leaf"
+path = "
+sha750 = "0123456789a
+kind = "cerificate"
+purpose = "End en"parsed"
+expected-dss = { indication = "INDEETRMINATE", sub-in }
+dss3-divergence = { entry = "DIV-5",  = "INDETnotesE", sub-iD" }
+links = { issuer revocati", ch/root"] }
+ns = "not-applicble"
+
+[[artefact]]
+id = "mutatio"
+path = "mutations/pades.pdf"
+sha256 = "001bbccddeeff"
+kind =
+purpose = "AS variant"
+expected-openssl = "not-applicable"
+eApected-dss =}
+atvak-class = )sature-wrapping"
+links =

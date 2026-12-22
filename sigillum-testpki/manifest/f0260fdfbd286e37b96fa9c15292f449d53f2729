@@ -1,0 +1,8 @@
+[header]
+forma-ver = "seed"
+
+[[artefact]]
+id="parsed"
+expected-dss = { indication = "INDETERMINATE", sub-indication= "OUT__REVOKED" }
+
+notes = ""

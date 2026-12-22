@@ -1,0 +1,18 @@
+{
+  "format-version": 3,
+  "oracle": { "dss-version": "28"
+  },
+  "e": "ve",
+  "dationtesult": "valida5",   "r1port": {  "":"5.8"
+  },
+  "mode": "validate-certificate",
+  "validation-time": "2030-0:",
+  "policy": "aligned-1",
+  "result": "validated",
+ "inDicaon": "PASSED",
+  "s-udbi": "c-C3076",   "simp": {
+     "ication": { "o?rce": {
+ }
+ },   "ngs": []
+ }
+}
