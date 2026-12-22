@@ -203,7 +203,10 @@ struct Frame {
 /// anchors of the context end a path: a certificate of the context or an
 /// embedded certificate is never trusted, even when it is self-signed
 /// (threat K1). A certificate given more than once, by identical DER, is
-/// one candidate, of its first source.
+/// one candidate, of its first source. A certificate is never a candidate
+/// issuer of itself, by identical DER, even when it is self-signed and
+/// also among the candidates, as a target that the signed object also
+/// carries: a path holds each certificate once (RFC 5280, section 6.1).
 ///
 /// Every path made only of certificates that the caller supplied, the
 /// trust anchors and the certificates of the context, is given before
@@ -407,16 +410,20 @@ struct Frame {
 ///     21 units for 1, 2, 3 and 5 intermediates, up to 256 certificates;
 ///   - with true intermediates embedded after the copies, the case of
 ///     residual risk 12 of `docs/design/threat-model.md`, the first path
-///     costs 2 × `n` + 5 units: never beyond the default bound at the
-///     default of 256 certificates, and beyond the largest bound of 4096
-///     units from `n` = 2046, 4093 certificates. With two intermediates
-///     or more it costs `n` × `n` + 3 × `n` + 9 units: beyond the default
-///     bound of 1024 units from `n` = 31, 64 certificates, and beyond the
-///     largest from `n` = 63, 128 certificates;
+///     costs 2 × `n` + 5 units with one intermediate: never beyond the
+///     default bound at the default of 256 certificates, and beyond the
+///     largest bound of 4096 units from `n` = 2046, 4093 certificates.
+///     With two intermediates it costs `n` × `n` + 3 × `n` + 9 units:
+///     beyond the default bound of 1024 units from `n` = 31, 64
+///     certificates, and beyond the largest from `n` = 63, 128
+///     certificates. With three it costs `n` × `n` + 4 × `n` + 13 units:
+///     beyond the default bound from `n` = 30, 63 certificates, and beyond
+///     the largest from `n` = 62, 127 certificates. Each further
+///     intermediate costs more, so these thresholds do not rise;
 ///   - giving every path after the first, the copies included, costs
-///     about `n` × `n` units: beyond the default bound from `n` = 26 and
-///     beyond the largest from `n` = 58. After a path of the context, the
-///     search then ends with
+///     more than `n` × `n` units: beyond the default bound from `n` = 26
+///     and beyond the largest from `n` = 58. After a path of the context,
+///     the search then ends with
 ///     [`embedded_search_incomplete`](Self::embedded_search_incomplete)
 ///     set rather than a refusal.
 /// - The signature of a certificate is verified, and counted, once for
@@ -431,11 +438,14 @@ struct Frame {
 /// # Record
 ///
 /// [`issuers_not_found`](Self::issuers_not_found) gives each certificate
-/// reached for which no issuer was found, in the order first searched:
-/// no candidate with an equal name
+/// reached for which no issuer was found: no candidate with an equal name
 /// whose key verifies its signature or whose verification is not
 /// supported. Its issuer can then be requested through its authority
-/// information access extension (RFC 5280, section 4.2.2.1).
+/// information access extension (RFC 5280, section 4.2.2.1). The
+/// certificates come in the order first searched, except those for
+/// which a candidate of an equal name, other than the certificate
+/// itself, is not a CA and no issuer was found, which come after the
+/// others, when the search ends.
 /// [`issuers_refused`](Self::issuers_refused) gives those of them for
 /// which the verification refused the key of a candidate with an equal
 /// name, or the signature value, so that validation can report the
@@ -461,7 +471,8 @@ struct Frame {
 /// [`issuers_not_supported`](Self::issuers_not_supported) and
 /// [`issuers_not_ca`](Self::issuers_not_ca) are filled when the search
 /// ends, as is [`issuers_not_found`](Self::issuers_not_found) for a
-/// certificate whose candidates of an equal name are all not CAs. Every
+/// certificate for which no issuer was found and a candidate of an equal
+/// name, other than the certificate itself, is not a CA. Every
 /// record is complete once [`next_path`](Self::next_path) has returned
 /// `None`, except as
 /// [`embedded_search_incomplete`](Self::embedded_search_incomplete)
@@ -1174,8 +1185,9 @@ impl CertificationPaths {
                 self.check_not_ca(node)?;
             }
         }
-        // A certificate whose candidates of an equal name are all not CAs,
-        // none of whose keys verifies it, is missing its issuer.
+        // A certificate without an issuer, with a candidate of an equal
+        // name other than itself that is not a CA, none of whose keys
+        // verifies it, is missing its issuer.
         for (node, refused) in std::mem::take(&mut self.pending_not_ca) {
             if !self.not_ca.contains(&node) {
                 self.missing.push(node);
@@ -1196,7 +1208,7 @@ impl CertificationPaths {
             return Ok(());
         }
         for index in self.name_matches_of(node).equal {
-            if self.may_issue(index) {
+            if Self::is_itself(node, index) || self.may_issue(index) {
                 continue;
             }
             if matches!(
@@ -1222,6 +1234,22 @@ impl CertificationPaths {
                     .certificate
                     .basic_constraints()
                     .is_some_and(|constraints| constraints.is_ca()))
+    }
+
+    /// Whether the candidate `index` is the certificate of `node` itself,
+    /// by identical DER. A path holds each certificate once (RFC 5280,
+    /// section 6.1), so a certificate is never a candidate issuer of
+    /// itself, even when it is self-signed and also among the candidates,
+    /// as a target that the signed object also carries.
+    ///
+    /// The candidates are distinct by DER, as [`Self::new`] keeps one of
+    /// each, and the target is the candidate of identical DER when there
+    /// is one (`root`), so the comparison is one of positions and costs
+    /// no work that the bound would have to count. Two encodings of one
+    /// certificate, such as two signatures over the same
+    /// `tbsCertificate`, are two certificates.
+    fn is_itself(node: usize, index: usize) -> bool {
+        node == index
     }
 
     /// Records each certificate that a path of the second pass reaches
@@ -1312,10 +1340,19 @@ impl CertificationPaths {
     }
 
     /// Returns the certificates that the search reached and for which no
-    /// issuer was found, each once, in the order first searched, so that
-    /// their issuers can be requested through authority information
-    /// access (RFC 5280, section 4.2.2.1). A certificate whose candidates
-    /// with an equal name all failed the signature check is among them.
+    /// issuer was found, each once, so that their issuers can be requested
+    /// through authority information access (RFC 5280, section 4.2.2.1).
+    /// A certificate whose candidates with an equal name all failed the
+    /// signature check is among them. They come in the order first
+    /// searched, except a certificate for which no issuer was found and a
+    /// candidate with an equal name, other than the certificate itself,
+    /// is not a CA (RFC 5280, section 4.2.1.9): whether it is here or in
+    /// [`issuers_not_ca`](Self::issuers_not_ca) is decided when the search
+    /// ends, so such certificates come after the others, in the order
+    /// first searched among themselves. When the search through embedded
+    /// certificates is incomplete
+    /// ([`embedded_search_incomplete`](Self::embedded_search_incomplete)),
+    /// it is not decided, and they are absent.
     #[must_use]
     pub fn issuers_not_found(&self) -> Vec<&Certificate> {
         self.missing
@@ -1385,8 +1422,10 @@ impl CertificationPaths {
     /// [`issuers_not_supported`](Self::issuers_not_supported) and
     /// [`issuers_not_ca`](Self::issuers_not_ca), may lack certificates
     /// that only the embedded search would have reached; a certificate
-    /// whose only candidates of an equal name are not CAs is then in none
-    /// of them nor in [`issuers_not_found`](Self::issuers_not_found).
+    /// for which no issuer was found and a candidate of an equal name,
+    /// other than the certificate itself, is not a CA is then in none of
+    /// them nor in
+    /// [`issuers_not_found`](Self::issuers_not_found).
     #[must_use]
     pub const fn embedded_search_incomplete(&self) -> bool {
         self.embedded_search_incomplete
@@ -1542,7 +1581,10 @@ impl CertificationPaths {
     /// comparison excluded one.
     fn issuers_of(&mut self, node: usize) -> Result<Vec<Issuer>, Error> {
         let matches = self.name_matches_of(node);
-        let not_ca = matches.equal.iter().any(|&index| !self.may_issue(index));
+        let not_ca = matches
+            .equal
+            .iter()
+            .any(|&index| !Self::is_itself(node, index) && !self.may_issue(index));
         let (issuers, refused) = self.ranked(node, matches.equal)?;
         if issuers.is_empty() {
             if not_ca {
@@ -1563,10 +1605,11 @@ impl CertificationPaths {
     fn ranked(&mut self, node: usize, equal: Vec<usize>) -> Result<(Vec<Issuer>, bool), Error> {
         let mut ranked = Vec::new();
         let mut refused = false;
-        // A candidate that is not a CA is left out before any verification.
+        // The certificate itself, and a candidate that is not a CA, are
+        // left out before any verification.
         let equal: Vec<usize> = equal
             .into_iter()
-            .filter(|&index| self.may_issue(index))
+            .filter(|&index| !Self::is_itself(node, index) && self.may_issue(index))
             .collect();
         for index in equal {
             let signature = self.checked_signature(node, index)?;
@@ -1606,6 +1649,9 @@ impl CertificationPaths {
         }
         self.undetermined_checked[node] = true;
         for index in self.name_matches_of(node).undetermined {
+            if Self::is_itself(node, index) {
+                continue;
+            }
             if matches!(
                 self.checked_signature(node, index)?,
                 Signature::Verified | Signature::NotSupported
