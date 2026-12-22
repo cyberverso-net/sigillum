@@ -485,6 +485,70 @@ fn ecdsa_verifies_every_digest_on_every_curve_in_both_point_forms() -> TestResul
     Ok(())
 }
 
+/// The longest digest that ECDSA verification may be given, in octets.
+///
+/// FIPS 186-5, section 6.4.2, step 3, and the bits2int transform of
+/// RFC 6979, section 2.3.2, keep the leftmost bits of a digest longer than
+/// the order of the curve. `ecdsa` 0.17.0 and `p521` 0.14.0 kept the low
+/// bits of a prehash of 66 octets or more on P-521 instead
+/// (RUSTSEC-2026-0662). Every digest that sigillum admits for ECDSA has 64
+/// octets at most, so none reaches that conversion, whatever the release.
+const LONGEST_ECDSA_PREHASH: usize = 64;
+
+#[test]
+fn ecdsa_is_given_64_octets_at_most_and_refused_digests_never_reach_it() -> TestResult {
+    let data = b"data to be signed";
+    let (admitted, refused): (Vec<_>, Vec<_>) = identifier::recognised_digests()
+        .into_iter()
+        .partition(|digest| S::Ecdsa(*digest).is_supported());
+    assert!(!admitted.is_empty(), "no digest is admitted for ECDSA");
+    assert!(refused.contains(&D::Excluded(crate::ExcludedDigest::Shake256)));
+    let limits = Limits::new();
+    for curve in CURVES {
+        let (der, sign) = ecdsa_key(curve, false);
+        let key = PublicKey::from_der(&der, &limits)?;
+        for &digest in &admitted {
+            // The value that verification is given.
+            let prehash = provider::ecdsa_prehash(digest, data)?;
+            assert!(
+                prehash.len() <= LONGEST_ECDSA_PREHASH,
+                "{curve:?} {digest:?}: {} octets",
+                prehash.len()
+            );
+            // A value signed over that prehash verifies, so it is the one
+            // that verification uses.
+            let signature = sign(&prehash);
+            assert_eq!(
+                verify(S::Ecdsa(digest), &der, data, &signature),
+                None,
+                "{curve:?} {digest:?}"
+            );
+        }
+        // A value that verifies with SHA-256, so that only the digest
+        // can refuse it.
+        let signature = sign(&D::Sha256.digest(data)?);
+        let (r, s) = read_ecdsa_value(&signature, &limits)?;
+        for &digest in &refused {
+            assert_eq!(
+                kind(provider::ecdsa_prehash(digest, data)),
+                Some(ErrorKind::NotSupported),
+                "{curve:?} {digest:?}"
+            );
+            assert_eq!(
+                kind(provider::verify_ecdsa(&key.key, digest, data, r, s)),
+                Some(ErrorKind::NotSupported),
+                "{curve:?} {digest:?}"
+            );
+            assert_eq!(
+                verify(S::Ecdsa(digest), &der, data, &signature),
+                Some(ErrorKind::NotSupported),
+                "{curve:?} {digest:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
 /// The DER of an `Ecdsa-Sig-Value` from the contents of its two INTEGERs.
 fn ecdsa_value(r: &[u8], s: &[u8]) -> Vec<u8> {
     let mut contents = tlv(0x02, r);

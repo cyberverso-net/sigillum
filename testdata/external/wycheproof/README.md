@@ -18,12 +18,14 @@ The tests of `crates/sigillum-pki/tests/signature.rs` read them to check `Signat
 | `ecdsa_secp256r1_sha256_test.json` | ECDSA on P-256 with SHA-256, DER values | `182db4f3e230f6f9fa9f800d2a614dede30284b8e8438bbfe1171905402e9332` |
 | `ecdsa_secp384r1_sha384_test.json` | ECDSA on P-384 with SHA-384, DER values | `8a5b3ae1760975143414811f13588c24d951d9d8c904195087ba327591dfe9cc` |
 | `ecdsa_secp521r1_sha512_test.json` | ECDSA on P-521 with SHA-512, DER values | `0fa3bb09a2319242253028b53d555fb8ec2081d891271321205cdaeabb3eef3e` |
+| `ecdsa_secp521r1_sha3_512_test.json` | ECDSA on P-521 with SHA3-512, DER values | `723321d83c00c3558fa248c8fd1e0303fecc033fc840c3c37fc293568da1fa41` |
+| `ecdsa_secp521r1_shake256_test.json` | ECDSA on P-521 with SHAKE256, DER values | `f99346a04acd2b822bff44203cd7dc45e87d535e744377e5dce99ca66c0ac4ad` |
 | `ed25519_test.json` | Ed25519 | `ea80ffebac085e21cb9d3e903e7fa2b448d96702da5b31f061d0b83b430b74b3` |
 | `LICENSE` | The Apache License 2.0 | `58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd` |
 
 The repository has no RSASSA-PSS vectors with SHA-3; the tests use values made with OpenSSL for those, described in `crates/sigillum-pki/tests/signature.rs`.
 
-Each vector is valid, invalid or acceptable. The tests require a valid vector to verify and an invalid one to be refused. For the acceptable ones they require:
+Each vector is valid, invalid or acceptable. The tests require a valid vector to verify and an invalid one to be refused, except in `ecdsa_secp521r1_shake256_test.json`: SHAKE256 is not admitted for ECDSA, so every vector of that file, valid or not, is refused as not supported. For the acceptable ones they require:
 
 - RSA PKCS#1 v1.5, a `DigestInfo` without the NULL parameters (flag `MissingNull`): a signature mismatch, because the encoding is computed with NULL and compared.
 - Ed25519, a public key of small order (flag `SmallOrderPublicKey`): not supported, as ADR-0019 decides.

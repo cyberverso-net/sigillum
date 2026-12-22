@@ -469,6 +469,26 @@ pub(super) const SIGNATURES: &[(&str, SignatureAlgorithm, Parameters)] = &[
     ),
 ];
 
+/// Every digest algorithm that the tables name, on its own or inside a
+/// signature algorithm, once each, so that a test can go through them
+/// all and cover a digest added later without being changed.
+#[cfg(test)]
+pub(crate) fn recognised_digests() -> Vec<DigestAlgorithm> {
+    let inside = SIGNATURES
+        .iter()
+        .filter_map(|(_, algorithm, _)| match algorithm {
+            S::RsaPkcs1v15(digest) | S::RsaPss(digest) | S::Ecdsa(digest) => Some(*digest),
+            S::Ed25519 | S::Excluded(_) => None,
+        });
+    let mut all: Vec<DigestAlgorithm> = Vec::new();
+    for digest in DIGESTS.iter().map(|(_, digest)| *digest).chain(inside) {
+        if !all.contains(&digest) {
+            all.push(digest);
+        }
+    }
+    all
+}
+
 /// An `AlgorithmIdentifier` read from DER, borrowing its input.
 pub(crate) struct Identifier<'a> {
     /// The object identifier of the algorithm.
