@@ -329,7 +329,7 @@ pub(crate) fn verify_ecdsa(
     s: &[u8],
 ) -> Result<bool, Error> {
     use signature::hazmat::PrehashVerifier as _;
-    let hashed = digest.digest(data)?;
+    let hashed = ecdsa_prehash(digest, data)?;
     Ok(match key {
         ProviderKey::P256(key) => scalars::<32>(r, s)
             .and_then(|(r, s)| p256::ecdsa::Signature::from_scalars(r, s).ok())
@@ -342,6 +342,25 @@ pub(crate) fn verify_ecdsa(
             .is_some_and(|signature| key.verify_prehash(&hashed, &signature).is_ok()),
         _ => return Err(Error::new(ErrorKind::InvalidInput, KEY_MISMATCH)),
     })
+}
+
+/// The digest of `data` that [`verify_ecdsa`] gives to the verification of
+/// the `ecdsa` crate, computed before any arithmetic, so that a digest
+/// that sigillum refuses never reaches it.
+///
+/// Every digest admitted has 64 octets at most, fewer than the 66 octets
+/// from which `ecdsa` 0.17.0 and `p521` 0.14.0 converted a P-521 prehash
+/// from its low bits instead of its leftmost bits (RUSTSEC-2026-0662;
+/// FIPS 186-5, section 6.4.2, step 3; RFC 6979, section 2.3.2). The tests
+/// of `crate::key` hold this bound for every digest that
+/// [`SignatureAlgorithm::Ecdsa`] admits.
+///
+/// # Errors
+///
+/// [`ErrorKind::NotSupported`] for SHA-1 and an excluded digest, as
+/// [`DigestAlgorithm::digest`] refuses them.
+pub(crate) fn ecdsa_prehash(digest: DigestAlgorithm, data: &[u8]) -> Result<Vec<u8>, Error> {
+    digest.digest(data)
 }
 
 /// r and s as `N` octets each, big-endian, or `None` if one is longer. An

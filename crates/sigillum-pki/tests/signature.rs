@@ -9,7 +9,8 @@ use std::path::PathBuf;
 use base64ct::{Base64, Encoding};
 use der::{Decode, Encode};
 use sigillum_pki::{
-    DigestAlgorithm, EllipticCurve, ErrorKind, Limits, PublicKey, PublicKeyType, SignatureAlgorithm,
+    DigestAlgorithm, EllipticCurve, ErrorKind, ExcludedDigest, Limits, PublicKey, PublicKeyType,
+    SignatureAlgorithm,
 };
 use x509_cert::Certificate;
 
@@ -444,6 +445,13 @@ fn ecdsa_gives_the_wycheproof_results_on_the_three_curves() -> TestResult {
             232,
             310,
         ),
+        (
+            "ecdsa_secp521r1_sha3_512_test.json",
+            D::Sha3_512,
+            EllipticCurve::P521,
+            232,
+            302,
+        ),
     ];
     for (file, digest, curve, valid, invalid) in cases {
         let counts = run(file, S::Ecdsa(digest), PublicKeyType::Ec(curve), none)?;
@@ -457,6 +465,51 @@ fn ecdsa_gives_the_wycheproof_results_on_the_three_curves() -> TestResult {
             "{file}"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn ecdsa_with_shake256_is_refused_for_every_wycheproof_vector_on_p521() -> TestResult {
+    // SHAKE256 is not admitted for ECDSA, so every vector, valid or not,
+    // is refused as not supported, whatever its key and signature.
+    let file = "ecdsa_secp521r1_shake256_test.json";
+    let algorithm = S::Ecdsa(D::Excluded(ExcludedDigest::Shake256));
+    let text = std::fs::read_to_string(testdata().join("external/wycheproof").join(file))?;
+    let json = Parser::parse(&text)?;
+    let limits = Limits::new();
+    let (mut valid, mut invalid) = (0_u32, 0_u32);
+    for group in json.array("testGroups")? {
+        let key = hex(group.text("publicKeyDer")?)?;
+        let decoded = PublicKey::from_der(&key, &limits).map_err(|e| format!("{file}: {e}"))?;
+        assert_eq!(
+            decoded.key_type().clone(),
+            PublicKeyType::Ec(EllipticCurve::P521),
+            "{file}"
+        );
+        for test in group.array("tests")? {
+            let id = test.number("tcId")?;
+            let message = hex(test.text("msg")?)?;
+            let signature = hex(test.text("sig")?)?;
+            let result = algorithm
+                .verify(&key, &message, &signature, &limits)
+                .err()
+                .map(|error| error.kind());
+            assert_eq!(result, Some(ErrorKind::NotSupported), "{file} {id}");
+            match test.text("result")? {
+                "valid" => valid += 1,
+                "invalid" => invalid += 1,
+                other => return Err(format!("{file} {id}: result {other}").into()),
+            }
+        }
+    }
+    // Valid signatures are refused too: the refusal comes before the key
+    // and the value are read.
+    assert_eq!((valid, invalid), (234, 302), "{file}");
+    assert_eq!(
+        f64::from(valid + invalid),
+        json.number("numberOfTests")?,
+        "{file}"
+    );
     Ok(())
 }
 

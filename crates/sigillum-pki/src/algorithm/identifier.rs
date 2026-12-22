@@ -50,7 +50,7 @@ const NULL: [u8; 2] = [0x05, 0x00];
 
 /// The form of the parameters that an algorithm takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Parameters {
+pub(crate) enum Parameters {
     /// Absent only.
     Absent,
     /// Absent or NULL. Written absent.
@@ -74,7 +74,7 @@ pub(super) enum Parameters {
 /// parameters (RFC 4055, section 2.1; RFC 5754, section 2). SHA-3 takes
 /// absent parameters, "not NULL but absent" (RFC 9688, section 2), except
 /// inside RSASSA-PSS parameters ([`read_digest`]).
-pub(super) const DIGESTS: &[(&str, DigestAlgorithm)] = &[
+pub(crate) const DIGESTS: &[(&str, DigestAlgorithm)] = &[
     ("2.16.840.1.101.3.4.2.1", D::Sha256),
     ("2.16.840.1.101.3.4.2.2", D::Sha384),
     ("2.16.840.1.101.3.4.2.3", D::Sha512),
@@ -131,7 +131,7 @@ const PSS: &str = "1.2.840.113549.1.1.10";
 /// designers of RIPEMD-160 for `rsaSignatureWithripemd160`; the signature
 /// algorithm arc of the NIST Computer Security Objects Register for the
 /// other DSA identifiers, ML-DSA and SLH-DSA.
-pub(super) const SIGNATURES: &[(&str, SignatureAlgorithm, Parameters)] = &[
+pub(crate) const SIGNATURES: &[(&str, SignatureAlgorithm, Parameters)] = &[
     (
         "1.2.840.113549.1.1.11",
         S::RsaPkcs1v15(D::Sha256),
