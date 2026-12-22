@@ -495,10 +495,33 @@ fn ecdsa_verifies_every_digest_on_every_curve_in_both_point_forms() -> TestResul
 /// octets at most, so none reaches that conversion, whatever the release.
 const LONGEST_ECDSA_PREHASH: usize = 64;
 
+/// Every digest algorithm that the tables of the decoder name, on its own
+/// or inside a signature algorithm, once each, so that a test can go
+/// through them all and cover a digest added later without being changed.
+fn recognised_digests() -> Vec<DigestAlgorithm> {
+    let inside = identifier::SIGNATURES
+        .iter()
+        .filter_map(|(_, algorithm, _)| match algorithm {
+            S::RsaPkcs1v15(digest) | S::RsaPss(digest) | S::Ecdsa(digest) => Some(*digest),
+            S::Ed25519 | S::Excluded(_) => None,
+        });
+    let mut all: Vec<DigestAlgorithm> = Vec::new();
+    for digest in identifier::DIGESTS
+        .iter()
+        .map(|(_, digest)| *digest)
+        .chain(inside)
+    {
+        if !all.contains(&digest) {
+            all.push(digest);
+        }
+    }
+    all
+}
+
 #[test]
 fn ecdsa_is_given_64_octets_at_most_and_refused_digests_never_reach_it() -> TestResult {
     let data = b"data to be signed";
-    let (admitted, refused): (Vec<_>, Vec<_>) = identifier::recognised_digests()
+    let (admitted, refused): (Vec<_>, Vec<_>) = recognised_digests()
         .into_iter()
         .partition(|digest| S::Ecdsa(*digest).is_supported());
     assert!(!admitted.is_empty(), "no digest is admitted for ECDSA");
