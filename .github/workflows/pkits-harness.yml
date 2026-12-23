@@ -1,0 +1,61 @@
+name: NIST PKITS harness
+
+# Tests the harness of the NIST Public Key Interoperability Test Suite
+# (PKITS) without the suite: the tests of pkits-fetch.sh, offline, and the
+# lint of the test target pkits_suite, which sets test = false, so that the
+# lint job of ci.yml, with --all-targets, does not reach it. The tests of
+# the harness in crates/sigillum-pki/tests/pkits.rs run in the test job of
+# ci.yml. pkits.yml downloads the suite itself.
+#
+# Runs on the pull requests and pushes to main that change sigillum-pki,
+# the script, this workflow, or what the lint depends on. Not a required
+# check: it has a paths filter. There is no rust-toolchain file to watch:
+# the toolchain is stable, as in ci.yml.
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/scripts/*pkits-fetch*
+      - .github/workflows/pkits-harness.yml
+      - crates/sigillum-pki/**
+      - Cargo.toml
+      - Cargo.lock
+      - clippy.toml
+  pull_request:
+    paths:
+      - .github/scripts/*pkits-fetch*
+      - .github/workflows/pkits-harness.yml
+      - crates/sigillum-pki/**
+      - Cargo.toml
+      - Cargo.lock
+      - clippy.toml
+
+permissions:
+  contents: read
+
+# bash with -o pipefail, so that a command that fails before a pipe fails the step.
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  test:
+    name: Test the PKITS harness
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+          components: clippy
+      - name: Test pkits-fetch.sh
+        run: .github/scripts/test-pkits-fetch.sh
+      - name: Lint the suite target
+        run: cargo clippy --locked -p sigillum-pki --test pkits_suite -- -D warnings
