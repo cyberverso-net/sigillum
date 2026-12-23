@@ -277,17 +277,26 @@ impl Limits {
     /// true path embedded after `n` copies of its first intermediate,
     /// under an issuer name held by `n` certificates of distinct keys, the
     /// case of residual risk 12 of `docs/design/threat-model.md`, costs
-    /// with two intermediates or more `n` × `n` + 3 × `n` + 9 units before
-    /// it is given, beyond this default from `n` = 31 (64 certificates)
-    /// and beyond [`MAXIMUM_PATH_CANDIDATES`](Self::MAXIMUM_PATH_CANDIDATES)
-    /// from `n` = 63 (128 certificates); with one, 2 × `n` + 5 units.
+    /// 2 × `n` + 5 units before it is given with one intermediate. With two
+    /// it costs `n` × `n` + 3 × `n` + 9 units, beyond this default from
+    /// `n` = 31 (64 certificates) and beyond
+    /// [`MAXIMUM_PATH_CANDIDATES`](Self::MAXIMUM_PATH_CANDIDATES) from
+    /// `n` = 63 (128 certificates); with three, `n` × `n` + 4 × `n` + 13
+    /// units, beyond them from `n` = 30 (63 certificates) and `n` = 62
+    /// (127 certificates). Each further intermediate costs more. Giving
+    /// every path after the first costs more than `n` × `n` units.
     pub const DEFAULT_PATH_CANDIDATES: u32 = 1024;
     /// The largest amount of work that can be set: 4096 units. Each unit
     /// is at most one signature verification, and the names of all the
-    /// candidates are compared at most once for each unit, so that the
-    /// work of a search is at most this many verifications and this many
-    /// passes over at most [`MAXIMUM_PATH_CERTIFICATES`](Self::MAXIMUM_PATH_CERTIFICATES)
-    /// certificates and the trust anchors (threat P2).
+    /// candidates are compared at most once for each unit, so that a
+    /// search makes at most this many verifications and this many
+    /// comparisons of the names of at most
+    /// [`MAXIMUM_PATH_CERTIFICATES`](Self::MAXIMUM_PATH_CERTIFICATES)
+    /// certificates and the trust anchors (threat P2). The work not
+    /// counted goes over the issuers of a certificate at most once for
+    /// each number of links and state of the links, and once for each
+    /// issuer taken, as the documentation of
+    /// [`CertificationPaths`](crate::CertificationPaths) says.
     pub const MAXIMUM_PATH_CANDIDATES: u32 = 4096;
     /// The default number of certificates that the search for
     /// certification paths takes from the context and from the signed

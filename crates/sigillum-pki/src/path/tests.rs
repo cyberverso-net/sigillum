@@ -553,9 +553,9 @@ fn anchors_come_only_from_the_trust_anchors_of_the_context() -> TestResult {
     let mut paths =
         CertificationPaths::new(&h.target.decode()?, &[h.ca.der(), h.root.der()], &context)?;
     assert!(all_paths(&mut paths)?.is_empty());
-    // Its issuer is itself, which signs it: an issuer was found, and
-    // never repeated on the path.
-    assert!(paths.issuers_not_found().is_empty());
+    // It signs itself, but a certificate is never its own issuer: it is
+    // the certificate without an issuer.
+    assert_eq!(owned(paths.issuers_not_found()), decoded(&[&h.root])?);
     Ok(())
 }
 
@@ -2536,6 +2536,282 @@ proptest! {
             prop_assert!(undetermined.is_empty());
         }
     }
+}
+
+// ---------------------------------------------------------------------
+// A certificate is never a candidate issuer of itself.
+
+/// Asserts that the search over `embedded` finds no path for `target`
+/// and records it, alone, as a certificate with no issuer.
+fn recorded_without_an_issuer(
+    target: &Issued,
+    embedded: &[Vec<u8>],
+    context: &Context,
+) -> TestResult {
+    let certificate = target.decode()?;
+    let mut paths = CertificationPaths::new(&certificate, embedded, context)?;
+    assert!(all_paths(&mut paths)?.is_empty());
+    assert_eq!(owned(paths.issuers_not_found()), [certificate]);
+    assert!(paths.issuers_not_ca().is_empty());
+    assert!(paths.issuers_undetermined().is_empty());
+    assert!(paths.issuers_not_supported().is_empty());
+    assert!(paths.issuers_refused().is_empty());
+    assert!(!paths.path_length_reached());
+    Ok(())
+}
+
+#[test]
+fn a_target_carried_in_the_signed_object_is_not_its_own_issuer() -> TestResult {
+    // A self-signed target that is not a trust anchor, under an unrelated
+    // anchor. A path holds each certificate once (RFC 5280, section 6.1),
+    // so the target cannot be its own link: carried in the signed object
+    // or not, it has no issuer, whether it is a CA (RFC 5280, section
+    // 4.2.1.9) or not.
+    let anchor = Issued::new("other", "other", 1, 1);
+    let context = validation_context()?.with_trust_anchor(anchor.der());
+    for form in [Form::Ca, Form::NoConstraints] {
+        let target = Issued::new("self", "self", 4, 4).form(form);
+        recorded_without_an_issuer(&target, &[], &context)?;
+        recorded_without_an_issuer(&target, &[target.der()], &context)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_self_signed_root_carried_but_not_trusted_has_no_issuer() -> TestResult {
+    // The signed object carries its whole chain up to a self-signed root
+    // that the caller does not trust: the root is the certificate that
+    // lacks an issuer.
+    let root = Issued::new("root", "root", 1, 1);
+    let ca = Issued::new("root", "ca", 2, 1);
+    let target = Issued::new("ca", "target", 3, 2);
+    let anchor = Issued::new("other", "other", 9, 9);
+    let context = validation_context()?.with_trust_anchor(anchor.der());
+    let mut paths = CertificationPaths::new(&target.decode()?, &ders(&[&ca, &root]), &context)?;
+    assert!(all_paths(&mut paths)?.is_empty());
+    assert_eq!(owned(paths.issuers_not_found()), decoded(&[&root])?);
+    assert!(paths.issuers_not_ca().is_empty());
+    assert!(paths.issuers_undetermined().is_empty());
+    // Carried alone, as the target and in the signed object, likewise.
+    recorded_without_an_issuer(&root, &[root.der()], &context)?;
+    Ok(())
+}
+
+#[test]
+fn a_self_signed_certificate_that_is_not_a_ca_is_not_its_own_issuer() -> TestResult {
+    // The target, self-signed and without basic constraints, is carried
+    // in the signed object beside a CA of its name and key that names an
+    // issuer that nothing holds. The CA is the one without an issuer; the
+    // target, whose own key verifies it, is not recorded as issued by a
+    // certificate that is not a CA (RFC 5280, section 6.1.4 (k)).
+    let target = Issued::new("t", "t", 4, 4).form(Form::NoConstraints);
+    let ca = Issued::new("missing", "t", 4, 9);
+    let anchor = Issued::new("other", "other", 1, 1);
+    let context = validation_context()?.with_trust_anchor(anchor.der());
+    let mut paths = CertificationPaths::new(&target.decode()?, &ders(&[&target, &ca]), &context)?;
+    assert!(all_paths(&mut paths)?.is_empty());
+    assert!(paths.issuers_not_ca().is_empty());
+    assert_eq!(owned(paths.issuers_not_found()), decoded(&[&ca])?);
+    Ok(())
+}
+
+#[test]
+fn a_certificate_is_not_its_own_undetermined_issuer() -> TestResult {
+    // The issuer name and the subject of the target compare undetermined
+    // (ADR-0032, decision 1), and its own key verifies it. Carried in the
+    // signed object, it is still only a certificate with no issuer.
+    let target = Issued::of_names(name("\u{c4} r"), name("\u{e4} r"), 4, 4);
+    let anchor = Issued::new("other", "other", 1, 1);
+    let context = validation_context()?.with_trust_anchor(anchor.der());
+    recorded_without_an_issuer(&target, &[], &context)?;
+    recorded_without_an_issuer(&target, &[target.der()], &context)?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------
+// The links that each pass follows, and the records.
+
+#[test]
+fn a_last_link_whose_verification_is_not_supported_ends_a_path() -> TestResult {
+    // The key of the root is of small order, so the verification of the
+    // CA is not supported: the second pass gives the path, through the
+    // verified link from the target to the CA.
+    let root = Issued::new("root", "root", 1, 1).small_order();
+    let ca = Issued::new("root", "ca", 2, 1);
+    let target = Issued::new("ca", "target", 3, 2);
+    let context = validation_context()?
+        .with_trust_anchor(root.der())
+        .with_certificate(ca.der());
+    let mut paths = CertificationPaths::new(&target.decode()?, &[], &context)?;
+    assert_eq!(all_paths(&mut paths)?, [ders(&[&target, &ca, &root])]);
+    assert!(paths.issuers_not_supported().is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_link_not_supported_from_a_certificate_with_a_verified_path_is_not_followed() -> TestResult {
+    // The CA has a verified path to the root, and a second candidate
+    // issuer of the name of the root, of a key whose verification is not
+    // supported, that names an issuer that nothing holds. Neither pass
+    // follows the link to it, so it is neither searched nor recorded.
+    let h = hierarchy();
+    let weak = Issued::new("missing", "root", 5, 1).small_order();
+    let context = validation_context()?.with_trust_anchor(h.root.der());
+    let mut paths = CertificationPaths::new(&h.target.decode()?, &ders(&[&h.ca, &weak]), &context)?;
+    assert_eq!(all_paths(&mut paths)?, [ders(&[&h.target, &h.ca, &h.root])]);
+    assert!(paths.issuers_not_found().is_empty());
+    assert!(paths.issuers_not_supported().is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_path_through_the_context_and_then_an_embedded_certificate_is_given() -> TestResult {
+    // The CA of the target is in the context and its issuer C too, but
+    // the issuer of C is embedded: the first stage gives no path, and the
+    // second gives the path through the CA of the context, then the one
+    // through an embedded copy of the CA of the same key, both through C.
+    let root = Issued::new("root", "root", 1, 1);
+    let m = Issued::new("root", "m", 30, 1);
+    let c = Issued::new("m", "c", 20, 30);
+    let a = Issued::new("c", "a", 10, 20);
+    let copy = Issued::new("c", "a", 10, 20).serial(2);
+    let target = Issued::new("a", "target", 2, 10);
+    let context = validation_context()?
+        .with_trust_anchor(root.der())
+        .with_certificate(a.der())
+        .with_certificate(c.der());
+    let mut paths = CertificationPaths::new(&target.decode()?, &ders(&[&copy, &m]), &context)?;
+    assert_eq!(
+        all_paths(&mut paths)?,
+        [
+            ders(&[&target, &a, &c, &m, &root]),
+            ders(&[&target, &copy, &c, &m, &root])
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_path_that_fits_the_path_length_does_not_reach_it() -> TestResult {
+    // A path length of two certificates: the target under the root fits.
+    let root = Issued::new("root", "root", 1, 1);
+    let target = Issued::new("root", "target", 3, 1);
+    let limits = Limits::new().with_path_length(2)?;
+    let context = with_limits(limits)?.with_trust_anchor(root.der());
+    let mut paths = CertificationPaths::new(&target.decode()?, &[], &context)?;
+    assert_eq!(all_paths(&mut paths)?, [ders(&[&target, &root])]);
+    assert!(!paths.path_length_reached());
+    // A CA under a name that nothing holds is left out by that length:
+    // it is not searched and not recorded, and leads to no anchor.
+    let ca = Issued::new("missing", "ca", 2, 9);
+    let target = Issued::new("ca", "target", 3, 2);
+    let mut paths = CertificationPaths::new(&target.decode()?, &[ca.der()], &context)?;
+    assert!(all_paths(&mut paths)?.is_empty());
+    assert!(paths.issuers_not_found().is_empty());
+    assert!(!paths.path_length_reached());
+    // Three certificates: the path through the CA fits, and a copy of the
+    // subject and key of the root, which is no anchor and leads nowhere,
+    // is left out without reaching the length.
+    let ca = Issued::new("root", "ca", 2, 1);
+    let copy = Issued::new("missing", "root", 1, 9);
+    let limits = Limits::new().with_path_length(3)?;
+    let context = with_limits(limits)?.with_trust_anchor(root.der());
+    let mut paths = CertificationPaths::new(&target.decode()?, &ders(&[&ca, &copy]), &context)?;
+    assert_eq!(all_paths(&mut paths)?, [ders(&[&target, &ca, &root])]);
+    assert!(!paths.path_length_reached());
+    Ok(())
+}
+
+#[test]
+fn a_second_link_not_supported_is_recorded_within_the_path_length() -> TestResult {
+    // Keys of small order make the links to X, A, U and W not supported.
+    // The target reaches X and A each by one such link. X has U as its
+    // issuer, a second such link, and U reaches the root through V: four
+    // links, within a path of five certificates, so X is recorded. N,
+    // reached by A and a verified link, also has U as its issuer, but five
+    // links do not fit. U, reached only after two such links, is not
+    // recorded, though W, of the name and key of V, would be one more such
+    // link from it.
+    let root = Issued::new("r", "r", 1, 1);
+    let v = Issued::new("r", "v", 8, 1);
+    let w = Issued::new("r", "v", 9, 1).small_order();
+    let u = Issued::new("v", "u", 7, 8).small_order();
+    let x = Issued::new("u", "a", 5, 5).small_order();
+    let a = Issued::new("b", "a", 6, 6).small_order().serial(2);
+    let n = Issued::new("u", "b", 6, 7);
+    let target = Issued::new("a", "target", 2, 3);
+    let limits = Limits::new().with_path_length(5)?;
+    let context = with_limits(limits)?.with_trust_anchor(root.der());
+    // U comes before V and W, so its distance to the root is known only
+    // after those of V and W.
+    let embedded = ders(&[&n, &a, &x, &u, &v, &w]);
+    let mut paths = CertificationPaths::new(&target.decode()?, &embedded, &context)?;
+    assert!(all_paths(&mut paths)?.is_empty());
+    assert_eq!(owned(paths.issuers_not_supported()), decoded(&[&x])?);
+    Ok(())
+}
+
+#[test]
+fn the_work_of_every_path_is_counted_exactly() -> TestResult {
+    // The hierarchy with the CA in the context, all its paths in 28
+    // units: the second stage takes nothing of the context again. One
+    // unit fewer ends the search through embedded certificates.
+    let h = hierarchy();
+    for (work, incomplete) in [(28, false), (27, true)] {
+        let limits = Limits::new().with_path_candidates(work)?;
+        let context = with_limits(limits)?
+            .with_trust_anchor(h.root.der())
+            .with_certificate(h.ca.der());
+        let mut paths = CertificationPaths::new(&h.target.decode()?, &[], &context)?;
+        assert_eq!(all_paths(&mut paths)?, [ders(&[&h.target, &h.ca, &h.root])]);
+        assert_eq!(paths.embedded_search_incomplete(), incomplete);
+    }
+    // Two embedded intermediates, all their paths in 19 units: the second
+    // pass takes no certificate whose only way to the root is verified.
+    let root = Issued::new("root", "root", 1, 1);
+    let ca = Issued::new("root", "ca", 2, 1);
+    let sub = Issued::new("ca", "sub", 3, 2);
+    let target = Issued::new("sub", "target", 4, 3);
+    let limits = Limits::new().with_path_candidates(19)?;
+    let context = with_limits(limits)?.with_trust_anchor(root.der());
+    let embedded = ders(&[&sub, &ca]);
+    let mut paths = CertificationPaths::new(&target.decode()?, &embedded, &context)?;
+    assert_eq!(all_paths(&mut paths)?, [ders(&[&target, &sub, &ca, &root])]);
+    let limits = Limits::new().with_path_candidates(18)?;
+    let context = with_limits(limits)?.with_trust_anchor(root.der());
+    let mut paths = CertificationPaths::new(&target.decode()?, &embedded, &context)?;
+    assert!(paths.next_path()?.is_some());
+    let error = paths.next_path().err();
+    assert_eq!(error.map(|e| e.kind()), Some(ErrorKind::LimitExceeded));
+    Ok(())
+}
+
+#[test]
+fn a_certificate_with_a_verified_path_is_not_taken_again_for_a_link_not_supported() -> TestResult {
+    // X has a verified path through M to A2, and a link to the anchor A1
+    // whose verification is not supported. The second pass does not take
+    // X again for that link, since a verified path was given through it:
+    // every path in 23 units, and one unit fewer reaches the bound.
+    let a2 = Issued::new("a2", "a2", 1, 1);
+    let a1 = Issued::new("a1", "xi", 3, 3).small_order();
+    let m = Issued::new("a2", "xi", 2, 1);
+    let x = Issued::new("xi", "x", 4, 2);
+    let y = Issued::new("x", "y", 5, 4);
+    let target = Issued::new("y", "t", 6, 5);
+    let embedded = ders(&[&y, &x, &m]);
+    for (work, complete) in [(23, true), (22, false)] {
+        let limits = Limits::new().with_path_candidates(work)?;
+        let context = with_limits(limits)?
+            .with_trust_anchor(a2.der())
+            .with_trust_anchor(a1.der());
+        let mut paths = CertificationPaths::new(&target.decode()?, &embedded, &context)?;
+        let result = all_paths(&mut paths);
+        assert_eq!(result.is_ok(), complete, "{work} units");
+        if let Err(error) = result {
+            assert_eq!(error.kind(), ErrorKind::LimitExceeded);
+        }
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------
