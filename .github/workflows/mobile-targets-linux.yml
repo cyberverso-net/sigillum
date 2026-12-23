@@ -1,0 +1,42 @@
+name: Mobile targets on Linux
+
+# Checks the library crates for the iOS and Android targets on an Ubuntu
+# runner. Proposed in #313 as the required check for pull requests in
+# place of the job "Mobile targets" of ci.yml, which checks the same
+# targets on macOS, so that a pull request need not wait for a macOS
+# runner. `cargo check` compiles without linking. At the time of #313, no
+# crate of the library graph for these targets compiled C or called the
+# Apple SDK or the Android NDK in a build script, so neither is installed;
+# a crate that later needs them would make this job fail, not pass.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # The check is proposed as a required check, and the merge queue does
+  # not merge a group until every required check is reported for it.
+  merge_group:
+    types: [checks_requested]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  mobile:
+    name: Mobile targets (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+          targets: aarch64-apple-ios, aarch64-linux-android
+      - run: cargo check --workspace --exclude sigillum-oracle --exclude sigillum-testpki --target aarch64-apple-ios
+      - run: cargo check --workspace --exclude sigillum-oracle --exclude sigillum-testpki --target aarch64-linux-android
