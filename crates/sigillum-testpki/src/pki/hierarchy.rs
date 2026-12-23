@@ -9,6 +9,10 @@
 //! One end-entity certificate per family is revoked before the planned
 //! signing time, and one ECDSA certificate after it. The CRLs of
 //! [`super::crl`] record these revocations.
+//!
+//! A name-constrained CA, `ca-name-constraints`, issues two end entities:
+//! one whose names are all within its name constraints and one whose
+//! names all violate them (RFC 5280, section 4.2.1.10).
 
 use time::{Duration, OffsetDateTime};
 use x509_cert::ext::pkix::crl::CrlReason;
@@ -53,6 +57,20 @@ pub enum Role {
     TimeStamping,
     /// A delegated OCSP responder.
     OcspSigning,
+    /// A CA that issues end-entity certificates, with the critical name
+    /// constraints of [`super::issue::name_constraints`] (RFC 5280,
+    /// section 4.2.1.10).
+    NameConstrainedCa,
+    /// An end-entity signing certificate, with the `nonRepudiation` key
+    /// usage, whose subject alternative names,
+    /// [`super::issue::WITHIN_NAME_CONSTRAINTS`], and subject are within the
+    /// name constraints of its issuer.
+    SignerWithinNameConstraints,
+    /// An end-entity signing certificate, with the `nonRepudiation` key
+    /// usage, whose subject alternative names,
+    /// [`super::issue::OUTSIDE_NAME_CONSTRAINTS`], and subject violate the
+    /// name constraints of its issuer.
+    SignerOutsideNameConstraints,
 }
 
 /// The string type of the common name in the subject of a certificate.
@@ -309,6 +327,18 @@ const PASSED: ExpectedDss = ExpectedDss {
     sub_indication: None,
 };
 
+/// DIV-21 of `docs/design/divergences.md`: for
+/// `pki/signer-outside-name-constraints`, whose names violate the name
+/// constraints of its CA, DSS 6.5.1 is predicted to give PASSED, with a
+/// warning, where the standard gives [`CHAIN_FAILURE`]. By its sources, DSS
+/// checks name constraints at the level WARN of its policies, which the
+/// aligned policy of ADR-0023 keeps. The prediction is to be confirmed by
+/// the fixture verification with DSS.
+pub const DIV_21: DssDivergence = DssDivergence {
+    entry: "DIV-21",
+    result: PASSED,
+};
+
 /// ETSI EN 319 102-1 V1.4.1, clause 5.2.6.4, step 7: the validation time is
 /// after the validity period of the certificate, and no revocation data
 /// shows its status after it expired (NOTE 8).
@@ -411,7 +441,7 @@ pub(super) const fn ca(
 
 /// Every certificate of the test PKI, each issuer before the certificates
 /// it issues.
-pub const CERTIFICATES: [CertSpec; 42] = [
+pub const CERTIFICATES: [CertSpec; 45] = [
     CertSpec {
         issuer: None,
         role: Role::Root,
@@ -935,6 +965,52 @@ pub const CERTIFICATES: [CertSpec; 42] = [
                 0x120B,
                 "End-entity signing certificate of the ECDSA family, revoked for key compromise after the planned signing time.",
             ),
+        )
+    },
+    CertSpec {
+        role: Role::NameConstrainedCa,
+        notes: Some(
+            "Its name constraints extension is critical, as RFC 5280, section 4.2.1.10, requires of a conforming CA. The permitted subtrees are the directory name \"O=sigillum test PKI\", the RFC 822 name names.example.invalid (every mailbox at that host), the DNS name names.example.invalid and the URI .names.example.invalid (every host in that domain). The excluded subtrees are the directory name \"O=sigillum test PKI, CN=sigillum test signer outside name constraints\" and the DNS name excluded.names.example.invalid. Every subtree has the minimum 0 and no maximum. The constraints apply to the certificates it issues, pki/signer-within-name-constraints and pki/signer-outside-name-constraints, not to itself.",
+        ),
+        ..ca(
+            "ca-name-constraints",
+            "sigillum test name-constrained CA",
+            P256,
+            0x0110,
+            "Issuing CA with critical name constraints over directory names, RFC 822 names, DNS names and URIs.",
+        )
+    },
+    CertSpec {
+        role: Role::SignerWithinNameConstraints,
+        notes: Some(
+            "Its subject, \"O=sigillum test PKI, CN=sigillum test signer within name constraints\", is within the permitted directory name of pki/ca-name-constraints and outside the excluded one. Its non-critical subject alternative name holds the RFC 822 name signer@names.example.invalid, the DNS name signer.names.example.invalid and the URI http://signer.names.example.invalid/, each within the permitted subtree of its form and outside the excluded ones (RFC 5280, sections 4.2.1.10 and 6.1.3, steps (b) and (c)). The certificate is otherwise valid, so PASSED is predicted, from OpenSSL and DSS alike.",
+        ),
+        ..signer(
+            "signer-within-name-constraints",
+            "sigillum test signer within name constraints",
+            P256,
+            "ca-name-constraints",
+            Sig::EcdsaSha256,
+            0x1B02,
+            "End-entity signing certificate whose subject and subject alternative names are within the name constraints of its CA.",
+        )
+    },
+    CertSpec {
+        role: Role::SignerOutsideNameConstraints,
+        expected_openssl: OpensslResult::Rejected,
+        expected_dss: CHAIN_FAILURE,
+        dss_divergence: Some(DIV_21),
+        notes: Some(
+            "Every name violates the name constraints of pki/ca-name-constraints, each form in its own way. Its subject, \"O=sigillum test PKI, CN=sigillum test signer outside name constraints\", is within the excluded directory name, although also within the permitted one. In its non-critical subject alternative name, the RFC 822 name signer@other.example.invalid and the URI http://signer.other.example.invalid/ are outside the permitted subtrees of their forms, and the DNS name signer.excluded.names.example.invalid is within the permitted DNS name and within the excluded one. RFC 5280, section 6.1.3, steps (b) and (c), fail the path, and ETSI EN 319 102-1 V1.4.1, clause 5.2.6.4, step 4 e), gives INDETERMINATE with CERTIFICATE_CHAIN_GENERAL_FAILURE. The certificate is otherwise valid, with revocation data that show it not revoked, so the name constraints are the only reason it fails. OpenSSL rejects it, with \"excluded subtree violation\" for the first violation it finds. DSS 6.5.1 checks name constraints at the level WARN in its policies, the constraint NameConstraints, which the aligned policy of ADR-0023 does not change, so it is predicted to give PASSED with a warning, by its sources. The predicted result is recorded in dss-divergence as DIV-21 in docs/design/divergences.md, to be confirmed by the fixture verification with DSS.",
+        ),
+        ..signer(
+            "signer-outside-name-constraints",
+            "sigillum test signer outside name constraints",
+            P256,
+            "ca-name-constraints",
+            Sig::EcdsaSha256,
+            0x1B03,
+            "End-entity signing certificate whose subject and subject alternative names violate the name constraints of its CA.",
         )
     },
 ];

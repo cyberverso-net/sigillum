@@ -269,7 +269,7 @@ fn verify_with_dss_reports_each_artefact_not_as_expected() -> Result<(), Box<dyn
         .iter()
         .filter(|a| a.dss_divergence.is_some() && passing(a))
         .count();
-    assert_eq!(divergent_passing, 3);
+    assert_eq!(divergent_passing, 5);
     let stderr = text(&output.stderr);
     assert!(
         stderr.contains(
@@ -414,10 +414,10 @@ fn generate_pki_writes_the_files_and_the_manifest() -> Result<(), Box<dyn std::e
     let dir = manifest.parent().ok_or("no parent")?.to_path_buf();
     let output = run(&["generate", "pki", "--manifest", &manifest.to_string_lossy()])?;
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
-    assert!(text(&output.stdout).contains("wrote 83 files"));
+    assert!(text(&output.stdout).contains("wrote 89 files"));
     let written = std::fs::read_to_string(&manifest)?;
     let parsed = sigillum_testpki::manifest::Manifest::parse(&written)?;
-    assert_eq!(parsed.artefacts.len(), 83);
+    assert_eq!(parsed.artefacts.len(), 89);
     for artefact in &parsed.artefacts {
         assert!(dir.join(&artefact.path).is_file(), "{}", artefact.id);
     }
@@ -453,7 +453,7 @@ fn generate_pki_keeps_other_artefacts() -> Result<(), Box<dyn std::error::Error>
     let output = run(&["generate", "pki", "--manifest", &manifest.to_string_lossy()])?;
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     let parsed = sigillum_testpki::manifest::Manifest::load(&manifest)?;
-    assert_eq!(parsed.artefacts.len(), 84);
+    assert_eq!(parsed.artefacts.len(), 90);
     assert_eq!(parsed.artefacts[0].id, "doc/a");
     let _ = std::fs::remove_dir_all(manifest.parent().ok_or("no parent")?);
     Ok(())
@@ -941,7 +941,7 @@ fn generate_timestamps_writes_the_tokens_and_the_manifest() -> Result<(), Box<dy
     assert!(output.stderr.is_empty(), "{}", text(&output.stderr));
     let written = std::fs::read_to_string(&manifest)?;
     let parsed = sigillum_testpki::manifest::Manifest::parse(&written)?;
-    assert_eq!(parsed.artefacts.len(), 88);
+    assert_eq!(parsed.artefacts.len(), 94);
     // Running again changes nothing, and the entries are those of the
     // committed corpus.
     let output = run(&["generate", "timestamps", "--manifest", &path])?;
@@ -1093,7 +1093,7 @@ fn generate_crls_writes_the_crls_and_links_the_certificates()
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     let output = run(&["generate", "crls", "--manifest", &path])?;
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
-    assert!(text(&output.stdout).contains("generate crls: wrote 16 files"));
+    assert!(text(&output.stdout).contains("generate crls: wrote 17 files"));
     assert!(text(&output.stderr).is_empty(), "{}", text(&output.stderr));
     let written = std::fs::read_to_string(&manifest)?;
     // The entries are those of the committed corpus, which also holds
@@ -1305,7 +1305,7 @@ fn generate_ocsp_writes_the_responses_and_links_the_certificates()
         .iter()
         .filter(|a| a.id.starts_with("ocsp/"))
         .collect();
-    assert_eq!(responses.len(), 38);
+    assert_eq!(responses.len(), 40);
     for artefact in &parsed.artefacts {
         assert!(dir.join(&artefact.path).is_file(), "{}", artefact.id);
         if artefact.id.starts_with("ocsp/") {
@@ -1399,7 +1399,7 @@ fn generate_ocsp_prunes_stale_responses_and_the_links_to_them()
     std::fs::write(dir.join("ocsp/stray.der"), "")?;
     let output = run(&["generate", "ocsp", "--manifest", &path])?;
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
-    assert!(text(&output.stdout).contains("generate ocsp: wrote 38 files"));
+    assert!(text(&output.stdout).contains("generate ocsp: wrote 40 files"));
     let stderr = text(&output.stderr);
     assert!(
         stderr.contains("generate ocsp: removed the manifest entry ocsp/old"),

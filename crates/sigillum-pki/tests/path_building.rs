@@ -138,7 +138,7 @@ fn identify(corpus: &BTreeMap<String, Entry>, path: &[Certificate]) -> Vec<Strin
 /// or from the context.
 fn check_corpus(embedded: bool) -> TestResult {
     let corpus = corpus()?;
-    assert_eq!(corpus.len(), 42);
+    assert_eq!(corpus.len(), 45);
     let others: Vec<Vec<u8>> = corpus
         .iter()
         .filter(|(id, _)| id.as_str() != ROOT)
@@ -192,7 +192,7 @@ fn check_corpus(embedded: bool) -> TestResult {
         }
         checked += 1;
     }
-    assert_eq!(checked, 41);
+    assert_eq!(checked, 44);
     Ok(())
 }
 

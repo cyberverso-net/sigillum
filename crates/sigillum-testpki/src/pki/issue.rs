@@ -18,12 +18,13 @@ use spki::SubjectPublicKeyInfoOwned;
 use time::OffsetDateTime;
 use x509_cert::attr::AttributeTypeAndValue;
 use x509_cert::builder::{Builder, CertificateBuilder, Profile};
+use x509_cert::ext::pkix::constraints::name::GeneralSubtree;
 use x509_cert::ext::pkix::crl::dp::DistributionPoint;
 use x509_cert::ext::pkix::name::{DistributionPointName, GeneralName};
 use x509_cert::ext::pkix::{
     AccessDescription, AuthorityInfoAccessSyntax, AuthorityKeyIdentifier, BasicConstraints,
     CertificatePolicies, CrlDistributionPoints, ExtendedKeyUsage, KeyUsage, KeyUsages,
-    SubjectKeyIdentifier,
+    NameConstraints, SubjectAltName, SubjectKeyIdentifier,
 };
 use x509_cert::ext::{AsExtension, Extension};
 use x509_cert::name::{Name, RdnSequence, RelativeDistinguishedName};
@@ -115,6 +116,100 @@ pub const TOO_LARGE_ARC_PURPOSES: [u8; 19] = [
     0x80, 0x80, 0x00,
 ];
 
+/// The host and domain that the name constraints of
+/// `pki/ca-name-constraints` permit, under the `.invalid` top-level domain
+/// that RFC 2606, section 2, reserves: every mailbox at this host, this
+/// host and the names below it, and, for URIs, every host in this domain.
+pub const PERMITTED_DOMAIN: &str = "names.example.invalid";
+
+/// The DNS name that the name constraints of `pki/ca-name-constraints`
+/// exclude, below [`PERMITTED_DOMAIN`].
+pub const EXCLUDED_DNS_NAME: &str = "excluded.names.example.invalid";
+
+/// The common name that, after [`ORGANISATION`], makes the directory name
+/// that the name constraints of `pki/ca-name-constraints` exclude: the
+/// common name of `pki/signer-outside-name-constraints`.
+pub const EXCLUDED_COMMON_NAME: &str = "sigillum test signer outside name constraints";
+
+/// The subject alternative names of an end entity of
+/// `pki/ca-name-constraints` (RFC 5280, section 4.2.1.6): one of each form
+/// that its name constraints restrict, besides directory names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AltNames {
+    /// The RFC 822 name, a mailbox.
+    pub rfc822_name: &'static str,
+    /// The DNS name.
+    pub dns_name: &'static str,
+    /// The URI, with a host.
+    pub uri: &'static str,
+}
+
+/// The subject alternative names of `pki/signer-within-name-constraints`,
+/// each within the permitted subtree of its form and outside the excluded
+/// ones.
+pub const WITHIN_NAME_CONSTRAINTS: AltNames = AltNames {
+    rfc822_name: "signer@names.example.invalid",
+    dns_name: "signer.names.example.invalid",
+    uri: "http://signer.names.example.invalid/",
+};
+
+/// The subject alternative names of `pki/signer-outside-name-constraints`:
+/// the RFC 822 name and the URI are outside the permitted subtrees of
+/// their forms, and the DNS name is within the permitted subtree and
+/// within the excluded one.
+pub const OUTSIDE_NAME_CONSTRAINTS: AltNames = AltNames {
+    rfc822_name: "signer@other.example.invalid",
+    dns_name: "signer.excluded.names.example.invalid",
+    uri: "http://signer.other.example.invalid/",
+};
+
+/// The name constraints of `pki/ca-name-constraints` (RFC 5280, section
+/// 4.2.1.10). The permitted subtrees are the directory name of
+/// [`ORGANISATION`] alone, the RFC 822 name and the DNS name
+/// [`PERMITTED_DOMAIN`], and the URI [`PERMITTED_DOMAIN`] with a leading
+/// period. The excluded subtrees are the directory name of
+/// [`ORGANISATION`] and [`EXCLUDED_COMMON_NAME`], and the DNS name
+/// [`EXCLUDED_DNS_NAME`]. Every subtree has the minimum 0, which DER
+/// omits, and no maximum, as the profile requires.
+///
+/// # Errors
+///
+/// Returns [`PkiError::Encoding`] if a name cannot be encoded.
+pub fn name_constraints() -> Result<NameConstraints, PkiError> {
+    let subtree = |base| GeneralSubtree {
+        base,
+        minimum: 0,
+        maximum: None,
+    };
+    let mut organisation = name(EXCLUDED_COMMON_NAME)?;
+    organisation.0.truncate(1);
+    Ok(NameConstraints {
+        permitted_subtrees: Some(vec![
+            subtree(GeneralName::DirectoryName(organisation)),
+            subtree(ia5(GeneralName::Rfc822Name, PERMITTED_DOMAIN)?),
+            subtree(ia5(GeneralName::DnsName, PERMITTED_DOMAIN)?),
+            subtree(ia5(
+                GeneralName::UniformResourceIdentifier,
+                &format!(".{PERMITTED_DOMAIN}"),
+            )?),
+        ]),
+        excluded_subtrees: Some(vec![
+            subtree(GeneralName::DirectoryName(name(EXCLUDED_COMMON_NAME)?)),
+            subtree(ia5(GeneralName::DnsName, EXCLUDED_DNS_NAME)?),
+        ]),
+    })
+}
+
+/// The subject alternative name extension value of `names`, in the order
+/// RFC 822 name, DNS name, URI.
+fn subject_alt_name(names: &AltNames) -> Result<SubjectAltName, PkiError> {
+    Ok(SubjectAltName(vec![
+        ia5(GeneralName::Rfc822Name, names.rfc822_name)?,
+        ia5(GeneralName::DnsName, names.dns_name)?,
+        ia5(GeneralName::UniformResourceIdentifier, names.uri)?,
+    ]))
+}
+
 /// The issuer of a certificate: its specification, key and certificate.
 pub struct Issuer<'a> {
     /// The specification of the issuer's certificate.
@@ -198,6 +293,11 @@ pub(super) fn spki_of(key: &KeyPair) -> Result<SubjectPublicKeyInfoOwned, PkiErr
 /// - The unknown critical extension, for the case of that name.
 /// - Certificate policies (RFC 5280, section 4.2.1.4), non-critical, with
 ///   [`LARGE_ARC_POLICIES`], for the DIV-2 fixture.
+/// - Name constraints (RFC 5280, section 4.2.1.10), critical, with
+///   [`name_constraints`], for the name-constrained CA.
+/// - Subject alternative name (RFC 5280, section 4.2.1.6), non-critical,
+///   with [`WITHIN_NAME_CONSTRAINTS`] or [`OUTSIDE_NAME_CONSTRAINTS`], for
+///   the end entities of the name-constrained CA.
 fn extensions(
     spec: &CertSpec,
     issuer: Option<&str>,
@@ -221,14 +321,18 @@ fn extensions(
         )?);
     }
     let usage = match spec.role {
-        Role::Root | Role::IssuingCa | Role::CaWithoutCaFlag | Role::CaWithoutBasicConstraints => {
-            KeyUsages::KeyCertSign | KeyUsages::CRLSign
-        }
+        Role::Root
+        | Role::IssuingCa
+        | Role::CaWithoutCaFlag
+        | Role::CaWithoutBasicConstraints
+        | Role::NameConstrainedCa => KeyUsages::KeyCertSign | KeyUsages::CRLSign,
         Role::Signer
         | Role::SignerWithUnknownCriticalExtension
         | Role::SignerWithLargePolicyArc
         | Role::SignerWithLargestPurposeArc
-        | Role::SignerWithTooLargePurposeArc => {
+        | Role::SignerWithTooLargePurposeArc
+        | Role::SignerWithinNameConstraints
+        | Role::SignerOutsideNameConstraints => {
             KeyUsages::DigitalSignature | KeyUsages::NonRepudiation
         }
         Role::SignerWithoutNonRepudiation | Role::TimeStamping | Role::OcspSigning => {
@@ -238,7 +342,7 @@ fn extensions(
     extensions.push(extension(rfc5280::ID_CE_KEY_USAGE, true, &KeyUsage(usage))?);
     let constraints = match spec.role {
         Role::Root => Some((true, None)),
-        Role::IssuingCa => Some((true, Some(0))),
+        Role::IssuingCa | Role::NameConstrainedCa => Some((true, Some(0))),
         // A CA certificate whose basic constraints leave cA at its default,
         // FALSE, so that it may not issue certificates (RFC 5280,
         // sections 4.2.1.9 and 6.1.4, step (k)).
@@ -304,6 +408,7 @@ fn extensions(
             Role::IssuingCa
                 | Role::CaWithoutCaFlag
                 | Role::CaWithoutBasicConstraints
+                | Role::NameConstrainedCa
                 | Role::OcspSigning
         ) {
             access.push(AccessDescription {
@@ -341,6 +446,29 @@ fn extensions(
                 .map_err(|_| PkiError::Encoding)?,
         });
     }
+    if spec.role == Role::NameConstrainedCa {
+        // Critical, as RFC 5280, section 4.2.1.10, requires of a
+        // conforming CA.
+        extensions.push(extension(
+            rfc5280::ID_CE_NAME_CONSTRAINTS,
+            true,
+            &name_constraints()?,
+        )?);
+    }
+    let alt_names = match spec.role {
+        Role::SignerWithinNameConstraints => Some(&WITHIN_NAME_CONSTRAINTS),
+        Role::SignerOutsideNameConstraints => Some(&OUTSIDE_NAME_CONSTRAINTS),
+        _ => None,
+    };
+    if let Some(names) = alt_names {
+        // Non-critical, since the subject is not empty (RFC 5280, section
+        // 4.2.1.6).
+        extensions.push(extension(
+            rfc5280::ID_CE_SUBJECT_ALT_NAME,
+            false,
+            &subject_alt_name(names)?,
+        )?);
+    }
     Ok(extensions)
 }
 
@@ -357,8 +485,14 @@ pub(super) fn extension(
 }
 
 fn uri(value: &str) -> Result<GeneralName, PkiError> {
+    ia5(GeneralName::UniformResourceIdentifier, value)
+}
+
+/// A general name of an IA5String form: an RFC 822 name, a DNS name or a
+/// URI.
+fn ia5(form: fn(Ia5String) -> GeneralName, value: &str) -> Result<GeneralName, PkiError> {
     Ia5String::new(value)
-        .map(GeneralName::UniformResourceIdentifier)
+        .map(form)
         .map_err(|_| PkiError::Encoding)
 }
 
@@ -498,6 +632,8 @@ fn add_extension(
         OcspNoCheck::OID => add::<OcspNoCheck>(builder, extension),
         UnknownCriticalExtension::OID => add::<UnknownCriticalExtension>(builder, extension),
         CertificatePolicies::OID => add::<CertificatePolicies>(builder, extension),
+        NameConstraints::OID => add::<NameConstraints>(builder, extension),
+        SubjectAltName::OID => add::<SubjectAltName>(builder, extension),
         _ => Err(PkiError::Encoding),
     }
 }

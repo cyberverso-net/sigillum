@@ -19,7 +19,7 @@ use x509_cert::ext::pkix::crl::dp::DistributionPoint;
 use x509_cert::ext::pkix::name::{DistributionPointName, GeneralName};
 use x509_cert::ext::pkix::{
     AuthorityInfoAccessSyntax, AuthorityKeyIdentifier, BasicConstraints, CrlDistributionPoints,
-    ExtendedKeyUsage, KeyUsage, KeyUsages, SubjectKeyIdentifier,
+    ExtendedKeyUsage, KeyUsage, KeyUsages, NameConstraints, SubjectKeyIdentifier,
 };
 
 use super::hierarchy::{
@@ -32,7 +32,7 @@ use super::issue::{
 use super::keys::{KeyPair, KeyType, RSA_PKCS1_SHA3_256, SMALL_ORDER_ED25519, SignatureAlgorithm};
 use super::rng::TestRng;
 use super::*;
-use crate::manifest::{Indication, Manifest};
+use crate::manifest::{Indication, Manifest, OpensslResult};
 
 pub(super) type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -715,7 +715,7 @@ fn check_extensions(
     expected.push(rfc5280::ID_CE_KEY_USAGE);
     if matches!(
         spec.role,
-        Role::Root | Role::IssuingCa | Role::CaWithoutCaFlag
+        Role::Root | Role::IssuingCa | Role::CaWithoutCaFlag | Role::NameConstrainedCa
     ) {
         expected.push(rfc5280::ID_CE_BASIC_CONSTRAINTS);
     }
@@ -740,6 +740,15 @@ fn check_extensions(
     }
     if spec.role == Role::SignerWithLargePolicyArc {
         expected.push(rfc5280::ID_CE_CERTIFICATE_POLICIES);
+    }
+    if spec.role == Role::NameConstrainedCa {
+        expected.push(rfc5280::ID_CE_NAME_CONSTRAINTS);
+    }
+    if matches!(
+        spec.role,
+        Role::SignerWithinNameConstraints | Role::SignerOutsideNameConstraints
+    ) {
+        expected.push(rfc5280::ID_CE_SUBJECT_ALT_NAME);
     }
     assert_eq!(oids, expected, "{name}");
 
@@ -770,14 +779,18 @@ fn check_extensions(
     // RFC 5280, section 4.2.1.3.
     let usage = key_usage(certificate)?;
     let expected_usage = match spec.role {
-        Role::Root | Role::IssuingCa | Role::CaWithoutCaFlag | Role::CaWithoutBasicConstraints => {
-            KeyUsages::KeyCertSign | KeyUsages::CRLSign
-        }
+        Role::Root
+        | Role::IssuingCa
+        | Role::CaWithoutCaFlag
+        | Role::CaWithoutBasicConstraints
+        | Role::NameConstrainedCa => KeyUsages::KeyCertSign | KeyUsages::CRLSign,
         Role::Signer
         | Role::SignerWithUnknownCriticalExtension
         | Role::SignerWithLargePolicyArc
         | Role::SignerWithLargestPurposeArc
-        | Role::SignerWithTooLargePurposeArc => {
+        | Role::SignerWithTooLargePurposeArc
+        | Role::SignerWithinNameConstraints
+        | Role::SignerOutsideNameConstraints => {
             KeyUsages::DigitalSignature | KeyUsages::NonRepudiation
         }
         _ => KeyUsages::DigitalSignature.into(),
@@ -790,7 +803,7 @@ fn check_extensions(
         let bc = BasicConstraints::from_der(bc.extn_value.as_bytes())?;
         let expected = match spec.role {
             Role::Root => (true, None),
-            Role::IssuingCa => (true, Some(0)),
+            Role::IssuingCa | Role::NameConstrainedCa => (true, Some(0)),
             _ => (false, None),
         };
         assert_eq!((bc.ca, bc.path_len_constraint), expected, "{name}");
@@ -871,6 +884,8 @@ fn check_extensions(
                 | Role::SignerWithLargePolicyArc
                 | Role::SignerWithLargestPurposeArc
                 | Role::SignerWithTooLargePurposeArc
+                | Role::SignerWithinNameConstraints
+                | Role::SignerOutsideNameConstraints
                 | Role::TimeStamping
         ) {
             expected.push((
@@ -1622,6 +1637,513 @@ fn the_late_unicode_fixture_has_the_same_name_in_issuer_and_ca() -> TestResult {
     for named in ["DIV-19", "ADR-0032", "U+20B9", "A.1 of RFC 3454"] {
         assert!(notes.contains(named), "{notes}");
     }
+    Ok(())
+}
+
+/// The organisation of every subject, as the directory name of a subtree.
+fn organisation_subtree() -> Result<GeneralName, Box<dyn std::error::Error>> {
+    let mut name = super::issue::name("unused")?;
+    name.0.truncate(1);
+    Ok(GeneralName::DirectoryName(name))
+}
+
+/// An IA5String general name of the form `form`.
+fn ia5(
+    form: fn(der::asn1::Ia5String) -> GeneralName,
+    text: &str,
+) -> Result<GeneralName, Box<dyn std::error::Error>> {
+    Ok(form(der::asn1::Ia5String::new(text)?))
+}
+
+/// The host of a URI with an authority component: what follows `://`, up
+/// to the first `/`, `:`, `?` or `#` (RFC 3986, section 3.2.2).
+fn uri_host(uri: &str) -> Option<&str> {
+    let (_, rest) = uri.split_once("://")?;
+    rest.split(['/', ':', '?', '#']).next()
+}
+
+/// Whether `host` is the host `base` or, when `base` begins with a period,
+/// within the domain `base`, ignoring ASCII case.
+fn host_within(host: &str, base: &str) -> bool {
+    let host = host.to_ascii_lowercase();
+    let base = base.to_ascii_lowercase();
+    if base.starts_with('.') {
+        host.ends_with(&base)
+    } else {
+        host == base
+    }
+}
+
+/// Whether `name` is within the subtree whose base is `subtree`, by the
+/// rules of RFC 5280, section 4.2.1.10, for the four forms of the
+/// name-constrained CA, or `None` when the two are not of the same form.
+///
+/// Directory names are compared by the encodings of their leading
+/// relative distinguished names. Every value of the test PKI is an ASCII
+/// UTF8String written the same way, so identical encodings are what the
+/// comparison of section 7.1 finds equal here.
+fn within_subtree(
+    name: &GeneralName,
+    subtree: &GeneralName,
+) -> Result<Option<bool>, Box<dyn std::error::Error>> {
+    Ok(Some(match (name, subtree) {
+        (GeneralName::DirectoryName(name), GeneralName::DirectoryName(base)) => {
+            base.0.len() <= name.0.len()
+                && name
+                    .0
+                    .iter()
+                    .zip(&base.0)
+                    .map(|(a, b)| Ok::<_, der::Error>(a.to_der()? == b.to_der()?))
+                    .collect::<Result<Vec<bool>, _>>()?
+                    .into_iter()
+                    .all(|equal| equal)
+        }
+        // A mailbox, all mailboxes at a host, or with a leading period,
+        // all mailboxes in a domain.
+        (GeneralName::Rfc822Name(name), GeneralName::Rfc822Name(base)) => {
+            let (name, base) = (name.as_str(), base.as_str());
+            if base.contains('@') {
+                name.eq_ignore_ascii_case(base)
+            } else {
+                let (_, host) = name.rsplit_once('@').ok_or("not a mailbox")?;
+                host_within(host, base)
+            }
+        }
+        // Zero or more labels added to the left of the constraint.
+        (GeneralName::DnsName(name), GeneralName::DnsName(base)) => {
+            let (name, base) = (
+                name.as_str().to_ascii_lowercase(),
+                base.as_str().to_ascii_lowercase(),
+            );
+            name == base || name.ends_with(&format!(".{base}"))
+        }
+        // The host part of the URI.
+        (
+            GeneralName::UniformResourceIdentifier(name),
+            GeneralName::UniformResourceIdentifier(base),
+        ) => host_within(uri_host(name.as_str()).ok_or("no host")?, base.as_str()),
+        _ => return Ok(None),
+    }))
+}
+
+/// The verdict on one name of a certificate under name constraints.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Verdict {
+    /// Within a permitted subtree of its form, or no permitted subtree has
+    /// its form, and within no excluded subtree.
+    Within,
+    /// Not within any of the permitted subtrees of its form (RFC 5280,
+    /// section 6.1.3, step (b)).
+    NotPermitted,
+    /// Within an excluded subtree (section 6.1.3, step (c)), whatever the
+    /// permitted subtrees.
+    Excluded,
+}
+
+/// The subject name and the subject alternative names of `certificate`,
+/// each as a general name, the subject first.
+fn subject_names(
+    certificate: &Certificate,
+) -> Result<Vec<GeneralName>, Box<dyn std::error::Error>> {
+    let mut names = vec![GeneralName::DirectoryName(
+        certificate.tbs_certificate.subject.clone(),
+    )];
+    if let Some(san) = extension(certificate, rfc5280::ID_CE_SUBJECT_ALT_NAME) {
+        names.extend(x509_cert::ext::pkix::SubjectAltName::from_der(san.extn_value.as_bytes())?.0);
+    }
+    Ok(names)
+}
+
+/// The verdict on each name of `certificate` under `constraints`, in the
+/// order of [`subject_names`].
+fn verdicts(
+    certificate: &Certificate,
+    constraints: &NameConstraints,
+) -> Result<Vec<(GeneralName, Verdict)>, Box<dyn std::error::Error>> {
+    let permitted = constraints.permitted_subtrees.clone().unwrap_or_default();
+    let excluded = constraints.excluded_subtrees.clone().unwrap_or_default();
+    let mut result = Vec::new();
+    for name in subject_names(certificate)? {
+        let mut verdict = Verdict::Within;
+        let mut of_form = false;
+        let mut in_permitted = false;
+        for subtree in &permitted {
+            if let Some(inside) = within_subtree(&name, &subtree.base)? {
+                of_form = true;
+                in_permitted |= inside;
+            }
+        }
+        if of_form && !in_permitted {
+            verdict = Verdict::NotPermitted;
+        }
+        for subtree in &excluded {
+            if within_subtree(&name, &subtree.base)? == Some(true) {
+                verdict = Verdict::Excluded;
+            }
+        }
+        result.push((name, verdict));
+    }
+    Ok(result)
+}
+
+/// The name constraints of `pki/ca-name-constraints`, decoded.
+fn name_constraints_of_the_ca() -> Result<NameConstraints, Box<dyn std::error::Error>> {
+    let ca = certificate("ca-name-constraints")?;
+    let ext = extension(&ca, rfc5280::ID_CE_NAME_CONSTRAINTS).ok_or("no name constraints")?;
+    Ok(NameConstraints::from_der(ext.extn_value.as_bytes())?)
+}
+
+/// The name-constrained CA (issue #311): a CA issued by the root, whose
+/// name constraints extension is critical (RFC 5280, section 4.2.1.10:
+/// "Conforming CAs MUST mark this extension as critical") and holds
+/// permitted and excluded subtrees over directory names, with permitted
+/// subtrees over RFC 822 names, DNS names and URIs, and an excluded
+/// subtree over DNS names. Every subtree has the minimum 0 and no maximum,
+/// as the profile requires.
+#[test]
+fn the_name_constrained_ca_has_its_critical_constraints() -> TestResult {
+    let spec = spec("ca-name-constraints")?;
+    assert_eq!(spec.issuer, Some("root-ca"));
+    assert_eq!(spec.expected_openssl, OpensslResult::Verified);
+    assert_eq!(
+        (
+            spec.expected_dss.indication,
+            spec.expected_dss.sub_indication
+        ),
+        (Indication::Passed, None)
+    );
+    assert!(spec.dss_divergence.is_none());
+    let ca = certificate("ca-name-constraints")?;
+    let ext = extension(&ca, rfc5280::ID_CE_NAME_CONSTRAINTS).ok_or("no name constraints")?;
+    assert!(ext.critical);
+    let bc = extension(&ca, rfc5280::ID_CE_BASIC_CONSTRAINTS).ok_or("no basic constraints")?;
+    assert!(BasicConstraints::from_der(bc.extn_value.as_bytes())?.ca);
+    let constraints = name_constraints_of_the_ca()?;
+    let bases =
+        |subtrees: &Option<Vec<x509_cert::ext::pkix::constraints::name::GeneralSubtree>>| {
+            subtrees
+                .iter()
+                .flatten()
+                .map(|subtree| {
+                    assert_eq!((subtree.minimum, subtree.maximum), (0, None));
+                    subtree.base.clone()
+                })
+                .collect::<Vec<_>>()
+        };
+    let mut excluded_name = super::issue::name("sigillum test signer outside name constraints")?;
+    excluded_name.0.truncate(2);
+    assert_eq!(
+        bases(&constraints.permitted_subtrees),
+        [
+            organisation_subtree()?,
+            ia5(GeneralName::Rfc822Name, "names.example.invalid")?,
+            ia5(GeneralName::DnsName, "names.example.invalid")?,
+            ia5(
+                GeneralName::UniformResourceIdentifier,
+                ".names.example.invalid"
+            )?,
+        ]
+    );
+    assert_eq!(
+        bases(&constraints.excluded_subtrees),
+        [
+            GeneralName::DirectoryName(excluded_name),
+            ia5(GeneralName::DnsName, "excluded.names.example.invalid")?,
+        ]
+    );
+    // DER omits the minimum, whose value is its default.
+    assert!(
+        !ext.extn_value
+            .as_bytes()
+            .windows(3)
+            .any(|w| w == [0x80, 0x01, 0x00])
+    );
+    // No other certificate of the test PKI constrains names.
+    for other in CERTIFICATES.iter().filter(|s| s.name != spec.name) {
+        assert!(
+            extension(&certificate(other.name)?, rfc5280::ID_CE_NAME_CONSTRAINTS).is_none(),
+            "{}",
+            other.name
+        );
+    }
+    Ok(())
+}
+
+/// The two end entities of the name-constrained CA (issue #311). Each has
+/// a non-critical subject alternative name with one RFC 822 name, one DNS
+/// name and one URI (RFC 5280, section 4.2.1.6). Every name of
+/// `pki/signer-within-name-constraints` is within the constraints; every
+/// name of `pki/signer-outside-name-constraints` violates them, each form
+/// in its own way: the subject is in an excluded subtree, the RFC 822 name
+/// and the URI are outside the permitted subtrees of their forms, and the
+/// DNS name is within a permitted subtree and an excluded one.
+#[test]
+fn the_end_entities_fall_within_and_outside_the_name_constraints() -> TestResult {
+    let constraints = name_constraints_of_the_ca()?;
+    for name in [
+        "signer-within-name-constraints",
+        "signer-outside-name-constraints",
+    ] {
+        let spec = spec(name)?;
+        assert_eq!(spec.issuer, Some("ca-name-constraints"), "{name}");
+        let certificate = certificate(name)?;
+        let san = extension(&certificate, rfc5280::ID_CE_SUBJECT_ALT_NAME)
+            .ok_or("no subject alternative name")?;
+        assert!(!san.critical, "{name}");
+        // Signed by the name-constrained CA.
+        let ca = super::tests::certificate("ca-name-constraints")?;
+        assert!(verifies(
+            spec.algorithm,
+            &ca.tbs_certificate.subject_public_key_info.to_der()?,
+            &certificate.tbs_certificate.to_der()?,
+            certificate.signature.raw_bytes()
+        )?);
+    }
+    let within = verdicts(
+        &certificate("signer-within-name-constraints")?,
+        &constraints,
+    )?;
+    assert_eq!(
+        within,
+        [
+            (
+                GeneralName::DirectoryName(super::issue::name(
+                    "sigillum test signer within name constraints"
+                )?),
+                Verdict::Within
+            ),
+            (
+                ia5(GeneralName::Rfc822Name, "signer@names.example.invalid")?,
+                Verdict::Within
+            ),
+            (
+                ia5(GeneralName::DnsName, "signer.names.example.invalid")?,
+                Verdict::Within
+            ),
+            (
+                ia5(
+                    GeneralName::UniformResourceIdentifier,
+                    "http://signer.names.example.invalid/"
+                )?,
+                Verdict::Within
+            ),
+        ]
+    );
+    let outside = verdicts(
+        &certificate("signer-outside-name-constraints")?,
+        &constraints,
+    )?;
+    assert_eq!(
+        outside,
+        [
+            (
+                GeneralName::DirectoryName(super::issue::name(
+                    "sigillum test signer outside name constraints"
+                )?),
+                Verdict::Excluded
+            ),
+            (
+                ia5(GeneralName::Rfc822Name, "signer@other.example.invalid")?,
+                Verdict::NotPermitted
+            ),
+            (
+                ia5(
+                    GeneralName::DnsName,
+                    "signer.excluded.names.example.invalid"
+                )?,
+                Verdict::Excluded
+            ),
+            (
+                ia5(
+                    GeneralName::UniformResourceIdentifier,
+                    "http://signer.other.example.invalid/"
+                )?,
+                Verdict::NotPermitted
+            ),
+        ]
+    );
+    // The DNS name of the violating certificate is also within the
+    // permitted subtree of its form: only the excluded subtree fails it.
+    let dns = ia5(
+        GeneralName::DnsName,
+        "signer.excluded.names.example.invalid",
+    )?;
+    let permitted_dns = ia5(GeneralName::DnsName, "names.example.invalid")?;
+    assert_eq!(within_subtree(&dns, &permitted_dns)?, Some(true));
+    // No other certificate has a subject alternative name.
+    for other in CERTIFICATES.iter().filter(|s| {
+        !matches!(
+            s.name,
+            "signer-within-name-constraints" | "signer-outside-name-constraints"
+        )
+    }) {
+        assert!(
+            extension(&certificate(other.name)?, rfc5280::ID_CE_SUBJECT_ALT_NAME).is_none(),
+            "{}",
+            other.name
+        );
+    }
+    Ok(())
+}
+
+/// The matching rules of the tests, on the examples of RFC 5280, section
+/// 4.2.1.10, so that the verdicts above do not rest on an untested helper.
+#[test]
+fn the_subtree_rules_of_the_tests_follow_the_examples_of_rfc_5280() -> TestResult {
+    let check = |form: fn(der::asn1::Ia5String) -> GeneralName,
+                 name: &str,
+                 base: &str|
+     -> Result<Option<bool>, Box<dyn std::error::Error>> {
+        within_subtree(&ia5(form, name)?, &ia5(form, base)?)
+    };
+    use GeneralName::{DnsName as Dns, Rfc822Name as Mail, UniformResourceIdentifier as Uri};
+    // URIs: ".example.com" is satisfied by host.example.com and
+    // my.host.example.com, not by example.com.
+    assert_eq!(
+        check(Uri, "http://host.example.com/", ".example.com")?,
+        Some(true)
+    );
+    assert_eq!(
+        check(Uri, "http://my.host.example.com:8080/a", ".example.com")?,
+        Some(true)
+    );
+    assert_eq!(
+        check(Uri, "http://example.com/", ".example.com")?,
+        Some(false)
+    );
+    assert_eq!(
+        check(Uri, "http://host.example.com/", "host.example.com")?,
+        Some(true)
+    );
+    // Mail: a mailbox, a host, or a domain with a leading period.
+    assert_eq!(
+        check(Mail, "root@example.com", "root@example.com")?,
+        Some(true)
+    );
+    assert_eq!(
+        check(Mail, "other@example.com", "root@example.com")?,
+        Some(false)
+    );
+    assert_eq!(
+        check(Mail, "anyone@example.com", "example.com")?,
+        Some(true)
+    );
+    assert_eq!(
+        check(Mail, "anyone@host.example.com", "example.com")?,
+        Some(false)
+    );
+    assert_eq!(
+        check(Mail, "anyone@host.example.com", ".example.com")?,
+        Some(true)
+    );
+    assert_eq!(
+        check(Mail, "anyone@example.com", ".example.com")?,
+        Some(false)
+    );
+    // DNS: www.host.example.com satisfies host.example.com, and
+    // host1.example.com does not.
+    assert_eq!(
+        check(Dns, "www.host.example.com", "host.example.com")?,
+        Some(true)
+    );
+    assert_eq!(
+        check(Dns, "host.example.com", "host.example.com")?,
+        Some(true)
+    );
+    assert_eq!(
+        check(Dns, "host1.example.com", "host.example.com")?,
+        Some(false)
+    );
+    assert_eq!(
+        check(Dns, "xhost.example.com", "host.example.com")?,
+        Some(false)
+    );
+    // Different forms are not compared.
+    assert_eq!(
+        within_subtree(&ia5(Dns, "example.com")?, &ia5(Mail, "example.com")?)?,
+        None
+    );
+    // Directory names: the leading relative distinguished names.
+    let organisation = organisation_subtree()?;
+    let full = GeneralName::DirectoryName(super::issue::name("a")?);
+    assert_eq!(within_subtree(&full, &organisation)?, Some(true));
+    assert_eq!(within_subtree(&organisation, &full)?, Some(false));
+    assert_eq!(
+        within_subtree(&full, &GeneralName::DirectoryName(super::issue::name("b")?))?,
+        Some(false)
+    );
+    Ok(())
+}
+
+/// The expected results of the end entities of the name-constrained CA
+/// (issue #311). ETSI EN 319 102-1 V1.4.1, clause 5.2.6.4, step 4, runs the
+/// path validation of RFC 5280, section 6.1, whose steps (b) and (c) of
+/// section 6.1.3 fail the violating certificate, so step 4 e) gives
+/// CERTIFICATE_CHAIN_GENERAL_FAILURE. DSS 6.5.1 checks name constraints at
+/// the level WARN of its policies, which the aligned policy of ADR-0023
+/// keeps, so it is predicted to give PASSED with a warning: the divergence
+/// DIV-21, to be confirmed by the fixture verification with DSS.
+#[test]
+fn the_name_constraint_cases_have_the_predictions_of_the_standard() -> TestResult {
+    let within = spec("signer-within-name-constraints")?;
+    assert_eq!(within.expected_openssl, OpensslResult::Verified);
+    assert_eq!(
+        (
+            within.expected_dss.indication,
+            within.expected_dss.sub_indication
+        ),
+        (Indication::Passed, None)
+    );
+    assert!(within.dss_divergence.is_none());
+    assert!(within.revocation.is_none());
+    let outside = spec("signer-outside-name-constraints")?;
+    assert_eq!(outside.expected_openssl, OpensslResult::Rejected);
+    assert_eq!(
+        (
+            outside.expected_dss.indication,
+            outside.expected_dss.sub_indication
+        ),
+        (
+            Indication::Indeterminate,
+            Some("CERTIFICATE_CHAIN_GENERAL_FAILURE")
+        )
+    );
+    assert!(outside.revocation.is_none());
+    let divergence = outside.dss_divergence.ok_or("no divergence")?;
+    assert_eq!(divergence.entry, "DIV-21");
+    assert_eq!(
+        (
+            divergence.result.indication,
+            divergence.result.sub_indication
+        ),
+        (Indication::Passed, None)
+    );
+    let notes = outside.notes.ok_or("no notes")?;
+    for named in [
+        "6.1.3",
+        "step 4 e)",
+        "DIV-21",
+        "ADR-0023",
+        "NameConstraints",
+    ] {
+        assert!(notes.contains(named), "{notes}");
+    }
+    // Apart from their names, the two are issued alike: the same key type,
+    // algorithm and validity.
+    assert_eq!(
+        (
+            within.key,
+            within.algorithm,
+            within.not_before,
+            within.not_after
+        ),
+        (
+            outside.key,
+            outside.algorithm,
+            outside.not_before,
+            outside.not_after
+        )
+    );
     Ok(())
 }
 

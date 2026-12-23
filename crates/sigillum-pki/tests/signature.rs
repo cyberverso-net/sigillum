@@ -676,6 +676,7 @@ fn every_key_of_the_corpus_has_its_type() -> TestResult {
             | "signer-ed25519-small-order" => PublicKeyType::Ed25519,
             "ca-after-unicode-3-2"
             | "ca-expired"
+            | "ca-name-constraints"
             | "ca-non-ascii-case"
             | "ca-string-type"
             | "ca-without-basic-constraints"
@@ -685,6 +686,7 @@ fn every_key_of_the_corpus_has_its_type() -> TestResult {
             | "signer-large-policy-arc"
             | "signer-largest-purpose-arc"
             | "signer-not-yet-valid"
+            | "signer-outside-name-constraints"
             | "signer-p256"
             | "signer-p256-revoked"
             | "signer-p256-revoked-after-signing"
@@ -696,6 +698,7 @@ fn every_key_of_the_corpus_has_its_type() -> TestResult {
             | "signer-under-ca-without-ca-flag"
             | "signer-under-expired-ca"
             | "signer-unknown-critical-extension"
+            | "signer-within-name-constraints"
             | "signer-without-non-repudiation"
             | "tsa" => PublicKeyType::Ec(EllipticCurve::P256),
             other => return Err(format!("a certificate not listed here: {other}").into()),
@@ -703,7 +706,7 @@ fn every_key_of_the_corpus_has_its_type() -> TestResult {
         assert_eq!(key_type, expected, "{name}");
         count += 1;
     }
-    assert_eq!(count, 42);
+    assert_eq!(count, 45);
     Ok(())
 }
 

@@ -32,7 +32,7 @@ type Error = Box<dyn std::error::Error>;
 
 /// Every end entity of the test PKI other than the responder, in the
 /// order of `CERTIFICATES`.
-const END_ENTITIES: [&str; 29] = [
+const END_ENTITIES: [&str; 31] = [
     "signer-rsa-2048",
     "signer-rsa-3072",
     "signer-rsa-sha3-256",
@@ -62,6 +62,8 @@ const END_ENTITIES: [&str; 29] = [
     "signer-p256-revoked",
     "signer-ed25519-revoked",
     "signer-p256-revoked-after-signing",
+    "signer-within-name-constraints",
+    "signer-outside-name-constraints",
 ];
 
 /// The responses of acceptance criterion 2, then those of threat K10.
@@ -96,7 +98,8 @@ fn expected_signer(name: &str) -> Result<(&'static str, SignatureAlgorithm), Err
         | "ca-without-basic-constraints"
         | "ca-non-ascii-case"
         | "ca-after-unicode-3-2"
-        | "ca-string-type" => (issuer, SignatureAlgorithm::EcdsaSha256),
+        | "ca-string-type"
+        | "ca-name-constraints" => (issuer, SignatureAlgorithm::EcdsaSha256),
         other => return Err(format!("unexpected issuer {other}").into()),
     })
 }
