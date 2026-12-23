@@ -20,10 +20,13 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * The aligned validation policy of ADR-0023. It is built at run time from
- * the default policy that DSS ships in {@code dss-policy-jaxb}, which is not
- * copied into the repository, and changes only four parameters that
- * ETSI EN 319 102-1 V1.4.1 leaves to the validation policy:
+ * The aligned validation policy of ADR-0023, with the delta and the version
+ * that ADR-0033 proposes. It is built at run time from the default policy
+ * that DSS ships in {@code dss-policy-jaxb}, which is not copied into the
+ * repository, and applies five deltas. Deltas 1, 2 and 4 set parameters that
+ * ETSI EN 319 102-1 V1.4.1 leaves to the validation policy. Deltas 3 and 5
+ * set to FAIL checks that RFC 5280, section 6.1, requires and that DSS
+ * exposes as policy levels:
  *
  * <ol>
  * <li>EdDSA is an acceptable signature algorithm, with no expiry date;</li>
@@ -33,13 +36,16 @@ import java.util.List;
  *     fail (RFC 5280, sections 6.1.4 (o) and 6.1.5 (f));</li>
  * <li>a signing certificate with id-pkix-ocsp-nocheck needs no revocation
  *     data (RFC 6960, section 4.2.2.2.1; clause 5.2.6.4, step 4,
- *     EXAMPLE 2).</li>
+ *     EXAMPLE 2);</li>
+ * <li>a certificate whose names violate the name constraints of a CA in its
+ *     path fails (RFC 5280, sections 6.1.3, steps (b) and (c), and 6.1.4,
+ *     step (g); clause 5.2.6.4, step 4 e)).</li>
  * </ol>
  */
 public final class AlignedPolicy {
 
     /** The version of the deltas; a change to them takes the next number. */
-    public static final int VERSION = 1;
+    public static final int VERSION = 2;
     /** The default certificate validation policy of DSS, in {@code dss-policy-jaxb}. */
     public static final String CERTIFICATE_BASE = "/policy/certificate-constraint.xml";
     /** The default validation policy of DSS for signatures and timestamps, in {@code dss-policy-jaxb}. */
@@ -162,7 +168,7 @@ public final class AlignedPolicy {
         list.getAlgos().add(algo);
     }
 
-    /** Deltas 2 and 3, for any certificate. */
+    /** Deltas 2, 3 and 5, for any certificate. */
     private static void align(CertificateConstraints constraints) {
         // Without RevocationFreshness, DSS takes nextUpdate minus thisUpdate as the maximum freshness, and
         // RevocationFreshnessNextUpdate sets the level of that check.
@@ -170,6 +176,9 @@ public final class AlignedPolicy {
         constraints.setRevocationFreshnessNextUpdate(level(Level.FAIL));
         if (constraints.getSupportedCriticalExtensions() != null) {
             constraints.getSupportedCriticalExtensions().setLevel(Level.FAIL);
+        }
+        if (constraints.getNameConstraints() != null) {
+            constraints.getNameConstraints().setLevel(Level.FAIL);
         }
     }
 

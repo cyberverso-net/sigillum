@@ -327,18 +327,6 @@ const PASSED: ExpectedDss = ExpectedDss {
     sub_indication: None,
 };
 
-/// DIV-21 of `docs/design/divergences.md`: for
-/// `pki/signer-outside-name-constraints`, whose names violate the name
-/// constraints of its CA, DSS 6.5.1 is predicted to give PASSED, with a
-/// warning, where the standard gives [`CHAIN_FAILURE`]. By its sources, DSS
-/// checks name constraints at the level WARN of its policies, which the
-/// aligned policy of ADR-0023 keeps. The prediction is to be confirmed by
-/// the fixture verification with DSS.
-pub const DIV_21: DssDivergence = DssDivergence {
-    entry: "DIV-21",
-    result: PASSED,
-};
-
 /// ETSI EN 319 102-1 V1.4.1, clause 5.2.6.4, step 7: the validation time is
 /// after the validity period of the certificate, and no revocation data
 /// shows its status after it expired (NOTE 8).
@@ -983,7 +971,7 @@ pub const CERTIFICATES: [CertSpec; 45] = [
     CertSpec {
         role: Role::SignerWithinNameConstraints,
         notes: Some(
-            "Its subject, \"O=sigillum test PKI, CN=sigillum test signer within name constraints\", is within the permitted directory name of pki/ca-name-constraints and outside the excluded one. Its non-critical subject alternative name holds the RFC 822 name signer@names.example.invalid, the DNS name signer.names.example.invalid and the URI http://signer.names.example.invalid/, each within the permitted subtree of its form and outside the excluded ones (RFC 5280, sections 4.2.1.10 and 6.1.3, steps (b) and (c)). The certificate is otherwise valid, so PASSED is predicted, from OpenSSL and DSS alike.",
+            "Its subject, \"O=sigillum test PKI, CN=sigillum test signer within name constraints\", is within the permitted directory name of pki/ca-name-constraints and outside the excluded one. Its non-critical subject alternative name holds the RFC 822 name signer@names.example.invalid, the DNS name signer.names.example.invalid and the URI http://signer.names.example.invalid/, each within the permitted subtree of its form and outside the excluded ones (RFC 5280, sections 4.2.1.10 and 6.1.3, steps (b) and (c)). The certificate is otherwise valid, so OpenSSL is expected to verify it and DSS to give PASSED.",
         ),
         ..signer(
             "signer-within-name-constraints",
@@ -999,9 +987,9 @@ pub const CERTIFICATES: [CertSpec; 45] = [
         role: Role::SignerOutsideNameConstraints,
         expected_openssl: OpensslResult::Rejected,
         expected_dss: CHAIN_FAILURE,
-        dss_divergence: Some(DIV_21),
+        dss_divergence: None,
         notes: Some(
-            "Every name violates the name constraints of pki/ca-name-constraints, each form in its own way. Its subject, \"O=sigillum test PKI, CN=sigillum test signer outside name constraints\", is within the excluded directory name, although also within the permitted one. In its non-critical subject alternative name, the RFC 822 name signer@other.example.invalid and the URI http://signer.other.example.invalid/ are outside the permitted subtrees of their forms, and the DNS name signer.excluded.names.example.invalid is within the permitted DNS name and within the excluded one. RFC 5280, section 6.1.3, steps (b) and (c), fail the path, and ETSI EN 319 102-1 V1.4.1, clause 5.2.6.4, step 4 e), gives INDETERMINATE with CERTIFICATE_CHAIN_GENERAL_FAILURE. The certificate is otherwise valid, with revocation data that show it not revoked, so the name constraints are the only reason it fails. OpenSSL rejects it, with \"excluded subtree violation\" for the first violation it finds. DSS 6.5.1 checks name constraints at the level WARN in its policies, the constraint NameConstraints, which the aligned policy of ADR-0023 does not change, so it is predicted to give PASSED with a warning, by its sources. The predicted result is recorded in dss-divergence as DIV-21 in docs/design/divergences.md, to be confirmed by the fixture verification with DSS.",
+            "Every name violates the name constraints of pki/ca-name-constraints, each form in its own way. Its subject, \"O=sigillum test PKI, CN=sigillum test signer outside name constraints\", is within the excluded directory name, although also within the permitted one. In its non-critical subject alternative name, the RFC 822 name signer@other.example.invalid and the URI http://signer.other.example.invalid/ are outside the permitted subtrees of their forms, and the DNS name signer.excluded.names.example.invalid is within the permitted DNS name and within the excluded one. RFC 5280, section 6.1.4, step (g), takes the permitted and excluded subtrees from the extension of the CA, section 6.1.3, steps (b) and (c), fail the path on these names, and ETSI EN 319 102-1 V1.4.1, clause 5.2.6.4, step 4 e), gives INDETERMINATE with CERTIFICATE_CHAIN_GENERAL_FAILURE. The certificate is otherwise valid, with revocation data that show it not revoked, so the name constraints are the only reason it fails. OpenSSL rejects it, with \"excluded subtree violation\" for the first violation it finds. DSS 6.5.1 lists the extension of the CA, 2.5.29.30, among its supported critical extensions, and decides on the names through the constraint NameConstraints of its policies. That constraint is at level WARN in its default policies, policy/certificate-constraint.xml of dss-policy-jaxb 6.5.1 included, and was at level WARN in version 1 of the aligned policy of ADR-0023, under which DSS gave PASSED with a warning, as run 51444539275 of the fixture verification with DSS showed. Under delta 5 of the aligned policy, proposed in ADR-0033, which sets it to level FAIL, DSS gives the predicted result, by its sources, which ValidateCertificateTest of tools/dss-oracle checks.",
         ),
         ..signer(
             "signer-outside-name-constraints",

@@ -208,7 +208,7 @@ done
 mkdir -p "$out"
 cat > "$out/summary.json" <<END
 {"format-version": 3, "oracle": {"dss-version": "6.5.1"}, "mode": "$mode",
- "validation-time": "2030-01-15T10:00:00Z", "policy": "aligned-1", "result": "validated",
+ "validation-time": "2030-01-15T10:00:00Z", "policy": "aligned-2", "result": "validated",
  "indication": "$indication", "sub-indication": null}
 END
 "#,
@@ -269,7 +269,7 @@ fn verify_with_dss_reports_each_artefact_not_as_expected() -> Result<(), Box<dyn
         .iter()
         .filter(|a| a.dss_divergence.is_some() && passing(a))
         .count();
-    assert_eq!(divergent_passing, 5);
+    assert_eq!(divergent_passing, 3);
     let stderr = text(&output.stderr);
     assert!(
         stderr.contains(

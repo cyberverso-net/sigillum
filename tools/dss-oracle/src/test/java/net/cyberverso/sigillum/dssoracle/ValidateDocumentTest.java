@@ -193,7 +193,7 @@ class ValidateDocumentTest {
         assertSignature(assertValidated(result, DssAlone.Inputs.of(Documents.cades(), "signed.p7m"),
                 "TOTAL_PASSED", null), "CAdES", "CAdES-BASELINE-B");
         // ADR-0023: the aligned policy applies when --policy is absent.
-        assertEquals("aligned-1", summary(result).get("policy"));
+        assertEquals("aligned-2", summary(result).get("policy"));
     }
 
     /**

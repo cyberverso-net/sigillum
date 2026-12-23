@@ -2079,10 +2079,13 @@ fn the_subtree_rules_of_the_tests_follow_the_examples_of_rfc_5280() -> TestResul
 /// (issue #311). ETSI EN 319 102-1 V1.4.1, clause 5.2.6.4, step 4, runs the
 /// path validation of RFC 5280, section 6.1, whose steps (b) and (c) of
 /// section 6.1.3 fail the violating certificate, so step 4 e) gives
-/// CERTIFICATE_CHAIN_GENERAL_FAILURE. DSS 6.5.1 checks name constraints at
-/// the level WARN of its policies, which the aligned policy of ADR-0023
-/// keeps, so it is predicted to give PASSED with a warning: the divergence
-/// DIV-21, to be confirmed by the fixture verification with DSS.
+/// CERTIFICATE_CHAIN_GENERAL_FAILURE. DSS 6.5.1 checks name constraints
+/// through the constraint NameConstraints of its policies, at the level
+/// WARN in its default policies, and gave PASSED with a warning under
+/// version 1 of the aligned policy of ADR-0023 (run 51444539275 of the
+/// fixture verification with DSS). Delta 5 of the aligned policy sets the
+/// constraint to FAIL, under which DSS gives the prediction of the
+/// standard, so no divergence is recorded.
 #[test]
 fn the_name_constraint_cases_have_the_predictions_of_the_standard() -> TestResult {
     let within = spec("signer-within-name-constraints")?;
@@ -2096,6 +2099,16 @@ fn the_name_constraint_cases_have_the_predictions_of_the_standard() -> TestResul
     );
     assert!(within.dss_divergence.is_none());
     assert!(within.revocation.is_none());
+    // OpenSSL verifies; only DSS gives an indication.
+    let within_notes = within.notes.ok_or("no notes")?;
+    assert!(
+        within_notes.contains("OpenSSL is expected to verify it"),
+        "{within_notes}"
+    );
+    assert!(
+        !within_notes.contains("from OpenSSL and DSS alike"),
+        "{within_notes}"
+    );
     let outside = spec("signer-outside-name-constraints")?;
     assert_eq!(outside.expected_openssl, OpensslResult::Rejected);
     assert_eq!(
@@ -2109,25 +2122,24 @@ fn the_name_constraint_cases_have_the_predictions_of_the_standard() -> TestResul
         )
     );
     assert!(outside.revocation.is_none());
-    let divergence = outside.dss_divergence.ok_or("no divergence")?;
-    assert_eq!(divergence.entry, "DIV-21");
-    assert_eq!(
-        (
-            divergence.result.indication,
-            divergence.result.sub_indication
-        ),
-        (Indication::Passed, None)
-    );
+    assert!(outside.dss_divergence.is_none());
     let notes = outside.notes.ok_or("no notes")?;
     for named in [
         "6.1.3",
+        "6.1.4, step (g)",
         "step 4 e)",
-        "DIV-21",
         "ADR-0023",
+        "ADR-0033",
+        "delta 5",
         "NameConstraints",
+        "level FAIL",
+        "level WARN",
+        "2.5.29.30",
+        "run 51444539275",
     ] {
         assert!(notes.contains(named), "{notes}");
     }
+    assert!(!notes.contains("DIV-"), "{notes}");
     // Apart from their names, the two are issued alike: the same key type,
     // algorithm and validity.
     assert_eq!(

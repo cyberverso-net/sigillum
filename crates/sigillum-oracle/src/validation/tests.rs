@@ -207,7 +207,7 @@ fn summary_text(mode: &str, result: &DssResult) -> String {
         "oracle": { "tool-version": "0.0.0", "dss-version": "6.5.1" },
         "mode": mode,
         "validation-time": "2030-01-15T10:00:00Z",
-        "policy": "aligned-1",
+        "policy": "aligned-2",
     });
     let members = match result {
         DssResult::Indication {

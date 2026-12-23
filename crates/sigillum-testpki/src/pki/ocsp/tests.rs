@@ -1255,6 +1255,51 @@ fn the_response_for_the_string_type_case_names_div_20() -> TestResult {
     Ok(())
 }
 
+/// The response for the end entity whose names violate the name
+/// constraints of its CA (issue #311) is itself valid and takes the
+/// prediction of the standard for the certificate it covers,
+/// INDETERMINATE with CERTIFICATE_CHAIN_GENERAL_FAILURE, which DSS 6.5.1
+/// gives under delta 5 of the aligned policy of ADR-0033, so it records no
+/// divergence. OpenSSL verifies it: the constraints of the CA do not apply
+/// to its responses.
+#[test]
+fn the_response_for_the_name_constraints_violation_takes_the_prediction() -> TestResult {
+    let name = "signer-outside-name-constraints";
+    let outside = spec(name)?;
+    assert_eq!(outside.covered, name);
+    assert_eq!(outside.expected_openssl, OpensslResult::Verified);
+    assert_eq!(
+        outside.expected_dss,
+        indication(
+            Indication::Indeterminate,
+            Some("CERTIFICATE_CHAIN_GENERAL_FAILURE")
+        )
+    );
+    assert_eq!(outside.dss_divergence, None);
+    let notes = outside.notes.as_deref().ok_or("no notes")?;
+    for named in [
+        "6.1.3",
+        "step 4 e)",
+        "delta 5",
+        "ADR-0023",
+        "ADR-0033",
+        "run 51444539275",
+    ] {
+        assert!(notes.contains(named), "{notes}");
+    }
+    assert!(!notes.contains("DIV-"), "{notes}");
+    // Signed by the CA, by key, as for the response of the control.
+    assert_eq!(expected_signer(name)?.0, "ca-name-constraints");
+    let within = spec("signer-within-name-constraints")?;
+    assert_eq!(within.expected_dss, indication(Indication::Passed, None));
+    assert_eq!(within.dss_divergence, None);
+    assert_eq!(
+        expected_signer("signer-within-name-constraints")?.0,
+        "ca-name-constraints"
+    );
+    Ok(())
+}
+
 /// The responses for the fixtures of DIV-19 (ADR-0032) take the
 /// predictions of DSS for the certificates they cover, and their notes
 /// name DIV-19. OpenSSL rejects the response for the case (a), whose
