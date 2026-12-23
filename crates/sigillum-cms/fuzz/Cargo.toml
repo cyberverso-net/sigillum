@@ -1,0 +1,34 @@
+[package]
+name = "sigillum-cms-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+# Formats and iterates the object identifiers read (ADR-0024, rule 4.7).
+const-oid = "0.10.3"
+# The decoder of SET OF Attribute that the target compares with that of
+# sigillum-cms.
+der = { version = "0.8.3", features = ["alloc"] }
+x509-cert = { version = "0.3.0", default-features = false }
+
+[dependencies.sigillum-cms]
+path = ".."
+
+[dependencies.sigillum-pki]
+path = "../../sigillum-pki"
+
+[[bin]]
+name = "signed_attributes"
+path = "fuzz_targets/signed_attributes.rs"
+test = false
+doc = false
+bench = false
+
+# The fuzz targets form their own workspace, built with the nightly toolchain.
+[workspace]
+members = ["."]
