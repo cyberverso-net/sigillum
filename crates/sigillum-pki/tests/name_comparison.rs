@@ -1,8 +1,9 @@
 //! The comparison of distinguished names of ADR-0032 on the certificates
 //! of the corpus under `testdata/pki`: the issuer name of each certificate
 //! compared with the subject of every certificate gives the links that
-//! `testdata/manifest.toml` records, and the fixtures of DIV-19 are
-//! undetermined.
+//! `testdata/manifest.toml` records, the fixtures of DIV-19 are
+//! undetermined, and the names of the fixture of DIV-20, which differ
+//! only in string type, are equal.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -19,6 +20,10 @@ const NON_ASCII_CASE: &str = "pki/signer-under-ca-non-ascii-case";
 /// The fixture of case (b) of DIV-19, whose issuer name, identical to the
 /// subject of its CA, holds a character assigned after Unicode 3.2.
 const AFTER_UNICODE_3_2: &str = "pki/signer-under-ca-after-unicode-3-2";
+
+/// The fixture of DIV-20, whose issuer name holds as a UTF8String the
+/// value that the subject of its CA holds as a PrintableString.
+const STRING_TYPE: &str = "pki/signer-under-ca-string-type";
 
 /// The CAs of DIV-19, whose subjects hold a common name that is not in
 /// ASCII.
@@ -107,7 +112,7 @@ fn corpus() -> Result<Corpus, Box<dyn std::error::Error>> {
 #[test]
 fn the_chaining_of_the_corpus_gives_the_links_of_the_manifest() -> TestResult {
     let certificates = corpus()?;
-    assert_eq!(certificates.len(), 39);
+    assert_eq!(certificates.len(), 41);
     let mut undetermined_pairs = Vec::new();
     for (id, (certificate, linked)) in &certificates {
         // Every certificate of the corpus whose subject compares with the
@@ -159,7 +164,7 @@ fn the_chaining_of_the_corpus_gives_the_links_of_the_manifest() -> TestResult {
         }
     }
     assert_eq!(undetermined_pairs, expected);
-    assert_eq!(undetermined_pairs.len(), 152);
+    assert_eq!(undetermined_pairs.len(), 160);
     Ok(())
 }
 
@@ -210,5 +215,44 @@ fn the_names_of_the_div_19_fixtures_are_undetermined() -> TestResult {
     // Their issuers are names in ASCII, equal to the subject of the root.
     let root = get("pki/root-ca")?;
     assert_eq!(ca.issuer().compare(root.subject()), NameComparison::Equal);
+    Ok(())
+}
+
+/// The fixture of DIV-20: the common name of the issuer name of the
+/// certificate is a UTF8String, that of the subject of its CA a
+/// PrintableString, with the same value made only of the characters
+/// U+0020 to U+007E. RFC 5280, section 7.1, and ADR-0032, decision 3,
+/// compare such values with the string type ignored, so the names are
+/// equal although their encodings differ.
+#[test]
+fn the_names_of_the_div_20_fixture_are_equal() -> TestResult {
+    let certificates = corpus()?;
+    let get = |id: &str| {
+        certificates
+            .get(id)
+            .map(|(certificate, _)| certificate)
+            .ok_or_else(|| format!("{id} is not decoded"))
+    };
+    let signer = get(STRING_TYPE)?;
+    let ca = get("pki/ca-string-type")?;
+    assert_ne!(signer.issuer().as_der(), ca.subject().as_der());
+    assert_eq!(signer.issuer().compare(ca.subject()), NameComparison::Equal);
+    assert_eq!(ca.subject().compare(signer.issuer()), NameComparison::Equal);
+    assert_eq!(
+        signer.issuer().compare_within_subtree(ca.subject()),
+        NameComparison::Equal
+    );
+    assert_eq!(
+        ca.subject().compare_within_subtree(signer.issuer()),
+        NameComparison::Equal
+    );
+    // The CA is issued by the root, whose name is equal to its issuer
+    // name and different from its subject.
+    let root = get("pki/root-ca")?;
+    assert_eq!(ca.issuer().compare(root.subject()), NameComparison::Equal);
+    assert_eq!(
+        ca.subject().compare(root.subject()),
+        NameComparison::Different
+    );
     Ok(())
 }

@@ -307,6 +307,8 @@ fn regular(spec: &CertSpec, validation_time: OffsetDateTime) -> Result<OcspSpec,
         dss_divergence: spec.dss_divergence.map(DssDivergence::to_manifest),
         notes: if spec.name == "signer-under-ca-non-ascii-case" {
             Some("Signed by pki/ca-non-ascii-case, by key. Its CertID hashes the issuer name of the covered certificate, as RFC 6960, section 4.1.1, requires, which differs from the subject of that CA in the case of a non-ASCII letter, U+00E4 against U+00C4. openssl ocsp takes the CA that signs the response for the issuer that the CertID names only when the hash of its subject equals that issuerNameHash, so it does not take it as the issuer and fails to verify the response (\"root ca not trusted\"), although it finds the status of the certificate. Its DSS results are those of the certificate it covers: PASSED predicted, since RFC 5280, section 7.1, makes the names equal, and INDETERMINATE with NO_CERTIFICATE_CHAIN_FOUND given by DSS 6.5.1, as run 48281573691 of the fixture verification with DSS showed, the case (a) of DIV-19 in docs/design/divergences.md. sigillum is to give INDETERMINATE with \"name comparison not supported\" (ADR-0032, decision 7).".to_owned())
+        } else if spec.name == "signer-under-ca-string-type" {
+            Some("Signed by pki/ca-string-type, by key. Its CertID hashes the issuer name of the covered certificate, as RFC 6960, section 4.1.1, requires, whose common name is a UTF8String where the subject of that CA has the same value as a PrintableString, so the two encodings, and their hashes, differ. openssl ocsp takes the CA that signs the response for the issuer that the CertID names only when the hash of its subject equals that issuerNameHash, so it does not take it as the issuer and fails to verify the response, although it finds the status of the certificate. Its DSS results are those of the certificate it covers: PASSED predicted, since RFC 5280, section 7.1, makes the names equal, and INDETERMINATE with NO_CERTIFICATE_CHAIN_FOUND given by DSS 6.5.1, as run 51417706563 of the fixture verification with DSS showed, the divergence DIV-20 in docs/design/divergences.md. sigillum finds the names equal (ADR-0032, decision 3).".to_owned())
         } else if spec.name == "signer-under-ca-after-unicode-3-2" {
             Some("Signed by pki/ca-after-unicode-3-2, by key. The issuer name that its CertID hashes and the subject of that CA are identical and hold U+20B9, assigned after Unicode 3.2. Its DSS results are those of the certificate it covers: INDETERMINATE with NO_CERTIFICATE_CHAIN_FOUND predicted, since the preparation of the names fails, and PASSED given by DSS 6.5.1, as run 48281573691 of the fixture verification with DSS showed, the case (b) of DIV-19 in docs/design/divergences.md. sigillum is to give INDETERMINATE with \"name comparison not supported\" (ADR-0032, decision 7).".to_owned())
         } else if spec.name == "signer-expired" {
@@ -590,7 +592,8 @@ pub fn sign(
     // issuerNameHash is calculated "over the DER encoding of the issuer's
     // name field in the certificate being checked". `CertId::from_cert`
     // hashes the subject of the issuer's certificate instead, which is the
-    // same encoding except for pki/signer-under-ca-non-ascii-case.
+    // same encoding except for pki/signer-under-ca-non-ascii-case and
+    // pki/signer-under-ca-string-type.
     let mut cert_id =
         CertId::from_cert::<Sha1>(parties.issuer, parties.subject).map_err(encoding)?;
     cert_id.issuer_name_hash =

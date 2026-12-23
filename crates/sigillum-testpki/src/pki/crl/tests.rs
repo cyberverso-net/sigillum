@@ -76,6 +76,7 @@ fn there_is_one_current_crl_per_issuing_ca() -> TestResult {
         "ca-without-basic-constraints",
         "ca-non-ascii-case",
         "ca-after-unicode-3-2",
+        "ca-string-type",
     ]);
     assert_eq!(issuing, expected);
     let current: Vec<&str> = CRLS
@@ -811,5 +812,37 @@ fn the_crl_with_expired_certificates_covers_the_expired_signer() -> TestResult {
         let (_, decoded) = decoded(other.name)?;
         assert!(crl_extension(&decoded, oid).is_none(), "{}", other.name);
     }
+    Ok(())
+}
+
+/// The CRL of DIV-20 (issue #277): the issuer name of `crl/ca-string-type`
+/// is the subject of `pki/ca-string-type`, octet for octet, with its
+/// common name as a PrintableString, and so differs in encoding from the
+/// issuer name of the certificate it covers, which holds the same value
+/// as a UTF8String. RFC 5280, section 7.1, makes the two names equal, so
+/// the CRL applies to the certificate (section 6.3.3, step (b)).
+#[test]
+fn the_crl_of_the_string_type_ca_names_its_issuer_as_the_ca_subject() -> TestResult {
+    let spec = crl_spec("ca-string-type")?;
+    assert_eq!(spec.covered, "signer-under-ca-string-type");
+    let (_, crl) = decoded("ca-string-type")?;
+    let ca = certificate("ca-string-type")?;
+    let covered = certificate(spec.covered)?;
+    assert_eq!(
+        crl.tbs_cert_list.issuer.to_der()?,
+        ca.tbs_certificate.subject.to_der()?
+    );
+    assert_ne!(
+        crl.tbs_cert_list.issuer.to_der()?,
+        covered.tbs_certificate.issuer.to_der()?
+    );
+    let tag = crl
+        .tbs_cert_list
+        .issuer
+        .0
+        .last()
+        .and_then(|rdn| rdn.0.iter().next())
+        .map(|atv| der::Tagged::tag(&atv.value));
+    assert_eq!(tag, Some(der::Tag::PrintableString));
     Ok(())
 }

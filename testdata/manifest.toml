@@ -591,6 +591,47 @@ expected-openssl = "parsed"
 expected-dss = "not-applicable"
 
 [[artefact]]
+id = "pki/ca-string-type"
+path = "pki/ca-string-type.pem"
+sha256 = "332935d7175df23daa8160a121dbe1376b84e862b61933f70bdd3f31891e99f3"
+kind = "certificate"
+purpose = "Issuing CA whose common name is a PrintableString."
+expected-openssl = "verified"
+expected-dss = { indication = "PASSED" }
+links = { issuer = "pki/root-ca", chain = ["pki/root-ca"], revocation = ["crl/root-ca"] }
+notes = "Its common name, sigillum test CA string type, is a PrintableString, the only one of the test PKI. It issues pki/signer-under-ca-string-type, whose issuer name holds the same value as a UTF8String."
+
+[[artefact]]
+id = "pki/keys/ca-string-type"
+path = "pki/keys/ca-string-type.test-key.pem"
+sha256 = "c90eca71e03e83657538917cbac170ca1deea54c1218c40eda642b340beaf535"
+kind = "private-key"
+purpose = "PKCS#8 private key of pki/ca-string-type, a test key with no value."
+expected-openssl = "parsed"
+expected-dss = "not-applicable"
+
+[[artefact]]
+id = "pki/signer-under-ca-string-type"
+path = "pki/signer-under-ca-string-type.pem"
+sha256 = "a868b7bc9dbe139840573480d2ee6d7c37c0167d71727fc10b7f8b1966cf63de"
+kind = "certificate"
+purpose = "End-entity signing certificate whose issuer name holds as a UTF8String the common name that the subject of its CA holds as a PrintableString."
+expected-openssl = "verified"
+expected-dss = { indication = "PASSED" }
+dss-divergence = { entry = "DIV-20", indication = "INDETERMINATE", sub-indication = "NO_CERTIFICATE_CHAIN_FOUND" }
+links = { issuer = "pki/ca-string-type", chain = ["pki/ca-string-type", "pki/root-ca"], revocation = ["crl/ca-string-type", "ocsp/signer-under-ca-string-type"] }
+notes = "Its issuer name differs from the subject of pki/ca-string-type, which signs it, only in the string type of the common name: a UTF8String here, a PrintableString in the subject, with the same value, sigillum test CA string type, made only of characters in U+0020 to U+007E. RFC 5280, section 7.1, requires PrintableString and UTF8String values to be compared without regard to the string type, through the preparation of RFC 4518, so the two names are equal, the path is a prospective certificate chain (ETSI EN 319 102-1 V1.4.1, clause 3.1; RFC 5280, section 6.1) and the certificate is valid: PASSED is predicted. ADR-0032, decision 3, compares such values in full, so sigillum finds the names equal and builds the path. OpenSSL compares names in a canonical form that ignores the string type, so it verifies the certificate. DSS 6.5.1 gives INDETERMINATE with NO_CERTIFICATE_CHAIN_FOUND in the validate-certificate mode of tools/dss-oracle, where the CA is an adjunct certificate, as run 51417706563 of the fixture verification with DSS showed. By its sources, it looks up the issuer of a certificate by the encoding of its issuer name and finds none. With the CA carried in a signed document, DSS would find the CA by its signature and build the chain, so this pair is not to be used in document fixtures. The result is recorded in dss-divergence as DIV-20 in docs/design/divergences.md."
+
+[[artefact]]
+id = "pki/keys/signer-under-ca-string-type"
+path = "pki/keys/signer-under-ca-string-type.test-key.pem"
+sha256 = "a3a9f13a8b724a5f425684beabb29b0f8a0c728b1f0de076b4d742a768ea5bea"
+kind = "private-key"
+purpose = "PKCS#8 private key of pki/signer-under-ca-string-type, a test key with no value."
+expected-openssl = "parsed"
+expected-dss = "not-applicable"
+
+[[artefact]]
 id = "pki/signer-unknown-critical-extension"
 path = "pki/signer-unknown-critical-extension.pem"
 sha256 = "30ef40579e737ac6ea946415fe8aabc8a3e977cdc4501c4ff73baec896dc8701"
@@ -901,6 +942,18 @@ links = { issuer = "pki/ca-after-unicode-3-2", chain = ["pki/ca-after-unicode-3-
 notes = "Covered certificate: pki/signer-under-ca-after-unicode-3-2. The issuer name of the CRL is the subject of pki/ca-after-unicode-3-2, whose common name ends in U+20B9, a character assigned after Unicode 3.2. The result predicted for the covered certificate, INDETERMINATE with NO_CERTIFICATE_CHAIN_FOUND, does not depend on this CRL: no prospective certificate chain can be built. DSS 6.5.1 gives PASSED, as run 48281573691 of the fixture verification with DSS showed, the case (b) of DIV-19 in docs/design/divergences.md."
 
 [[artefact]]
+id = "crl/ca-string-type"
+path = "crl/ca-string-type.crl"
+sha256 = "17908bc83958d9321ffc85e1ff12f0a34b0381ae4b8ea4af2285f1fa036dcaf6"
+kind = "crl"
+purpose = "Current CRL of the CA whose common name is a PrintableString, which revokes no certificate."
+expected-openssl = "verified"
+expected-dss = { indication = "PASSED" }
+dss-divergence = { entry = "DIV-20", indication = "INDETERMINATE", sub-indication = "NO_CERTIFICATE_CHAIN_FOUND" }
+links = { issuer = "pki/ca-string-type", chain = ["pki/ca-string-type", "pki/root-ca"] }
+notes = "Covered certificate: pki/signer-under-ca-string-type. The issuer name of the CRL is the subject of pki/ca-string-type, octet for octet, whose common name is a PrintableString. The covered certificate names its issuer with the same value as a UTF8String. RFC 5280, section 7.1, makes the two names equal, so the CRL applies to the certificate (section 6.3.3, step (b)) and the result predicted for it, PASSED, holds with this CRL. DSS 6.5.1 gives the result it gives for the certificate, INDETERMINATE with NO_CERTIFICATE_CHAIN_FOUND, as run 51417706563 of the fixture verification with DSS showed, the divergence DIV-20 in docs/design/divergences.md, whose notes on the certificate give the conditions."
+
+[[artefact]]
 id = "crl/ca-ecdsa-expired"
 path = "crl/ca-ecdsa-expired.crl"
 sha256 = "1689e2177ae59ab7f9d8ce5c2449006356b47e2ea78506e345c54d2baa86f405"
@@ -1197,6 +1250,18 @@ expected-dss = { indication = "INDETERMINATE", sub-indication = "NO_CERTIFICATE_
 dss-divergence = { entry = "DIV-19", indication = "PASSED" }
 links = { issuer = "pki/ca-after-unicode-3-2", chain = ["pki/ca-after-unicode-3-2", "pki/root-ca"] }
 notes = 'Covered certificate: pki/signer-under-ca-after-unicode-3-2. Signed by pki/ca-after-unicode-3-2, by key. The issuer name that its CertID hashes and the subject of that CA are identical and hold U+20B9, assigned after Unicode 3.2. Its DSS results are those of the certificate it covers: INDETERMINATE with NO_CERTIFICATE_CHAIN_FOUND predicted, since the preparation of the names fails, and PASSED given by DSS 6.5.1, as run 48281573691 of the fixture verification with DSS showed, the case (b) of DIV-19 in docs/design/divergences.md. sigillum is to give INDETERMINATE with "name comparison not supported" (ADR-0032, decision 7). openssl ocsp compares thisUpdate and nextUpdate with the current time only, so the expected OpenSSL result covers the parsing of the response, its signature and the path of its signer at the validation time, and not its freshness.'
+
+[[artefact]]
+id = "ocsp/signer-under-ca-string-type"
+path = "ocsp/signer-under-ca-string-type.der"
+sha256 = "1d6d28c1e5650090bbb0ec2678f79f55ad18428a2ebc008a486bc0dd17f28db7"
+kind = "ocsp-response"
+purpose = "OCSP response of pki/ca-string-type for pki/signer-under-ca-string-type, whose status is good."
+expected-openssl = "rejected"
+expected-dss = { indication = "PASSED" }
+dss-divergence = { entry = "DIV-20", indication = "INDETERMINATE", sub-indication = "NO_CERTIFICATE_CHAIN_FOUND" }
+links = { issuer = "pki/ca-string-type", chain = ["pki/ca-string-type", "pki/root-ca"] }
+notes = "Covered certificate: pki/signer-under-ca-string-type. Signed by pki/ca-string-type, by key. Its CertID hashes the issuer name of the covered certificate, as RFC 6960, section 4.1.1, requires, whose common name is a UTF8String where the subject of that CA has the same value as a PrintableString, so the two encodings, and their hashes, differ. openssl ocsp takes the CA that signs the response for the issuer that the CertID names only when the hash of its subject equals that issuerNameHash, so it does not take it as the issuer and fails to verify the response, although it finds the status of the certificate. Its DSS results are those of the certificate it covers: PASSED predicted, since RFC 5280, section 7.1, makes the names equal, and INDETERMINATE with NO_CERTIFICATE_CHAIN_FOUND given by DSS 6.5.1, as run 51417706563 of the fixture verification with DSS showed, the divergence DIV-20 in docs/design/divergences.md. sigillum finds the names equal (ADR-0032, decision 3). openssl ocsp compares thisUpdate and nextUpdate with the current time only, so the expected OpenSSL result covers the parsing of the response, its signature and the path of its signer at the validation time, and not its freshness."
 
 [[artefact]]
 id = "ocsp/signer-unknown-critical-extension"
