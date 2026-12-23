@@ -230,7 +230,8 @@ fn formatted(error: &Error) -> Vec<String> {
 
 /// Returns every error that the library itself produces today: the
 /// refusals of each setter of `Limits`, of `Limits::check_input_size`, of
-/// `UnixTime::from_seconds` and of `Context::require_signing_time`.
+/// `Limits::check_elements`, of `UnixTime::from_seconds` and of
+/// `Context::require_signing_time`.
 fn library_errors() -> &'static [Error] {
     static ERRORS: OnceLock<Vec<Error>> = OnceLock::new();
     ERRORS.get_or_init(build_library_errors)
@@ -261,6 +262,8 @@ fn build_library_errors() -> Vec<Error> {
         limits.with_path_length(u32::MAX).err(),
         limits.with_path_candidates(u32::MAX).err(),
         limits.with_path_certificates(u32::MAX).err(),
+        limits.with_elements(u32::MAX).err(),
+        limits.check_elements(usize::MAX).err(),
         limits.check_signer_chain(&vec![Vec::new(); 9]).err(),
         UnixTime::from_seconds(u64::MAX).err(),
         UnixTime::from_seconds(0)
@@ -277,7 +280,7 @@ fn build_library_errors() -> Vec<Error> {
 
 #[test]
 fn every_refusal_of_the_library_is_collected() {
-    assert_eq!(library_errors().len(), 12 + 2 * 11);
+    assert_eq!(library_errors().len(), 14 + 2 * 11);
 }
 
 /// Checks that no formatted form of `error` reproduces more than four
