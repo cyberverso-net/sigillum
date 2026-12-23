@@ -39,3 +39,16 @@ disallowed_methods = "deny"
 # test PKI tests fast in debug builds.
 [profile.dev.package.num-bigint-dig]
 opt-level = 3
+
+# The profile of cargo mutants, which .cargo/mutants.toml names. It is the
+# test profile with every third-party dependency optimised. The crates of
+# the workspace, which cargo mutants changes, are built as in the test
+# profile, and debug assertions and overflow checks stay on everywhere, so
+# the tests check the same behaviour and only run faster. On 2026-12-23,
+# on a laptop, the tests of sigillum-pki took 45 s with the test profile
+# and 17 s with this one (issue #303).
+[profile.mutants]
+inherits = "test"
+
+[profile.mutants.package."*"]
+opt-level = 3

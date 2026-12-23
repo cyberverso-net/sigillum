@@ -1,5 +1,10 @@
 # Configuration of cargo mutants (https://mutants.rs/config-file.html).
 #
+# The Cargo profile of the builds and the tests: the test profile with the
+# third-party dependencies optimised, defined in the root Cargo.toml. The
+# code that cargo mutants changes is built as in the test profile.
+profile = "mutants"
+
 # examine_globs lists the critical modules of
 # docs/development/quality-gates.md, "Mutation testing": the code that
 # signs, verifies or parses. The mutation-score threshold applies to them:
