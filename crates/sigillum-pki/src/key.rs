@@ -239,6 +239,12 @@ impl PublicKey {
     pub fn key_type(&self) -> PublicKeyType {
         self.key.key_type()
     }
+
+    /// Whether the key is an Ed25519 key of small order, which no
+    /// operation supports (ADR-0019).
+    pub(crate) fn is_small_order(&self) -> bool {
+        self.key.is_small_order()
+    }
 }
 
 /// Writes the type of the key only, never the key.

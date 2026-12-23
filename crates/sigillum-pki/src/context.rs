@@ -36,6 +36,7 @@ pub struct Context {
     ocsp_responses: Vec<Vec<u8>>,
     limits: Limits,
     lower_level_on_unknown_revocation: bool,
+    signing_without_non_repudiation: bool,
 }
 
 impl Context {
@@ -68,6 +69,7 @@ impl Context {
             ocsp_responses: Vec::new(),
             limits: Limits::new(),
             lower_level_on_unknown_revocation: false,
+            signing_without_non_repudiation: false,
         }
     }
 
@@ -192,6 +194,40 @@ impl Context {
     #[must_use]
     pub const fn allow_lower_level_on_unknown_revocation(mut self) -> Self {
         self.lower_level_on_unknown_revocation = true;
+        self
+    }
+
+    /// Returns whether the caller accepts a signing certificate without
+    /// `nonRepudiation`: one whose key usage asserts `digitalSignature`
+    /// alone, type C of Table 1 of ETSI EN 319 412-2 V2.4.1, or one
+    /// without the key usage extension. Off by default.
+    #[must_use]
+    pub const fn allows_signing_without_non_repudiation(&self) -> bool {
+        self.signing_without_non_repudiation
+    }
+
+    /// Accepts a signing certificate without `nonRepudiation`, instead of
+    /// the error [`ErrorKind::InvalidInput`]: one whose key usage asserts
+    /// `digitalSignature` alone, type C of Table 1 of ETSI EN 319 412-2
+    /// V2.4.1, or one without the key usage extension.
+    ///
+    /// By default, [`check_signing_certificate`](crate::check_signing_certificate)
+    /// applies requirements NAT-4.3.2-1 and NAT-4.3.2-2 of that standard
+    /// to every signing certificate: the key usage extension is present,
+    /// and its type is A, B or F, with `nonRepudiation`. With this choice,
+    /// the check also accepts a certificate of type C, and returns a
+    /// [`ConformanceFinding`](crate::ConformanceFinding) of kind
+    /// [`FindingKind::KeyUsageWithoutNonRepudiation`](crate::FindingKind::KeyUsageWithoutNonRepudiation),
+    /// and a certificate without the key usage extension, and returns one
+    /// of kind [`FindingKind::KeyUsageAbsent`](crate::FindingKind::KeyUsageAbsent).
+    /// Each finding names the certificate (ADR-0017, decision 4). Any
+    /// other key usage is still refused, and so is an extended key usage
+    /// without a document signing purpose.
+    ///
+    /// This relaxes a defensive rule, so it is off until called.
+    #[must_use]
+    pub const fn allow_signing_without_non_repudiation(mut self) -> Self {
+        self.signing_without_non_repudiation = true;
         self
     }
 }
