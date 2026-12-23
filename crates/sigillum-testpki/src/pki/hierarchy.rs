@@ -294,11 +294,11 @@ pub const STRING_TYPE_CA: &str = "sigillum test CA string type";
 /// DIV-20 of `docs/design/divergences.md`: for
 /// `pki/signer-under-ca-string-type`, whose names differ only in the
 /// string type of an ASCII value and which RFC 5280, section 7.1, makes
-/// equal, DSS 6.5.1 is predicted to give [`NO_CHAIN`] where a valid path
-/// is predicted, in the `validate-certificate` mode with the CA as an
-/// adjunct certificate. By its sources, it looks up the issuer by the
-/// encoding of the issuer name. The fixture verification with DSS is to
-/// confirm it.
+/// equal, DSS 6.5.1 gives [`NO_CHAIN`] where a valid path is predicted,
+/// in the `validate-certificate` mode with the CA as an adjunct
+/// certificate, as run 51417706563 of the fixture verification with DSS
+/// showed. By its sources, it looks up the issuer by the encoding of the
+/// issuer name.
 pub const DIV_20_STRING_TYPE: DssDivergence = DssDivergence {
     entry: "DIV-20",
     result: NO_CHAIN,
@@ -784,7 +784,7 @@ pub const CERTIFICATES: [CertSpec; 42] = [
         issuer_common_name: Some(STRING_TYPE_CA),
         dss_divergence: Some(DIV_20_STRING_TYPE),
         notes: Some(
-            "Its issuer name differs from the subject of pki/ca-string-type, which signs it, only in the string type of the common name: a UTF8String here, a PrintableString in the subject, with the same value, sigillum test CA string type, made only of characters in U+0020 to U+007E. RFC 5280, section 7.1, requires PrintableString and UTF8String values to be compared without regard to the string type, through the preparation of RFC 4518, so the two names are equal, the path is a prospective certificate chain (ETSI EN 319 102-1 V1.4.1, clause 3.1; RFC 5280, section 6.1) and the certificate is valid: PASSED is predicted. ADR-0032, decision 3, compares such values in full, so sigillum finds the names equal and builds the path. OpenSSL compares names in a canonical form that ignores the string type, so it verifies the certificate. DSS 6.5.1 is predicted to give INDETERMINATE with NO_CERTIFICATE_CHAIN_FOUND in the validate-certificate mode of tools/dss-oracle, where the CA is an adjunct certificate: by its sources, it looks up the issuer of a certificate by the encoding of its issuer name and finds none. With the CA carried in a signed document, DSS would find the CA by its signature and build the chain, so this pair is not to be used in document fixtures. The prediction is recorded in dss-divergence as DIV-20 in docs/design/divergences.md, for the fixture verification with DSS to confirm.",
+            "Its issuer name differs from the subject of pki/ca-string-type, which signs it, only in the string type of the common name: a UTF8String here, a PrintableString in the subject, with the same value, sigillum test CA string type, made only of characters in U+0020 to U+007E. RFC 5280, section 7.1, requires PrintableString and UTF8String values to be compared without regard to the string type, through the preparation of RFC 4518, so the two names are equal, the path is a prospective certificate chain (ETSI EN 319 102-1 V1.4.1, clause 3.1; RFC 5280, section 6.1) and the certificate is valid: PASSED is predicted. ADR-0032, decision 3, compares such values in full, so sigillum finds the names equal and builds the path. OpenSSL compares names in a canonical form that ignores the string type, so it verifies the certificate. DSS 6.5.1 gives INDETERMINATE with NO_CERTIFICATE_CHAIN_FOUND in the validate-certificate mode of tools/dss-oracle, where the CA is an adjunct certificate, as run 51417706563 of the fixture verification with DSS showed. By its sources, it looks up the issuer of a certificate by the encoding of its issuer name and finds none. With the CA carried in a signed document, DSS would find the CA by its signature and build the chain, so this pair is not to be used in document fixtures. The result is recorded in dss-divergence as DIV-20 in docs/design/divergences.md.",
         ),
         ..signer(
             "signer-under-ca-string-type",

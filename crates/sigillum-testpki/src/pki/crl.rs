@@ -276,7 +276,7 @@ pub const CRLS: [CrlSpec; 16] = [
     CrlSpec {
         dss_divergence: Some(hierarchy::DIV_20_STRING_TYPE),
         notes: Some(
-            "The issuer name of the CRL is the subject of pki/ca-string-type, octet for octet, whose common name is a PrintableString. The covered certificate names its issuer with the same value as a UTF8String. RFC 5280, section 7.1, makes the two names equal, so the CRL applies to the certificate (section 6.3.3, step (b)) and the result predicted for it, PASSED, holds with this CRL. DSS 6.5.1 is predicted to give the result it gives for the certificate, INDETERMINATE with NO_CERTIFICATE_CHAIN_FOUND, the divergence DIV-20 in docs/design/divergences.md, whose notes on the certificate give the conditions.",
+            "The issuer name of the CRL is the subject of pki/ca-string-type, octet for octet, whose common name is a PrintableString. The covered certificate names its issuer with the same value as a UTF8String. RFC 5280, section 7.1, makes the two names equal, so the CRL applies to the certificate (section 6.3.3, step (b)) and the result predicted for it, PASSED, holds with this CRL. DSS 6.5.1 gives the result it gives for the certificate, INDETERMINATE with NO_CERTIFICATE_CHAIN_FOUND, as run 51417706563 of the fixture verification with DSS showed, the divergence DIV-20 in docs/design/divergences.md, whose notes on the certificate give the conditions.",
         ),
         ..current(
             "ca-string-type",
