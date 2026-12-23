@@ -1,0 +1,12 @@
+{
+  "format-version": 3,
+ "oracle": { "dss-version": "60.8"
+  },
+  "mode":	"validate-document",
+ "validation-time": "61:00Z",
+  "policy": "1",
+  "result": "validated", "s": {
+    "si": [
+ 22e+4,444e+4,4,49e+4,4e-4,4e-4,4e+4,444e+8,4e-4,22e+4,4e-4,-4,4e-4,48e+4,4e-6,4e-4,244e+4,4e-4,-44 ]
+  }
+}

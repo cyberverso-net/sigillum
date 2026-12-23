@@ -1,0 +1,4 @@
+s=  {}
+
+[[artefact]]
+expected-dss = { v= "f00-", sub-indication = "" }

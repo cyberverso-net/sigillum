@@ -1,0 +1,5 @@
+
+[[artefact]]
+id = "pktc16"
+kind = "ocsp-response"
+pu= { }

@@ -1,0 +1,11 @@
+[hea0]
+fdn = "65.1"
+[[artefact]]
+ pii ="d/root"
+path = "pk"
+sha26 = "00000"
+knd =" cert"
+puose = "f theaf"
+xp-opens= "t-ap"
+expected-dss = "not-app\\abl"
+ls = { r = "p" }

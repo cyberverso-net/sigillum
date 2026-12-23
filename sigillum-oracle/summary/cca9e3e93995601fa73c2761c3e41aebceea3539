@@ -1,0 +1,8 @@
+{
+"format-version": 3,  "oracle": {
+  "dss-version": "bo"
+},"mode": "validate-certificate","validation-time":"2Z510",
+  "policy": "c",
+"result": "validated",
+ "on": { "i": {     "": "OD","": {}}, "": []}
+}

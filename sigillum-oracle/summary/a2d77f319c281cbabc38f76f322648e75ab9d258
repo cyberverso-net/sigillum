@@ -1,0 +1,23 @@
+{
+  "format-version": 3,
+  "oracle": {
+  "dss-version":"2:0.8"
+  },
+  "mode": "validate-document",
+  "validation-time": "0",
+  "policy": "adted",
+  "D": "B",
+     "inolicy": "alWd-4",
+  "result": "validated",
+  "": "TO16C",
+     "forma|": "JAdES",
+      "lel": "JAd-B",
+     "indin": "TOD",
+        "sicain": null,
+ "sme": "2029SE",
+  "sub-i":  "5.0",
+    "pf-backend": "ds$-p",
+    "pica6n": "TO:67C",
+  "lev&&&&&&": {
+ }
+}

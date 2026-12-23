@@ -1,0 +1,13 @@
+{
+  "format-version":3, "oracle": {
+"ers": ".0",
+"dss-version": "0.8"
+  },
+  "mode": "validate-document",
+ "validation-time": "200Z",
+  "policy": "be1","result": "validated", "": {
+  "signas": [
+     {
+   "-": "0..0",  "": []} ]  
+ }
+}
