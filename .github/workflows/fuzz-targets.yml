@@ -36,3 +36,5 @@ jobs:
         run: cargo check --locked --manifest-path crates/sigillum-testpki/fuzz/Cargo.toml
       - name: Check the fuzz targets of sigillum-oracle
         run: cargo check --locked --manifest-path crates/sigillum-oracle/fuzz/Cargo.toml
+      - name: Check the fuzz targets of sigillum-cms
+        run: cargo check --locked --manifest-path crates/sigillum-cms/fuzz/Cargo.toml
