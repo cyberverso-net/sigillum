@@ -175,7 +175,7 @@ const fn current(
 
 /// Every CRL of the test PKI: the current CRL of each CA that issues
 /// certificates, then the defective CRLs of `pki/ca-ecdsa`.
-pub const CRLS: [CrlSpec; 15] = [
+pub const CRLS: [CrlSpec; 16] = [
     current(
         "root-ca",
         Sig::RsaPkcs1Sha256,
@@ -271,6 +271,18 @@ pub const CRLS: [CrlSpec; 15] = [
             Sig::EcdsaSha256,
             "signer-under-ca-after-unicode-3-2",
             "Current CRL of the CA whose common name ends in a character assigned after Unicode 3.2, which revokes no certificate.",
+        )
+    },
+    CrlSpec {
+        dss_divergence: Some(hierarchy::DIV_20_STRING_TYPE),
+        notes: Some(
+            "The issuer name of the CRL is the subject of pki/ca-string-type, octet for octet, whose common name is a PrintableString. The covered certificate names its issuer with the same value as a UTF8String. RFC 5280, section 7.1, makes the two names equal, so the CRL applies to the certificate (section 6.3.3, step (b)) and the result predicted for it, PASSED, holds with this CRL. DSS 6.5.1 is predicted to give the result it gives for the certificate, INDETERMINATE with NO_CERTIFICATE_CHAIN_FOUND, the divergence DIV-20 in docs/design/divergences.md, whose notes on the certificate give the conditions.",
+        ),
+        ..current(
+            "ca-string-type",
+            Sig::EcdsaSha256,
+            "signer-under-ca-string-type",
+            "Current CRL of the CA whose common name is a PrintableString, which revokes no certificate.",
         )
     },
     CrlSpec {
@@ -424,10 +436,10 @@ pub fn build(
     let this_update = spec.this_update.from(validation_time)?;
     let next_update = spec.next_update.from(validation_time)?;
     // RFC 5280, section 5.1.2.3: the issuer name, encoded as the subject of
-    // the issuer's certificate.
+    // the issuer's certificate, in the string types of that subject.
     let issuer_name = match spec.defect {
         Some(Defect::WrongIssuerName(common_name)) => issue::name(common_name)?,
-        _ => issue::name(issuer.common_name)?,
+        _ => issue::subject_name(issuer)?,
     };
     let revoked = revoked_certificates(spec.issuer, this_update, validation_time)?;
     // RFC 5280, section 5.2.1: the authority key identifier, the key

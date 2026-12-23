@@ -55,6 +55,16 @@ pub enum Role {
     OcspSigning,
 }
 
+/// The string type of the common name in the subject of a certificate.
+/// The organisation is always a UTF8String.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommonNameType {
+    /// A UTF8String, as in every subject but one.
+    Utf8String,
+    /// A PrintableString, for the CA of DIV-20, [`STRING_TYPE_CA`].
+    PrintableString,
+}
+
 /// An offset from the validation time, in calendar years and then days.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Offset {
@@ -138,6 +148,8 @@ pub struct CertSpec {
     pub name: &'static str,
     /// The common name of the subject.
     pub common_name: &'static str,
+    /// The string type of the common name of the subject.
+    pub common_name_type: CommonNameType,
     /// The type of the subject key.
     pub key: KeyType,
     /// The name of the issuer, or `None` for the self-signed root.
@@ -175,7 +187,8 @@ pub struct CertSpec {
     pub dss_rejects: bool,
     /// The common name written in the issuer field, in place of the
     /// subject of the issuer's certificate, which is otherwise copied octet
-    /// for octet: [`NON_ASCII_CASE_ISSUER`], for the case (a) of DIV-19.
+    /// for octet: [`NON_ASCII_CASE_ISSUER`], for the case (a) of DIV-19,
+    /// and [`STRING_TYPE_CA`], for DIV-20. It is written as a UTF8String.
     /// The certificate is still signed by its issuer.
     pub issuer_common_name: Option<&'static str>,
 }
@@ -270,6 +283,27 @@ pub const DIV_19_AFTER_UNICODE_3_2: DssDivergence = DssDivergence {
     result: PASSED,
 };
 
+/// The common name of `pki/ca-string-type`, written as a PrintableString
+/// in its subject and as a UTF8String in the issuer name of
+/// `pki/signer-under-ca-string-type` (DIV-20). Its characters are in
+/// U+0020 to U+007E and in table 10 of ITU-T X.680 (02/2021), clause 41.4,
+/// so ADR-0032, decision 3, compares the two values with the string type
+/// ignored, as RFC 5280, section 7.1, requires.
+pub const STRING_TYPE_CA: &str = "sigillum test CA string type";
+
+/// DIV-20 of `docs/design/divergences.md`: for
+/// `pki/signer-under-ca-string-type`, whose names differ only in the
+/// string type of an ASCII value and which RFC 5280, section 7.1, makes
+/// equal, DSS 6.5.1 is predicted to give [`NO_CHAIN`] where a valid path
+/// is predicted, in the `validate-certificate` mode with the CA as an
+/// adjunct certificate. By its sources, it looks up the issuer by the
+/// encoding of the issuer name. The fixture verification with DSS is to
+/// confirm it.
+pub const DIV_20_STRING_TYPE: DssDivergence = DssDivergence {
+    entry: "DIV-20",
+    result: NO_CHAIN,
+};
+
 const PASSED: ExpectedDss = ExpectedDss {
     indication: Indication::Passed,
     sub_indication: None,
@@ -319,6 +353,7 @@ pub(super) const fn signer(
     CertSpec {
         name,
         common_name,
+        common_name_type: CommonNameType::Utf8String,
         key,
         issuer: Some(issuer),
         algorithm,
@@ -376,7 +411,7 @@ pub(super) const fn ca(
 
 /// Every certificate of the test PKI, each issuer before the certificates
 /// it issues.
-pub const CERTIFICATES: [CertSpec; 40] = [
+pub const CERTIFICATES: [CertSpec; 42] = [
     CertSpec {
         issuer: None,
         role: Role::Root,
@@ -730,6 +765,35 @@ pub const CERTIFICATES: [CertSpec; 40] = [
             Sig::EcdsaSha256,
             0x1901,
             "End-entity signing certificate whose issuer name, identical to the subject of its CA, holds U+20B9, a character assigned after Unicode 3.2.",
+        )
+    },
+    CertSpec {
+        common_name_type: CommonNameType::PrintableString,
+        notes: Some(
+            "Its common name, sigillum test CA string type, is a PrintableString, the only one of the test PKI. It issues pki/signer-under-ca-string-type, whose issuer name holds the same value as a UTF8String.",
+        ),
+        ..ca(
+            "ca-string-type",
+            STRING_TYPE_CA,
+            P256,
+            0x010C,
+            "Issuing CA whose common name is a PrintableString.",
+        )
+    },
+    CertSpec {
+        issuer_common_name: Some(STRING_TYPE_CA),
+        dss_divergence: Some(DIV_20_STRING_TYPE),
+        notes: Some(
+            "Its issuer name differs from the subject of pki/ca-string-type, which signs it, only in the string type of the common name: a UTF8String here, a PrintableString in the subject, with the same value, sigillum test CA string type, made only of characters in U+0020 to U+007E. RFC 5280, section 7.1, requires PrintableString and UTF8String values to be compared without regard to the string type, through the preparation of RFC 4518, so the two names are equal, the path is a prospective certificate chain (ETSI EN 319 102-1 V1.4.1, clause 3.1; RFC 5280, section 6.1) and the certificate is valid: PASSED is predicted. ADR-0032, decision 3, compares such values in full, so sigillum finds the names equal and builds the path. OpenSSL compares names in a canonical form that ignores the string type, so it verifies the certificate. DSS 6.5.1 is predicted to give INDETERMINATE with NO_CERTIFICATE_CHAIN_FOUND in the validate-certificate mode of tools/dss-oracle, where the CA is an adjunct certificate: by its sources, it looks up the issuer of a certificate by the encoding of its issuer name and finds none. With the CA carried in a signed document, DSS would find the CA by its signature and build the chain, so this pair is not to be used in document fixtures. The prediction is recorded in dss-divergence as DIV-20 in docs/design/divergences.md, for the fixture verification with DSS to confirm.",
+        ),
+        ..signer(
+            "signer-under-ca-string-type",
+            "sigillum test signer under CA with PrintableString name",
+            P256,
+            "ca-string-type",
+            Sig::EcdsaSha256,
+            0x1B01,
+            "End-entity signing certificate whose issuer name holds as a UTF8String the common name that the subject of its CA holds as a PrintableString.",
         )
     },
     CertSpec {

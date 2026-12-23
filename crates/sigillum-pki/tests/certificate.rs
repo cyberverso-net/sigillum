@@ -44,6 +44,10 @@ const LARGEST_PURPOSE_ARC: &str = "pki/signer-largest-purpose-arc";
 /// subject of its CA in the case of a non-ASCII letter.
 const NON_ASCII_CASE: &str = "pki/signer-under-ca-non-ascii-case";
 
+/// The fixture of DIV-20, whose issuer name holds as a UTF8String the
+/// common name that the subject of its CA holds as a PrintableString.
+const STRING_TYPE: &str = "pki/signer-under-ca-string-type";
+
 fn testdata() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata")
 }
@@ -134,9 +138,9 @@ fn known(text: &str) -> Result<ObjectIdentifier, String> {
 #[test]
 fn every_certificate_of_the_corpus_decodes() -> TestResult {
     let entries = manifest()?;
-    assert_eq!(entries.len(), 40);
+    assert_eq!(entries.len(), 42);
     let certificates = decoded()?;
-    assert_eq!(certificates.len(), 39);
+    assert_eq!(certificates.len(), 41);
     for (entry, certificate) in certificates.values() {
         let der = der_of(&entry.path)?;
         assert_eq!(certificate.as_der(), der.as_slice(), "{}", entry.id);
@@ -222,8 +226,10 @@ fn each_issuer_is_the_subject_of_the_linked_issuer() -> TestResult {
             None => certificate,
         };
         // The fixture of case (a) of DIV-19 names its issuer with U+00E4
-        // where the subject of its CA has U+00C4 (ADR-0032).
-        if entry.id == NON_ASCII_CASE {
+        // where the subject of its CA has U+00C4 (ADR-0032), and the
+        // fixture of DIV-20 with a UTF8String where the subject of its CA
+        // has a PrintableString.
+        if entry.id == NON_ASCII_CASE || entry.id == STRING_TYPE {
             assert_ne!(certificate.issuer().as_der(), issuer.subject().as_der());
             continue;
         }
@@ -234,7 +240,7 @@ fn each_issuer_is_the_subject_of_the_linked_issuer() -> TestResult {
             entry.id
         );
     }
-    assert_eq!(linked, 38);
+    assert_eq!(linked, 40);
     // The Ed25519 key of small order of DIV-8 is refused when it is used
     // to verify, not when the certificate is decoded.
     assert!(certificates.contains_key("pki/signer-ed25519-small-order"));
@@ -626,7 +632,7 @@ fn the_fields_are_those_that_openssl_reads() -> TestResult {
         );
         checked += 1;
     }
-    assert_eq!(checked, 39);
+    assert_eq!(checked, 41);
     Ok(())
 }
 

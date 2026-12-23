@@ -22,7 +22,9 @@ use x509_cert::ext::pkix::{
     ExtendedKeyUsage, KeyUsage, KeyUsages, SubjectKeyIdentifier,
 };
 
-use super::hierarchy::{CERTIFICATES, CertSpec, Offset, Role, ca, chain, find, revoked, signer};
+use super::hierarchy::{
+    CERTIFICATES, CertSpec, CommonNameType, Offset, Role, ca, chain, find, revoked, signer,
+};
 use super::issue::{
     LARGE_ARC_POLICIES, LARGEST_ARC_PURPOSES, ORGANISATION, TEST_ARC, TOO_LARGE_ARC_PURPOSES,
     UNKNOWN_CRITICAL_EXTENSION, URI_BASE, issue,
@@ -635,26 +637,17 @@ fn every_certificate_matches_its_specification() -> TestResult {
             x509_cert::time::Time::UtcTime(_)
         ));
 
-        // Subject: the organisation, then the common name, as UTF8String.
-        let attributes: Vec<(ObjectIdentifier, String)> = tbs
-            .subject
-            .0
-            .iter()
-            .flat_map(|rdn| rdn.0.iter())
-            .map(|atv| {
-                (
-                    atv.oid,
-                    der::asn1::Utf8StringRef::try_from(&atv.value)
-                        .map(|s| s.as_str().to_owned())
-                        .unwrap_or_default(),
-                )
-            })
-            .collect();
+        // Subject: the organisation, as UTF8String, then the common name,
+        // in the string type of the specification.
+        let common_name_tag = match spec.common_name_type {
+            CommonNameType::Utf8String => der::Tag::Utf8String,
+            CommonNameType::PrintableString => der::Tag::PrintableString,
+        };
         assert_eq!(
-            attributes,
+            attribute_values(&tbs.subject)?,
             [
-                (rfc4519::O, ORGANISATION.to_owned()),
-                (rfc4519::CN, spec.common_name.to_owned())
+                (rfc4519::O, der::Tag::Utf8String, ORGANISATION.to_owned()),
+                (rfc4519::CN, common_name_tag, spec.common_name.to_owned())
             ],
             "{name}"
         );
@@ -1346,12 +1339,16 @@ fn attribute_values(
         .iter()
         .flat_map(|rdn| rdn.0.iter())
         .map(|atv| {
-            let text = der::asn1::Utf8StringRef::try_from(&atv.value)?;
-            Ok((
-                atv.oid,
-                der::Tagged::tag(&atv.value),
-                text.as_str().to_owned(),
-            ))
+            let tag = der::Tagged::tag(&atv.value);
+            let text = match tag {
+                der::Tag::PrintableString => der::asn1::PrintableStringRef::try_from(&atv.value)?
+                    .as_str()
+                    .to_owned(),
+                _ => der::asn1::Utf8StringRef::try_from(&atv.value)?
+                    .as_str()
+                    .to_owned(),
+            };
+            Ok((atv.oid, tag, text))
         })
         .collect()
 }
@@ -1434,16 +1431,118 @@ fn the_non_ascii_case_fixture_differs_from_its_ca_only_in_case() -> TestResult {
             Some("NO_CERTIFICATE_CHAIN_FOUND")
         )
     );
-    // Only this certificate names its issuer otherwise than by a copy of
-    // the subject of its issuer.
+    // Only this certificate and the fixture of DIV-20 name their issuer
+    // otherwise than by a copy of the subject of their issuer.
     let renamed: Vec<&str> = CERTIFICATES
         .iter()
         .filter(|spec| spec.issuer_common_name.is_some())
         .map(|spec| spec.name)
         .collect();
-    assert_eq!(renamed, [fixture.name]);
+    assert_eq!(renamed, [fixture.name, "signer-under-ca-string-type"]);
     let notes = fixture.notes.ok_or("no notes")?;
     for named in ["DIV-19", "ADR-0032", "U+00C4", "U+00E4"] {
+        assert!(notes.contains(named), "{notes}");
+    }
+    Ok(())
+}
+
+/// The fixture of DIV-20 (ADR-0032, decision 3; issue #277): the issuer
+/// name of `pki/signer-under-ca-string-type` differs from the subject of
+/// its CA, `pki/ca-string-type`, only in the string type of the common
+/// name, a UTF8String in the issuer name and a PrintableString in the
+/// subject, with the same value made only of the characters U+0020 to
+/// U+007E. RFC 5280, section 7.1, compares such values without regard to
+/// the string type, so the two names are equal.
+#[test]
+fn the_string_type_fixture_differs_from_its_ca_only_in_string_type() -> TestResult {
+    let fixture = spec("signer-under-ca-string-type")?;
+    assert_eq!(fixture.issuer, Some("ca-string-type"));
+    assert_eq!(fixture.role, Role::Signer);
+    let (issuer, subject) = issuer_and_ca_subject(fixture.name)?;
+    // The encodings differ.
+    assert_ne!(issuer.to_der()?, subject.to_der()?);
+    let issuer = attribute_values(&issuer)?;
+    let subject = attribute_values(&subject)?;
+    // The same attributes with the same values, in the same order, each
+    // made only of the characters U+0020 to U+007E.
+    let without_tags = |values: &[AttributeValue]| -> Vec<(ObjectIdentifier, String)> {
+        values
+            .iter()
+            .map(|(oid, _, text)| (*oid, text.clone()))
+            .collect()
+    };
+    assert_eq!(without_tags(&issuer), without_tags(&subject));
+    assert!(
+        issuer
+            .iter()
+            .flat_map(|(_, _, text)| text.chars())
+            .all(|c| (' '..='~').contains(&c))
+    );
+    assert_eq!(
+        subject.last().map(|(_, _, text)| text.as_str()),
+        Some(spec("ca-string-type")?.common_name)
+    );
+    // Only the string type of the common name differs.
+    let tags = |values: &[AttributeValue]| -> Vec<(ObjectIdentifier, der::Tag)> {
+        values.iter().map(|(oid, tag, _)| (*oid, *tag)).collect()
+    };
+    assert_eq!(
+        tags(&issuer),
+        [
+            (rfc4519::O, der::Tag::Utf8String),
+            (rfc4519::CN, der::Tag::Utf8String)
+        ]
+    );
+    assert_eq!(
+        tags(&subject),
+        [
+            (rfc4519::O, der::Tag::Utf8String),
+            (rfc4519::CN, der::Tag::PrintableString)
+        ]
+    );
+    // The certificate is signed by the CA whose subject differs.
+    let cert = certificate(fixture.name)?;
+    let ca = certificate("ca-string-type")?;
+    assert!(verifies(
+        fixture.algorithm,
+        &ca.tbs_certificate.subject_public_key_info.to_der()?,
+        &cert.tbs_certificate.to_der()?,
+        cert.signature.raw_bytes()
+    )?);
+    // Section 7.1 makes the names equal, so a valid path is predicted.
+    // OpenSSL compares names in a canonical form that ignores the string
+    // type, and DSS 6.5.1 is predicted to look up the issuer by the
+    // encoding of its name.
+    assert_eq!(fixture.expected_openssl, OpensslResult::Verified);
+    assert_eq!(
+        (
+            fixture.expected_dss.indication,
+            fixture.expected_dss.sub_indication
+        ),
+        (Indication::Passed, None)
+    );
+    let divergence = fixture.dss_divergence.ok_or("no divergence")?;
+    assert_eq!(divergence.entry, "DIV-20");
+    assert_eq!(
+        (
+            divergence.result.indication,
+            divergence.result.sub_indication
+        ),
+        (
+            Indication::Indeterminate,
+            Some("NO_CERTIFICATE_CHAIN_FOUND")
+        )
+    );
+    // Its CA is the only certificate whose common name is a
+    // PrintableString.
+    let printable: Vec<&str> = CERTIFICATES
+        .iter()
+        .filter(|spec| spec.common_name_type == CommonNameType::PrintableString)
+        .map(|spec| spec.name)
+        .collect();
+    assert_eq!(printable, ["ca-string-type"]);
+    let notes = fixture.notes.ok_or("no notes")?;
+    for named in ["DIV-20", "ADR-0032", "PrintableString", "UTF8String"] {
         assert!(notes.contains(named), "{notes}");
     }
     Ok(())

@@ -32,7 +32,7 @@ type Error = Box<dyn std::error::Error>;
 
 /// Every end entity of the test PKI other than the responder, in the
 /// order of `CERTIFICATES`.
-const END_ENTITIES: [&str; 28] = [
+const END_ENTITIES: [&str; 29] = [
     "signer-rsa-2048",
     "signer-rsa-3072",
     "signer-rsa-sha3-256",
@@ -51,6 +51,7 @@ const END_ENTITIES: [&str; 28] = [
     "signer-under-ca-without-basic-constraints",
     "signer-under-ca-non-ascii-case",
     "signer-under-ca-after-unicode-3-2",
+    "signer-under-ca-string-type",
     "signer-unknown-critical-extension",
     "signer-large-policy-arc",
     "signer-largest-purpose-arc",
@@ -94,7 +95,8 @@ fn expected_signer(name: &str) -> Result<(&'static str, SignatureAlgorithm), Err
         | "ca-without-ca-flag"
         | "ca-without-basic-constraints"
         | "ca-non-ascii-case"
-        | "ca-after-unicode-3-2" => (issuer, SignatureAlgorithm::EcdsaSha256),
+        | "ca-after-unicode-3-2"
+        | "ca-string-type" => (issuer, SignatureAlgorithm::EcdsaSha256),
         other => return Err(format!("unexpected issuer {other}").into()),
     })
 }
@@ -209,7 +211,8 @@ fn check_signed_with(
     );
     // RFC 6960, section 4.1.1: the hash of "the issuer's name field in the
     // certificate being checked", which differs from the subject of the
-    // issuer for pki/signer-under-ca-non-ascii-case.
+    // issuer for pki/signer-under-ca-non-ascii-case and
+    // pki/signer-under-ca-string-type.
     let name_hash = sha1(&subject.tbs_certificate.issuer.to_der()?)?;
     let key_hash_of_issuer = key_hash(&issuer)?;
     let (name_ok, key_ok) = match form {
@@ -688,9 +691,11 @@ fn every_response_is_produced_within_the_validity_of_its_signer() -> TestResult 
         // validation time is expected to be rejected by OpenSSL, and every
         // other such response is expected to verify. The corpus has one
         // such signer: pki/ca-expired, which signed at the instant it
-        // expired. The response for pki/signer-under-ca-non-ascii-case,
-        // rejected for its issuer name, is left out here and checked by
-        // the_responses_for_the_name_comparison_cases_name_div_19.
+        // expired. The responses for pki/signer-under-ca-non-ascii-case
+        // and pki/signer-under-ca-string-type, rejected for their issuer
+        // names, are left out here and checked by
+        // the_responses_for_the_name_comparison_cases_name_div_19 and
+        // the_response_for_the_string_type_case_names_div_20.
         let valid = not_before <= VALIDATION_TIME && VALIDATION_TIME <= not_after;
         let renamed = hierarchy::find(spec.covered).is_some_and(|c| c.issuer_common_name.is_some());
         if spec.covered == spec.name && !renamed {
@@ -1202,6 +1207,47 @@ fn the_response_for_the_too_large_purpose_arc_case_names_div_2() -> TestResult {
         let other = spec(name)?;
         assert_eq!(other.expected_dss, indication(Indication::Passed, None));
         assert_eq!(other.notes, None, "{name}");
+    }
+    Ok(())
+}
+
+/// The response for the case of DIV-20 carries the prediction of DSS for
+/// the certificate it covers, and its notes name DIV-20. OpenSSL rejects
+/// it: its CertID hashes an issuer name whose common name is a
+/// UTF8String, and the subject of the CA that signs it holds the same
+/// value as a PrintableString, so the hash differs from that of the
+/// subject.
+#[test]
+fn the_response_for_the_string_type_case_names_div_20() -> TestResult {
+    let name = "signer-under-ca-string-type";
+    let spec = spec(name)?;
+    assert_eq!(spec.covered, name);
+    assert_eq!(spec.expected_openssl, OpensslResult::Rejected);
+    assert_eq!(spec.expected_dss, indication(Indication::Passed, None));
+    let recorded = spec.dss_divergence.clone().ok_or("no divergence")?;
+    assert_eq!(recorded.entry, "DIV-20");
+    assert_eq!(
+        indication(recorded.indication, recorded.sub_indication.as_deref()),
+        indication(
+            Indication::Indeterminate,
+            Some("NO_CERTIFICATE_CHAIN_FOUND")
+        )
+    );
+    let notes = spec.notes.as_deref().ok_or("no notes")?;
+    for named in ["DIV-20", "PrintableString", "UTF8String"] {
+        assert!(notes.contains(named), "{notes}");
+    }
+    // Signed by the CA, by key.
+    assert_eq!(expected_signer(name)?.0, "ca-string-type");
+    // No other response names it.
+    for other in responses(VALIDATION_TIME)? {
+        if other.name != name {
+            assert!(
+                !other.notes.as_deref().unwrap_or("").contains("DIV-20"),
+                "{}",
+                other.name
+            );
+        }
     }
     Ok(())
 }

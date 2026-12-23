@@ -9,7 +9,9 @@ use std::marker::PhantomData;
 
 use const_oid::AssociatedOid;
 use const_oid::db::{rfc5280, rfc6960};
-use der::asn1::{Ia5String, ObjectIdentifier, OctetString, SetOfVec, Utf8StringRef};
+use der::asn1::{
+    Ia5String, ObjectIdentifier, OctetString, PrintableStringRef, SetOfVec, Utf8StringRef,
+};
 use der::{Decode, Encode, Length, Writer};
 use sha2::{Digest, Sha256};
 use spki::SubjectPublicKeyInfoOwned;
@@ -29,7 +31,7 @@ use x509_cert::serial_number::SerialNumber;
 use x509_cert::time::{Time, Validity};
 
 use super::PkiError;
-use super::hierarchy::{CertSpec, Role};
+use super::hierarchy::{CertSpec, CommonNameType, Role};
 use super::keys::{CertSigner, KeyPair, SignatureBytes, to_der};
 
 /// The organisation named in every subject of the test PKI.
@@ -369,17 +371,38 @@ pub(super) fn key_identifier(spki: &SubjectPublicKeyInfoOwned) -> Result<OctetSt
 /// The subject or issuer name: the organisation, then the common name,
 /// each a UTF8String in its own relative distinguished name.
 pub(super) fn name(common_name: &str) -> Result<Name, PkiError> {
-    let rdn = |oid, value: &str| -> Result<RelativeDistinguishedName, PkiError> {
-        let value = der::asn1::Any::encode_from(
-            &Utf8StringRef::new(value).map_err(|_| PkiError::Encoding)?,
-        )
-        .map_err(|_| PkiError::Encoding)?;
+    name_with(common_name, CommonNameType::Utf8String)
+}
+
+/// The subject name of the certificate of `spec`: [`name`], with the
+/// common name in the string type that `spec` gives.
+pub(super) fn subject_name(spec: &CertSpec) -> Result<Name, PkiError> {
+    name_with(spec.common_name, spec.common_name_type)
+}
+
+/// The organisation, a UTF8String, then the common name, in the string
+/// type `common_name_type`, each in its own relative distinguished name.
+fn name_with(common_name: &str, common_name_type: CommonNameType) -> Result<Name, PkiError> {
+    let rdn = |oid, value: der::asn1::Any| -> Result<RelativeDistinguishedName, PkiError> {
         SetOfVec::try_from(vec![AttributeTypeAndValue { oid, value }])
             .map(RelativeDistinguishedName)
             .map_err(|_| PkiError::Encoding)
     };
+    let utf8 = |value: &str| -> Result<der::asn1::Any, PkiError> {
+        der::asn1::Any::encode_from(&Utf8StringRef::new(value).map_err(|_| PkiError::Encoding)?)
+            .map_err(|_| PkiError::Encoding)
+    };
+    let common_name = match common_name_type {
+        CommonNameType::Utf8String => utf8(common_name)?,
+        // PrintableString takes only the characters of ITU-T X.680
+        // (02/2021), clause 41.4, table 10; any other is refused.
+        CommonNameType::PrintableString => der::asn1::Any::encode_from(
+            &PrintableStringRef::new(common_name).map_err(|_| PkiError::Encoding)?,
+        )
+        .map_err(|_| PkiError::Encoding)?,
+    };
     Ok(RdnSequence(vec![
-        rdn(const_oid::db::rfc4519::O, ORGANISATION)?,
+        rdn(const_oid::db::rfc4519::O, utf8(ORGANISATION)?)?,
         rdn(const_oid::db::rfc4519::CN, common_name)?,
     ]))
 }
@@ -421,7 +444,7 @@ fn with_x509_cert(
                 .tbs_certificate
                 .subject
         }
-        (None, _) => name(spec.common_name)?,
+        (None, _) => subject_name(spec)?,
     };
     let mut builder = CertificateBuilder::new(
         Profile::Manual {
@@ -432,7 +455,7 @@ fn with_x509_cert(
             not_before: time(not_before)?,
             not_after: time(not_after)?,
         },
-        name(spec.common_name)?,
+        subject_name(spec)?,
         subject,
         signer,
     )

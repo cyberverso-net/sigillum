@@ -586,7 +586,8 @@ fn certificates() -> Result<BTreeMap<String, Certificate>, Box<dyn std::error::E
 /// The issuer of each certificate among `certificates`, by its subject,
 /// except for the fixture of case (a) of DIV-19, whose issuer name differs
 /// from the subject of its CA in the case of a non-ASCII letter
-/// (ADR-0032), and whose issuer is named here.
+/// (ADR-0032), and the fixture of DIV-20, whose issuer name differs from
+/// it in string type, whose issuers are named here.
 fn issuer<'a>(
     name: &str,
     certificate: &Certificate,
@@ -594,6 +595,9 @@ fn issuer<'a>(
 ) -> Option<&'a Certificate> {
     if name == "signer-under-ca-non-ascii-case" {
         return certificates.get("ca-non-ascii-case");
+    }
+    if name == "signer-under-ca-string-type" {
+        return certificates.get("ca-string-type");
     }
     certificates.values().find(|candidate| {
         candidate.tbs_certificate().subject() == certificate.tbs_certificate().issuer()
@@ -673,6 +677,7 @@ fn every_key_of_the_corpus_has_its_type() -> TestResult {
             "ca-after-unicode-3-2"
             | "ca-expired"
             | "ca-non-ascii-case"
+            | "ca-string-type"
             | "ca-without-basic-constraints"
             | "ca-without-ca-flag"
             | "ocsp-responder"
@@ -686,6 +691,7 @@ fn every_key_of_the_corpus_has_its_type() -> TestResult {
             | "signer-too-large-purpose-arc"
             | "signer-under-ca-after-unicode-3-2"
             | "signer-under-ca-non-ascii-case"
+            | "signer-under-ca-string-type"
             | "signer-under-ca-without-basic-constraints"
             | "signer-under-ca-without-ca-flag"
             | "signer-under-expired-ca"
@@ -697,7 +703,7 @@ fn every_key_of_the_corpus_has_its_type() -> TestResult {
         assert_eq!(key_type, expected, "{name}");
         count += 1;
     }
-    assert_eq!(count, 40);
+    assert_eq!(count, 42);
     Ok(())
 }
 

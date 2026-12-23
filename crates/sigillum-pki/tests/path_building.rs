@@ -2,7 +2,9 @@
 //! certificate leads to the root through the chain that
 //! `testdata/manifest.toml` records, the fixtures of DIV-19 have no path,
 //! with the record of an undetermined name comparison (ADR-0032,
-//! decision 7), and the certificates issued by a CA certificate that is
+//! decision 7), the fixture of DIV-20, whose issuer name differs from the
+//! subject of its CA only in string type, has its path, and the
+//! certificates issued by a CA certificate that is
 //! not a CA have no path, with the record of an issuer that is not a CA
 //! (RFC 5280, section 6.1.4 (k)).
 
@@ -23,6 +25,14 @@ const DIV_19: [&str; 2] = [
     "pki/signer-under-ca-non-ascii-case",
     "pki/signer-under-ca-after-unicode-3-2",
 ];
+
+/// The fixture of DIV-20, whose issuer name holds as a UTF8String the
+/// value that the subject of its CA, [`STRING_TYPE_CA`], holds as a
+/// PrintableString.
+const STRING_TYPE: &str = "pki/signer-under-ca-string-type";
+
+/// The CA of the fixture of DIV-20.
+const STRING_TYPE_CA: &str = "pki/ca-string-type";
 
 /// The certificates of the corpus whose issuer is a version 3 certificate
 /// without basic constraints, or whose basic constraints do not assert
@@ -128,7 +138,7 @@ fn identify(corpus: &BTreeMap<String, Entry>, path: &[Certificate]) -> Vec<Strin
 /// or from the context.
 fn check_corpus(embedded: bool) -> TestResult {
     let corpus = corpus()?;
-    assert_eq!(corpus.len(), 40);
+    assert_eq!(corpus.len(), 42);
     let others: Vec<Vec<u8>> = corpus
         .iter()
         .filter(|(id, _)| id.as_str() != ROOT)
@@ -182,7 +192,7 @@ fn check_corpus(embedded: bool) -> TestResult {
         }
         checked += 1;
     }
-    assert_eq!(checked, 39);
+    assert_eq!(checked, 41);
     Ok(())
 }
 
@@ -212,6 +222,47 @@ fn the_div_19_fixtures_have_no_path_with_their_cas_as_anchors() -> TestResult {
         assert_eq!(paths.issuers_not_found(), [&target], "{signer}");
         assert_eq!(paths.issuers_undetermined(), [&target], "{signer}");
     }
+    Ok(())
+}
+
+/// The fixture of DIV-20: RFC 5280, section 7.1, and ADR-0032, decision
+/// 3, make its issuer name equal to the subject of its CA, whose encoding
+/// differs only in the string type of the common name, so the CA is its
+/// issuer: as a candidate under the root, and as a trust anchor of its
+/// own.
+#[test]
+fn the_div_20_fixture_has_its_path_through_its_ca() -> TestResult {
+    let corpus = corpus()?;
+    let target = Certificate::from_der(&corpus[STRING_TYPE].der, &Limits::new())?;
+    assert_ne!(
+        target.issuer().as_der(),
+        Certificate::from_der(&corpus[STRING_TYPE_CA].der, &Limits::new())?
+            .subject()
+            .as_der()
+    );
+    let candidates = [corpus[STRING_TYPE_CA].der.clone()];
+    // Under the root, with the CA embedded.
+    let context = validation_context()?.with_trust_anchor(corpus[ROOT].der.clone());
+    let mut paths = CertificationPaths::new(&target, &candidates, &context)?;
+    let path = paths.next_path()?.ok_or("no path under the root")?;
+    assert_eq!(
+        identify(&corpus, path.certificates()),
+        [STRING_TYPE, STRING_TYPE_CA, ROOT]
+    );
+    assert!(paths.next_path()?.is_none());
+    assert!(paths.issuers_not_found().is_empty());
+    assert!(paths.issuers_undetermined().is_empty());
+    // With the CA as the one trust anchor.
+    let context = validation_context()?.with_trust_anchor(corpus[STRING_TYPE_CA].der.clone());
+    let mut paths = CertificationPaths::new(&target, &[], &context)?;
+    let path = paths.next_path()?.ok_or("no path to the CA as anchor")?;
+    assert_eq!(
+        identify(&corpus, path.certificates()),
+        [STRING_TYPE, STRING_TYPE_CA]
+    );
+    assert!(paths.next_path()?.is_none());
+    assert!(paths.issuers_not_found().is_empty());
+    assert!(paths.issuers_undetermined().is_empty());
     Ok(())
 }
 
