@@ -45,5 +45,12 @@ x509-cert = { version = "0.3.0", default-features = false }
 base64ct = { version = "1.8.3", features = ["alloc"] }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 
+# The checks of the NIST PKITS suite, which needs the suite downloaded
+# first: run only when named, with `--test pkits_suite`. See
+# tests/pkits/harness.rs.
+[[test]]
+name = "pkits_suite"
+test = false
+
 [lints]
 workspace = true

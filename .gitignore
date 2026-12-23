@@ -8,3 +8,21 @@
 .vscode/
 /mutants.out*
 __pycache__/
+# NIST PKITS states no licence and is never committed (ADR-0014). Its cache
+# belongs outside the repository, and the fetch script refuses one inside it.
+# These names, those of its archive, its document, the directories of the
+# fetch script and the top-level entries of the archive unpacked at the
+# root, make an accidental commit unlikely. The ReadMe.txt of the archive
+# is not covered: its name is too common to ignore.
+PKITS*.zip
+PKITS*.pdf
+PKITS*.partial
+/PKITS_data/
+/pkits/
+/certpairs/
+/certs/
+/crls/
+/pkcs12/
+/smime/
+/pkits.ldif
+/pkits.schema

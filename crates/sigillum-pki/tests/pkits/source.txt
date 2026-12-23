@@ -1,0 +1,17 @@
+# The NIST Public Key Interoperability Test Suite (PKITS), version 1.0.1 of
+# 14 April 2011, as the project page https://csrc.nist.gov/projects/pki-testing
+# links to it. Read by .github/scripts/pkits-fetch.sh and by the tests of
+# sigillum-pki. PKITS states no licence: it is never committed.
+#
+# archive-url     the test data, a ZIP archive
+# archive-sha256  the SHA-256 digest of the archive
+# tree-sha256     the digest of the files unpacked from it, as
+#                 tests/pkits/harness.rs defines it
+#
+# The test descriptions, from which tests/pkits/cases.rs takes the cases
+# and their expected results, are at
+# https://csrc.nist.gov/CSRC/media/Projects/PKI-Testing/documents/PKITS.pdf,
+# SHA-256 506913f4b727704ee1b52b17aa472dc6fbcf01e41e7ad88ba505f29c1a74d9ea.
+archive-url https://csrc.nist.gov/CSRC/media/Projects/PKI-Testing/documents/PKITS_data.zip
+archive-sha256 592f66030d2eff80fced7ad022e197d96b7ee4ccce7da9df9c9b2007b1665665
+tree-sha256 018bb9fe14168db46edab06fefbffef725dce06da010474c7cc1deb00e25dd96

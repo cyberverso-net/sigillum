@@ -1,0 +1,76 @@
+name: NIST PKITS
+
+# Downloads the NIST Public Key Interoperability Test Suite (PKITS),
+# checks it against the digests recorded in
+# crates/sigillum-pki/tests/pkits/source.txt, and lists its test cases by
+# section with their expected results. PKITS states no licence: it exists
+# only in the temporary directory of the runner, is never committed, and
+# is not uploaded as an artefact (ADR-0014).
+#
+# This is the only workflow that fetches the suite. So that pull requests
+# do not depend on the availability of the NIST site, it runs on pull
+# requests and pushes to main only when the harness, the fetch script or
+# this workflow change, every Monday, so that a change of the files at
+# NIST is seen, and on demand. pkits-harness.yml lints the target
+# pkits_suite and tests the script on wider paths, and the tests of the
+# harness that need no suite run in the test job of ci.yml. Not a
+# required check: it has a paths filter.
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/scripts/*pkits-fetch*
+      - .github/workflows/pkits.yml
+      - crates/sigillum-pki/tests/pkits*
+      - crates/sigillum-pki/tests/pkits/**
+      - crates/sigillum-pki/Cargo.toml
+  pull_request:
+    paths:
+      - .github/scripts/*pkits-fetch*
+      - .github/workflows/pkits.yml
+      - crates/sigillum-pki/tests/pkits*
+      - crates/sigillum-pki/tests/pkits/**
+      - crates/sigillum-pki/Cargo.toml
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# bash with -o pipefail, so that a command that fails before a pipe fails the step.
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  suite:
+    name: Download, check and list PKITS
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+      - name: Test pkits-fetch.sh
+        run: .github/scripts/test-pkits-fetch.sh
+      - name: Choose the cache directory
+        run: echo "SIGILLUM_PKITS_DIR=$RUNNER_TEMP/pkits" >> "$GITHUB_ENV"
+      - name: Download and check the suite
+        run: .github/scripts/pkits-fetch.sh "$SIGILLUM_PKITS_DIR"
+      - name: Check the cache and list the cases
+        run: |
+          cargo test --locked -p sigillum-pki --test pkits_suite -- --nocapture \
+            | tee "$RUNNER_TEMP/listing.txt"
+          {
+            echo '```'
+            grep -v -e '^running ' -e '^test ' -e '^$' "$RUNNER_TEMP/listing.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
