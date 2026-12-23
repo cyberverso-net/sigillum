@@ -203,8 +203,8 @@ impl EncodingKind {
 ///
 /// The number of components of one SET OF or SEQUENCE OF that a decoder of
 /// `sigillum-cms` accepts is bounded too
-/// ([`elements`](Self::elements) and
-/// [`check_elements`](Self::check_elements)).
+/// ([`collection_elements`](Self::collection_elements) and
+/// [`check_collection_elements`](Self::check_collection_elements)).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Limits {
     der_depth: u32,
@@ -216,7 +216,7 @@ pub struct Limits {
     path_length: u32,
     path_candidates: u32,
     path_certificates: u32,
-    elements: u32,
+    collection_elements: u32,
     document: u64,
     certificate: u64,
     crl: u64,
@@ -319,10 +319,10 @@ impl Limits {
     /// hold about ten attributes, each with one value, and the
     /// signing-certificate-v2 attribute holds one identifier for each
     /// certificate it references.
-    pub const DEFAULT_ELEMENTS: u32 = 256;
+    pub const DEFAULT_COLLECTION_ELEMENTS: u32 = 256;
     /// The largest number of components of one SET OF or SEQUENCE OF that
     /// can be set: 65536.
-    pub const MAXIMUM_ELEMENTS: u32 = 65_536;
+    pub const MAXIMUM_COLLECTION_ELEMENTS: u32 = 65_536;
 
     /// Creates the limits with every default.
     #[must_use]
@@ -337,7 +337,7 @@ impl Limits {
             path_length: Self::DEFAULT_PATH_LENGTH,
             path_candidates: Self::DEFAULT_PATH_CANDIDATES,
             path_certificates: Self::DEFAULT_PATH_CERTIFICATES,
-            elements: Self::DEFAULT_ELEMENTS,
+            collection_elements: Self::DEFAULT_COLLECTION_ELEMENTS,
             document: InputKind::Document.default_size(),
             certificate: InputKind::Certificate.default_size(),
             crl: InputKind::Crl.default_size(),
@@ -569,8 +569,8 @@ impl Limits {
     /// limits of [`InputKind`] and
     /// [`path_certificates`](Self::path_certificates).
     #[must_use]
-    pub const fn elements(&self) -> u32 {
-        self.elements
+    pub const fn collection_elements(&self) -> u32 {
+        self.collection_elements
     }
 
     /// Sets the largest number of components of one SET OF or SEQUENCE
@@ -579,14 +579,14 @@ impl Limits {
     /// # Errors
     ///
     /// [`ErrorKind::InvalidInput`] if `elements` is above
-    /// [`MAXIMUM_ELEMENTS`](Self::MAXIMUM_ELEMENTS).
-    pub fn with_elements(mut self, elements: u32) -> Result<Self, Error> {
-        if elements > Self::MAXIMUM_ELEMENTS {
+    /// [`MAXIMUM_COLLECTION_ELEMENTS`](Self::MAXIMUM_COLLECTION_ELEMENTS).
+    pub fn with_collection_elements(mut self, elements: u32) -> Result<Self, Error> {
+        if elements > Self::MAXIMUM_COLLECTION_ELEMENTS {
             return Err(above_maximum(
                 "the element count limit is above its maximum",
             ));
         }
-        self.elements = elements;
+        self.collection_elements = elements;
         Ok(self)
     }
 
@@ -597,9 +597,9 @@ impl Limits {
     /// # Errors
     ///
     /// [`ErrorKind::LimitExceeded`] if `count` is above the limit.
-    pub fn check_elements(&self, count: usize) -> Result<(), Error> {
+    pub fn check_collection_elements(&self, count: usize) -> Result<(), Error> {
         match u32::try_from(count) {
-            Ok(count) if count <= self.elements => Ok(()),
+            Ok(count) if count <= self.collection_elements => Ok(()),
             _ => Err(Error::new(
                 ErrorKind::LimitExceeded,
                 "the value has more components than its limit",

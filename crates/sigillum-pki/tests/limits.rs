@@ -49,7 +49,10 @@ fn defaults_are_the_documented_values() {
         limits.path_certificates(),
         Limits::DEFAULT_PATH_CERTIFICATES
     );
-    assert_eq!(limits.elements(), Limits::DEFAULT_ELEMENTS);
+    assert_eq!(
+        limits.collection_elements(),
+        Limits::DEFAULT_COLLECTION_ELEMENTS
+    );
     for kind in KINDS {
         assert_eq!(limits.input_size(kind), kind.default_size(), "{kind:?}");
     }
@@ -97,7 +100,10 @@ fn documented_values_are_fixed() {
         (256, 4096)
     );
     assert_eq!(
-        (Limits::DEFAULT_ELEMENTS, Limits::MAXIMUM_ELEMENTS),
+        (
+            Limits::DEFAULT_COLLECTION_ELEMENTS,
+            Limits::MAXIMUM_COLLECTION_ELEMENTS
+        ),
         (256, 65_536)
     );
     let sizes = [
@@ -129,7 +135,7 @@ fn every_default_is_within_its_maximum() -> TestResult {
         .with_path_length(Limits::DEFAULT_PATH_LENGTH)?
         .with_path_candidates(Limits::DEFAULT_PATH_CANDIDATES)?
         .with_path_certificates(Limits::DEFAULT_PATH_CERTIFICATES)?
-        .with_elements(Limits::DEFAULT_ELEMENTS)?;
+        .with_collection_elements(Limits::DEFAULT_COLLECTION_ELEMENTS)?;
     for encoding in ENCODINGS {
         assert!(encoding.default_depth() <= encoding.maximum_depth());
         limits = limits.with_depth(encoding, encoding.default_depth())?;
@@ -152,7 +158,7 @@ fn maxima_are_accepted() -> TestResult {
         .with_path_length(Limits::MAXIMUM_PATH_LENGTH)?
         .with_path_candidates(Limits::MAXIMUM_PATH_CANDIDATES)?
         .with_path_certificates(Limits::MAXIMUM_PATH_CERTIFICATES)?
-        .with_elements(Limits::MAXIMUM_ELEMENTS)?;
+        .with_collection_elements(Limits::MAXIMUM_COLLECTION_ELEMENTS)?;
     for encoding in ENCODINGS {
         limits = limits.with_depth(encoding, encoding.maximum_depth())?;
     }
@@ -176,7 +182,10 @@ fn maxima_are_accepted() -> TestResult {
         limits.path_certificates(),
         Limits::MAXIMUM_PATH_CERTIFICATES
     );
-    assert_eq!(limits.elements(), Limits::MAXIMUM_ELEMENTS);
+    assert_eq!(
+        limits.collection_elements(),
+        Limits::MAXIMUM_COLLECTION_ELEMENTS
+    );
     for kind in KINDS {
         assert_eq!(limits.input_size(kind), kind.maximum_size(), "{kind:?}");
     }
@@ -193,7 +202,7 @@ fn zero_is_accepted() -> TestResult {
         .with_path_length(0)?
         .with_path_candidates(0)?
         .with_path_certificates(0)?
-        .with_elements(0)?;
+        .with_collection_elements(0)?;
     for encoding in ENCODINGS {
         limits = limits.with_depth(encoding, 0)?;
     }
@@ -208,7 +217,7 @@ fn zero_is_accepted() -> TestResult {
     assert_eq!(limits.chain_length(), 0);
     assert_eq!((limits.path_length(), limits.path_candidates()), (0, 0));
     assert_eq!(limits.path_certificates(), 0);
-    assert_eq!(limits.elements(), 0);
+    assert_eq!(limits.collection_elements(), 0);
     for kind in KINDS {
         assert_eq!(limits.input_size(kind), 0, "{kind:?}");
     }
@@ -267,10 +276,13 @@ fn values_above_the_maximum_are_refused() {
         invalid
     );
     assert_eq!(
-        refused_kind(limits.with_elements(Limits::MAXIMUM_ELEMENTS + 1)),
+        refused_kind(limits.with_collection_elements(Limits::MAXIMUM_COLLECTION_ELEMENTS + 1)),
         invalid
     );
-    assert_eq!(refused_kind(limits.with_elements(u32::MAX)), invalid);
+    assert_eq!(
+        refused_kind(limits.with_collection_elements(u32::MAX)),
+        invalid
+    );
     for kind in KINDS {
         assert_eq!(
             refused_kind(limits.with_input_size(kind, kind.maximum_size() + 1)),
@@ -298,7 +310,7 @@ fn refusals_carry_no_location_and_distinct_messages() {
         limits.with_path_length(u32::MAX).err(),
         limits.with_path_candidates(u32::MAX).err(),
         limits.with_path_certificates(u32::MAX).err(),
-        limits.with_elements(u32::MAX).err(),
+        limits.with_collection_elements(u32::MAX).err(),
         limits.with_input_size(InputKind::Document, u64::MAX).err(),
     ];
     let mut messages = Vec::new();
@@ -334,9 +346,12 @@ fn setting_one_limit_leaves_the_others() -> TestResult {
     let limits = Limits::default().with_path_candidates(3)?;
     assert_eq!(limits.path_candidates(), 3);
     assert_eq!(limits.path_length(), Limits::DEFAULT_PATH_LENGTH);
-    assert_eq!(limits.elements(), Limits::DEFAULT_ELEMENTS);
-    let limits = Limits::default().with_elements(3)?;
-    assert_eq!(limits.elements(), 3);
+    assert_eq!(
+        limits.collection_elements(),
+        Limits::DEFAULT_COLLECTION_ELEMENTS
+    );
+    let limits = Limits::default().with_collection_elements(3)?;
+    assert_eq!(limits.collection_elements(), 3);
     assert_eq!(
         limits.path_certificates(),
         Limits::DEFAULT_PATH_CERTIFICATES
@@ -348,10 +363,10 @@ fn setting_one_limit_leaves_the_others() -> TestResult {
 #[test]
 fn a_count_of_components_is_checked_against_the_element_limit() -> TestResult {
     let limits = Limits::default();
-    assert_eq!(limits.check_elements(0), Ok(()));
-    let default = usize::try_from(Limits::DEFAULT_ELEMENTS)?;
-    assert_eq!(limits.check_elements(default), Ok(()));
-    let refused = limits.check_elements(default + 1);
+    assert_eq!(limits.check_collection_elements(0), Ok(()));
+    let default = usize::try_from(Limits::DEFAULT_COLLECTION_ELEMENTS)?;
+    assert_eq!(limits.check_collection_elements(default), Ok(()));
+    let refused = limits.check_collection_elements(default + 1);
     assert_eq!(
         refused.as_ref().err().map(Error::kind),
         Some(ErrorKind::LimitExceeded)
@@ -361,25 +376,25 @@ fn a_count_of_components_is_checked_against_the_element_limit() -> TestResult {
         None
     );
     assert_eq!(
-        refused_kind(limits.check_elements(usize::MAX)),
+        refused_kind(limits.check_collection_elements(usize::MAX)),
         Some(ErrorKind::LimitExceeded)
     );
-    let limits = limits.with_elements(10)?;
-    assert_eq!(limits.check_elements(10), Ok(()));
+    let limits = limits.with_collection_elements(10)?;
+    assert_eq!(limits.check_collection_elements(10), Ok(()));
     assert_eq!(
-        refused_kind(limits.check_elements(11)),
+        refused_kind(limits.check_collection_elements(11)),
         Some(ErrorKind::LimitExceeded)
     );
-    let limits = limits.with_elements(Limits::MAXIMUM_ELEMENTS)?;
-    assert_eq!(limits.check_elements(65_536), Ok(()));
+    let limits = limits.with_collection_elements(Limits::MAXIMUM_COLLECTION_ELEMENTS)?;
+    assert_eq!(limits.check_collection_elements(65_536), Ok(()));
     assert_eq!(
-        refused_kind(limits.check_elements(65_537)),
+        refused_kind(limits.check_collection_elements(65_537)),
         Some(ErrorKind::LimitExceeded)
     );
-    let limits = limits.with_elements(0)?;
-    assert_eq!(limits.check_elements(0), Ok(()));
+    let limits = limits.with_collection_elements(0)?;
+    assert_eq!(limits.check_collection_elements(0), Ok(()));
     assert_eq!(
-        refused_kind(limits.check_elements(1)),
+        refused_kind(limits.check_collection_elements(1)),
         Some(ErrorKind::LimitExceeded)
     );
     Ok(())
