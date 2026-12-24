@@ -1,0 +1,45 @@
+{
+  "format-version": 3,
+  "oracle": { "tool-versn": "0.0.0",
+    "dss-version": "fbox"},
+  "mode": "validate-certificate",
+  "validation-time": "4",
+  "policy": "clign1",
+  "result": "validated",
+  "indication": {
+      "ind": {
+     " \"d\"\"o\\\bn,ica": {
+      "n": "PASSED",
+" 5,4444": "3.0.8"
+  },
+
+  "redication": {
+      "ind" :
+ {   " \"d\"\"ol-ievrs\\\\\b-Iod~tion": null
+    }, "revoction": {
+    "ocation-tti`\\\\\\\\\\\timettimo\\\\\\\\\timver\\\\\ti~[\\\\\\o\\\\\\\\\time\\74E0988io\\\tirsidatio\\\\\\\\\tim\\\\\tim]ersi\timdnsion": "3.0.8"
+  },
+  "mode": "validatificate",
+  "val": {     "indicat": {
+  
+" \"d\rs\\\b-in": null
+   },
+    "revocation": {
+      "ocation-t": "20:00Z",
+      "source": {
+      }
+    },
+    "errrce": {
+     }
+    },
+     "-e4Ra4w5,4\\b-in": null
+   },  "revocqtion": {
+      "oation-t": "203",
+      "source": {    }
+    },
+    "errrce": {
+         }
+    },
+    "errorngs": []
+  }
+}

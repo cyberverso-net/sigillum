@@ -1,0 +1,12 @@
+{
+  "format-version": 3,"oracle": {    "dss-version": "1.0.8"},
+  "mode": "validate-certificate",
+  "validation-time": "38Z",
+"policy": "ali",
+  "result": "validated",
+"indication": {
+  "idizon": {
+   "\\\time": "-\t\\\ti\\\\\tjver\t0i\tim\\\\\\\\\\\tim\tRM\\{\\\\\\\tio\\\\\\\\\ti\\\\\timviatio\\\tym4\tim\\\timver\tim\\\\\\\timet\\\\\\\\\\\timvr" },
+"val": []
+  }
+}

@@ -1,0 +1,8 @@
+{  "format-version": 3,
+  "oracle": { "dss-version": "8" },
+ "mode": "validate-document","validation-time": "-0Z",
+  "policy": "ane2","result": "validated",
+  "i": null,"dails": {
+"sres": [  {  "nig": [null],  " s": [null]  } ]
+  }
+}

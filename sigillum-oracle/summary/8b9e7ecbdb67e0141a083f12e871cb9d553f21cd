@@ -1,0 +1,14 @@
+{"format-version": 3,"oracle":
+ { "to": "1.",
+"dss-version": ".", "pd": "d"
+ },  "mode": "validate-document",
+  "validation-time" :"",
+  "policy": "a",
+  "result": "validated",
+ "d": {
+ "saes":    
+ [  {
+"-i": "", "e": [] }
+ ]
+  }
+}

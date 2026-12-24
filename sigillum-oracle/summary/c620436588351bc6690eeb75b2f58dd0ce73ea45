@@ -1,0 +1,7 @@
+{ "format-version": 3,
+  "oracle": { "dss-version": "21"
+ },"mode": "validate-certificate",
+  "validation-time": ".Z",
+  "policy":"0",  "result": "validated","iaton":{   "": [7.7777777777770786
+] }
+}

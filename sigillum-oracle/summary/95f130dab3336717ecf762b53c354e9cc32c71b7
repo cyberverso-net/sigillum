@@ -1,9 +1,0 @@
-{ "s": [],
- "format-version": 3,
- "oracle":{"dss-version": ""  },
-  "mode": "validate-document",
-  "validation-time":"5Z",
-  "policy": "4@\u0002","result": "validated",
-  "s": {
-}
-}

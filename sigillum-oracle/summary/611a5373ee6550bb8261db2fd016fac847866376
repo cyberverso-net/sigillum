@@ -1,0 +1,14 @@
+{
+  "format-version": 3,"oracle":{  "t": "",
+    "dss-version": "6",
+  "pdf-nd": "-padd",   " pdf-": "3"
+ },
+ "mode": "validate-document",
+  "validation-time": "20Z",
+ "policy": "agned-1", "sig": 0, "s}i": 0,
+ "result": "validated","ins": {
+    "sign": 0, "": 0,"t" :"ed",
+ "id": [
+   ]
+  }
+}

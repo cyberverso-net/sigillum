@@ -1,0 +1,25 @@
+[header]
+formatsion = "3.0.13"
+dson = "6.5.1"
+
+[[artefact]]
+id = "pk#i/root"
+path = "pkilllllllllllllllllparsedlllllll"
+sha256 = "0000000bcdef01234E56789abcdef"
+kind = "certificate"
+purpose = "End entity"
+expected-openssl = "parsed"
+expected-dss = { indication = "INDETERMINATE", sub-indication = "OUT_OF_BOUNDainD" }
+links = { issuer = "pki/root", chain = [] }
+notes = "seed"
+
+[[artefact]]
+id = "pk6790"
+purpo= "parsed"
+expected-dss = { indication = "INDETERMINATE", sub-indication = "OED" }
+links = { issuer = "pki/root", chain = [] }
+notes = "seed"
+
+[[artefact]]
+id = "pkefi/zzg"
+links = { issuer = "pki/rootz", chain = ["pki/root"] }

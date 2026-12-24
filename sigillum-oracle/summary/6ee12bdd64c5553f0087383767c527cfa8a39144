@@ -1,0 +1,10 @@
+{
+  "format-version":3,
+  "oracle": {    "dss-version": ".5.8"},
+  "mode": "validate-certificate",  "validation-time": "Z",
+  "policy": "lm1",
+  "result": "validated",
+"indication": {"dtie": {
+ "des": "\f{\fsg\fs \fsg\fs \fss\f \f\fs \fss\f \fg\fs \fsg\fs\f.4"}, "&&&": []
+ }
+}

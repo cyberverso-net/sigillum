@@ -1,9 +1,0 @@
-{
-  "format-version": 3,
- "oracle": {  "dss-version": "5.8" }, "mode": "validate-certificate",  "validation-time": "4T",
-"policy": "ald-","result": "validated",
- "indication": {   "e": {
- "oo-end\b-s" :"cn"
-  },  "er\besa\bprs\benr\be\bes\ber\b": []
-  }
-}
