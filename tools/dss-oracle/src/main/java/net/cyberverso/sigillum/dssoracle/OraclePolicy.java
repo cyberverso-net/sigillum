@@ -37,7 +37,7 @@ public enum OraclePolicy {
      * Returns the identifier written to {@code summary.json}, which names
      * the version of the aligned policy.
      *
-     * @return the identifier, such as {@code aligned-1}
+     * @return the identifier, such as {@code aligned-2}
      */
     public String identifier() {
         return identifier;

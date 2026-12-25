@@ -617,8 +617,8 @@ pub fn read_limited(path: &Path) -> Result<String, String> {
 const SUMMARY_FORMAT_VERSION: u64 = 3;
 
 /// The validation policy of the checks, the aligned policy of ADR-0023 in
-/// its version 1.
-const POLICY: &str = "aligned-1";
+/// its version 2.
+const POLICY: &str = "aligned-2";
 
 /// Reads the result of a run in `mode` from its `summary.json`, after
 /// checking that the summary describes that run: its format version, the

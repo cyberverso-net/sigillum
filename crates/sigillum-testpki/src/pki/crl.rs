@@ -175,7 +175,7 @@ const fn current(
 
 /// Every CRL of the test PKI: the current CRL of each CA that issues
 /// certificates, then the defective CRLs of `pki/ca-ecdsa`.
-pub const CRLS: [CrlSpec; 16] = [
+pub const CRLS: [CrlSpec; 17] = [
     current(
         "root-ca",
         Sig::RsaPkcs1Sha256,
@@ -285,6 +285,12 @@ pub const CRLS: [CrlSpec; 16] = [
             "Current CRL of the CA whose common name is a PrintableString, which revokes no certificate.",
         )
     },
+    current(
+        "ca-name-constraints",
+        Sig::EcdsaSha256,
+        "signer-within-name-constraints",
+        "Current CRL of the name-constrained CA, which revokes no certificate.",
+    ),
     CrlSpec {
         name: "ca-ecdsa-expired",
         this_update: Offset::days(-14),

@@ -33,7 +33,7 @@
 //!   "oracle": { "dss-version": "6.5.1" },
 //!   "mode": "validate-certificate",
 //!   "validation-time": "2030-01-15T10:00:00Z",
-//!   "policy": "aligned-1",
+//!   "policy": "aligned-2",
 //!   "result": "validated",
 //!   "indication": "INDETERMINATE",
 //!   "sub-indication": "REVOKED_NO_POE",

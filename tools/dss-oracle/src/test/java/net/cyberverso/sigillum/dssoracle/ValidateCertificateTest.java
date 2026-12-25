@@ -95,7 +95,7 @@ class ValidateCertificateTest {
     }
 
     private static void assertValidated(Path directory, String indication, String subIndication) throws Exception {
-        assertValidated(directory, "aligned-1", indication, subIndication);
+        assertValidated(directory, "aligned-2", indication, subIndication);
     }
 
     private static void assertValidated(Path directory, String policy, String indication, String subIndication)
@@ -198,7 +198,9 @@ class ValidateCertificateTest {
         assertRevocation(member(summary(result), "details"), "GOOD", "CRL", "--crl", corpus("crl/ca-ecdsa.crl"));
     }
 
-    // ADR-0023: the aligned policy differs from the default policy of DSS 6.5.1 in four parameters.
+    // ADR-0023 and ADR-0033: the aligned policy differs from the default policy of DSS 6.5.1 in five deltas, three
+    // parameters left to the policy (deltas 1, 2 and 4) and two checks that RFC 5280, section 6.1, requires and DSS
+    // exposes as policy levels (deltas 3 and 5).
 
     /** The arguments that validate a certificate of the corpus with its chain and the given revocation data. */
     private static List<String> corpusRun(String certificate, String... revocation) throws IOException {
@@ -218,7 +220,7 @@ class ValidateCertificateTest {
         List<String> args = corpusRun("pki/signer-ed25519", "crl/ca-ed25519");
         Path absent = temp.resolve("ed25519");
         assertEquals(ExitCodes.SUCCESS, run(withOut(args, absent)), stderr());
-        assertValidated(absent, "aligned-1", "PASSED", null);
+        assertValidated(absent, "aligned-2", "PASSED", null);
         Path aligned = temp.resolve("ed25519-aligned");
         assertEquals(ExitCodes.SUCCESS, run(withOut(args, aligned, "--policy", "aligned")), stderr());
         assertTrue(Arrays.equals(Files.readAllBytes(absent.resolve("summary.json")),
@@ -262,6 +264,54 @@ class ValidateCertificateTest {
         assertValidated(dss, "default", "INDETERMINATE", "CERTIFICATE_CHAIN_GENERAL_FAILURE");
     }
 
+    /** The message key of DSS 6.5.1 for a failed name constraints check (CertificateNameConstraintsCheck). */
+    private static final String NAME_CONSTRAINTS_KEY = "BBB_XCV_DCSBSINC_ANS";
+
+    /**
+     * The errors of a run that fails on name constraints alone: the generic conclusion of the certificate
+     * validation ("not conclusive") and the name constraints check.
+     */
+    private static final List<Object> NAME_CONSTRAINTS_ERRORS = List.of("BBB_XCV_SUB_ANS", NAME_CONSTRAINTS_KEY);
+
+    /** The message keys of the errors, or of the warnings, that the summary of a run reports. */
+    private static List<Object> keys(Path directory, String list) throws IOException {
+        Object entries = member(summary(directory), "details").get(list);
+        assertTrue(entries instanceof List<?>, String.valueOf(entries));
+        List<Object> keys = new ArrayList<>();
+        for (Object entry : (List<?>) entries) {
+            keys.add(((Map<?, ?>) entry).get("key"));
+        }
+        return keys;
+    }
+
+    @Test
+    void theAlignedPolicyFailsOnANameConstraintViolation() throws Exception {
+        // RFC 5280, section 6.1.3, steps (b) and (c); ETSI EN 319 102-1 V1.4.1, clause 5.2.6.4, step 4 e).
+        List<String> args = corpusRun("pki/signer-outside-name-constraints", "crl/ca-name-constraints");
+        Path aligned = temp.resolve("name-constraints");
+        assertEquals(ExitCodes.SUCCESS, run(withOut(args, aligned)), stderr());
+        assertValidated(aligned, "INDETERMINATE", "CERTIFICATE_CHAIN_GENERAL_FAILURE");
+        // The name constraints check is the one that fails, and no other check: delta 3 gives the same indication.
+        assertEquals(NAME_CONSTRAINTS_ERRORS, keys(aligned, "errors"));
+        Path dss = temp.resolve("name-constraints-default");
+        assertEquals(ExitCodes.SUCCESS, run(withOut(args, dss, "--policy", "default")), stderr());
+        assertValidated(dss, "default", "PASSED", null);
+        assertEquals(List.of(), keys(dss, "errors"));
+        assertTrue(keys(dss, "warnings").contains(NAME_CONSTRAINTS_KEY), keys(dss, "warnings").toString());
+        // The same with the OCSP response instead of the CRL: the constraints of the CA apply to the certificate.
+        List<String> ocsp = corpusRun("pki/signer-outside-name-constraints", "ocsp/signer-outside-name-constraints");
+        Path byOcsp = temp.resolve("name-constraints-ocsp");
+        assertEquals(ExitCodes.SUCCESS, run(withOut(ocsp, byOcsp)), stderr());
+        assertValidated(byOcsp, "INDETERMINATE", "CERTIFICATE_CHAIN_GENERAL_FAILURE");
+        assertEquals(NAME_CONSTRAINTS_ERRORS, keys(byOcsp, "errors"));
+        // The control: names within the constraints pass.
+        List<String> within = corpusRun("pki/signer-within-name-constraints", "crl/ca-name-constraints");
+        Path control = temp.resolve("name-constraints-within");
+        assertEquals(ExitCodes.SUCCESS, run(withOut(within, control)), stderr());
+        assertValidated(control, "PASSED", null);
+        assertFalse(keys(control, "warnings").contains(NAME_CONSTRAINTS_KEY), keys(control, "warnings").toString());
+    }
+
     /** Writes the aligned certificate policy to a file, as a policy file that DSS can load. */
     private Path policyFile(String name) throws Exception {
         String xml = eu.europa.esig.dss.policy.ValidationPolicyFacade.newFacade().marshall(
@@ -283,7 +333,7 @@ class ValidateCertificateTest {
         Map<String, Object> summary = summary(result);
         assertEquals(Map.of("file", policy.toString(), "sha256", sha256(policy)), summary.get("policy"));
         assertEquals("PASSED", summary.get("indication"), summary.toString());
-        assertTrue(Files.readString(result.resolve("simple-report.xml")).contains("sigillum aligned policy 1"));
+        assertTrue(Files.readString(result.resolve("simple-report.xml")).contains("sigillum aligned policy 2"));
     }
 
     @Test
@@ -783,8 +833,12 @@ class ValidateCertificateTest {
             }
             assertEquals(files(results.get(0)), files(results.get(1)), entry.getKey());
             Map<String, Object> summary = summary(results.get(0));
-            assertEquals("aligned-1", summary.get("policy"), entry.getKey());
+            assertEquals("aligned-2", summary.get("policy"), entry.getKey());
             String actual = result(summary);
+            if (entry.getKey().endsWith("/signer-outside-name-constraints")) {
+                // Delta 5 (ADR-0033): the name constraints check is the failing one.
+                assertEquals(NAME_CONSTRAINTS_ERRORS, keys(results.get(0), "errors"), entry.getKey());
+            }
             Path dss = temp.resolve("corpus-" + index + "-default");
             assertEquals(ExitCodes.SUCCESS, run(withOut(args, dss, "--policy", "default")),
                     entry.getKey() + ": " + stderr());
@@ -810,10 +864,11 @@ class ValidateCertificateTest {
         }
         System.out.println("ValidateCertificateTest: predicted result, aligned policy, default policy:\n" + table);
         assertTrue(failures.isEmpty(), String.join("\n", failures));
-        // ADR-0023 and the README of the tool: exactly these cases depend on the four deltas.
+        // ADR-0023, ADR-0033 and the README of the tool: exactly these cases depend on the five deltas.
         assertEquals(new java.util.TreeSet<>(List.of("pki/signer-ed25519", "crl/ca-ed25519", "ocsp/signer-ed25519",
                 "crl/ca-ecdsa-expired", "pki/signer-unknown-critical-extension",
-                "ocsp/signer-unknown-critical-extension", "pki/ocsp-responder")), policyDependent);
+                "ocsp/signer-unknown-critical-extension", "pki/ocsp-responder",
+                "pki/signer-outside-name-constraints", "ocsp/signer-outside-name-constraints")), policyDependent);
     }
 
     /**

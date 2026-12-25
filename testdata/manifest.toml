@@ -819,6 +819,66 @@ expected-openssl = "parsed"
 expected-dss = "not-applicable"
 
 [[artefact]]
+id = "pki/ca-name-constraints"
+path = "pki/ca-name-constraints.pem"
+sha256 = "15d57a0f5606385ef6b4446a980bc514a941948a2503a8730969b3a059a1e08f"
+kind = "certificate"
+purpose = "Issuing CA with critical name constraints over directory names, RFC 822 names, DNS names and URIs."
+expected-openssl = "verified"
+expected-dss = { indication = "PASSED" }
+links = { issuer = "pki/root-ca", chain = ["pki/root-ca"], revocation = ["crl/root-ca"] }
+notes = 'Its name constraints extension is critical, as RFC 5280, section 4.2.1.10, requires of a conforming CA. The permitted subtrees are the directory name "O=sigillum test PKI", the RFC 822 name names.example.invalid (every mailbox at that host), the DNS name names.example.invalid and the URI .names.example.invalid (every host in that domain). The excluded subtrees are the directory name "O=sigillum test PKI, CN=sigillum test signer outside name constraints" and the DNS name excluded.names.example.invalid. Every subtree has the minimum 0 and no maximum. The constraints apply to the certificates it issues, pki/signer-within-name-constraints and pki/signer-outside-name-constraints, not to itself.'
+
+[[artefact]]
+id = "pki/keys/ca-name-constraints"
+path = "pki/keys/ca-name-constraints.test-key.pem"
+sha256 = "cb6a623e92c4ae9718931ec66e08c79651803d6cc1067cb9cb78da487fcdafc8"
+kind = "private-key"
+purpose = "PKCS#8 private key of pki/ca-name-constraints, a test key with no value."
+expected-openssl = "parsed"
+expected-dss = "not-applicable"
+
+[[artefact]]
+id = "pki/signer-within-name-constraints"
+path = "pki/signer-within-name-constraints.pem"
+sha256 = "de92ac8bf13ccb095c3928db75faf592c0a29e11c5cd82145d195dcf07a2fbf8"
+kind = "certificate"
+purpose = "End-entity signing certificate whose subject and subject alternative names are within the name constraints of its CA."
+expected-openssl = "verified"
+expected-dss = { indication = "PASSED" }
+links = { issuer = "pki/ca-name-constraints", chain = ["pki/ca-name-constraints", "pki/root-ca"], revocation = ["crl/ca-name-constraints", "ocsp/signer-within-name-constraints"] }
+notes = 'Its subject, "O=sigillum test PKI, CN=sigillum test signer within name constraints", is within the permitted directory name of pki/ca-name-constraints and outside the excluded one. Its non-critical subject alternative name holds the RFC 822 name signer@names.example.invalid, the DNS name signer.names.example.invalid and the URI http://signer.names.example.invalid/, each within the permitted subtree of its form and outside the excluded ones (RFC 5280, sections 4.2.1.10 and 6.1.3, steps (b) and (c)). The certificate is otherwise valid, so OpenSSL is expected to verify it and DSS to give PASSED.'
+
+[[artefact]]
+id = "pki/keys/signer-within-name-constraints"
+path = "pki/keys/signer-within-name-constraints.test-key.pem"
+sha256 = "b47ae6568197d700fdc04225048170b5854d70a97d00b970a67c844398771d76"
+kind = "private-key"
+purpose = "PKCS#8 private key of pki/signer-within-name-constraints, a test key with no value."
+expected-openssl = "parsed"
+expected-dss = "not-applicable"
+
+[[artefact]]
+id = "pki/signer-outside-name-constraints"
+path = "pki/signer-outside-name-constraints.pem"
+sha256 = "8f4e109d5e75d907272d0d9d3febe38ef0714013c4a250e698bf2c71a6657b67"
+kind = "certificate"
+purpose = "End-entity signing certificate whose subject and subject alternative names violate the name constraints of its CA."
+expected-openssl = "rejected"
+expected-dss = { indication = "INDETERMINATE", sub-indication = "CERTIFICATE_CHAIN_GENERAL_FAILURE" }
+links = { issuer = "pki/ca-name-constraints", chain = ["pki/ca-name-constraints", "pki/root-ca"], revocation = ["crl/ca-name-constraints", "ocsp/signer-outside-name-constraints"] }
+notes = 'Every name violates the name constraints of pki/ca-name-constraints, each form in its own way. Its subject, "O=sigillum test PKI, CN=sigillum test signer outside name constraints", is within the excluded directory name, although also within the permitted one. In its non-critical subject alternative name, the RFC 822 name signer@other.example.invalid and the URI http://signer.other.example.invalid/ are outside the permitted subtrees of their forms, and the DNS name signer.excluded.names.example.invalid is within the permitted DNS name and within the excluded one. RFC 5280, section 6.1.4, step (g), takes the permitted and excluded subtrees from the extension of the CA, section 6.1.3, steps (b) and (c), fail the path on these names, and ETSI EN 319 102-1 V1.4.1, clause 5.2.6.4, step 4 e), gives INDETERMINATE with CERTIFICATE_CHAIN_GENERAL_FAILURE. The certificate is otherwise valid, with revocation data that show it not revoked, so the name constraints are the only reason it fails. OpenSSL rejects it, with "excluded subtree violation" for the first violation it finds. DSS 6.5.1 lists the extension of the CA, 2.5.29.30, among its supported critical extensions, and decides on the names through the constraint NameConstraints of its policies. That constraint is at level WARN in its default policies, policy/certificate-constraint.xml of dss-policy-jaxb 6.5.1 included, and was at level WARN in version 1 of the aligned policy of ADR-0023, under which DSS gave PASSED with a warning, as run 51444539275 of the fixture verification with DSS showed. Under delta 5 of the aligned policy, proposed in ADR-0033, which sets it to level FAIL, DSS gives the predicted result, by its sources, which ValidateCertificateTest of tools/dss-oracle checks.'
+
+[[artefact]]
+id = "pki/keys/signer-outside-name-constraints"
+path = "pki/keys/signer-outside-name-constraints.test-key.pem"
+sha256 = "67f569877550e0d9ccbef7f89cdd7cfd6f2e3e121f43b337a0a036e898f0d65a"
+kind = "private-key"
+purpose = "PKCS#8 private key of pki/signer-outside-name-constraints, a test key with no value."
+expected-openssl = "parsed"
+expected-dss = "not-applicable"
+
+[[artefact]]
 id = "crl/root-ca"
 path = "crl/root-ca.crl"
 sha256 = "1192094d930b32cda1797b2120cc12e1903b8b7a7a615af8e4f0e8970bd4dc42"
@@ -952,6 +1012,17 @@ expected-dss = { indication = "PASSED" }
 dss-divergence = { entry = "DIV-20", indication = "INDETERMINATE", sub-indication = "NO_CERTIFICATE_CHAIN_FOUND" }
 links = { issuer = "pki/ca-string-type", chain = ["pki/ca-string-type", "pki/root-ca"] }
 notes = "Covered certificate: pki/signer-under-ca-string-type. The issuer name of the CRL is the subject of pki/ca-string-type, octet for octet, whose common name is a PrintableString. The covered certificate names its issuer with the same value as a UTF8String. RFC 5280, section 7.1, makes the two names equal, so the CRL applies to the certificate (section 6.3.3, step (b)) and the result predicted for it, PASSED, holds with this CRL. DSS 6.5.1 gives the result it gives for the certificate, INDETERMINATE with NO_CERTIFICATE_CHAIN_FOUND, as run 51417706563 of the fixture verification with DSS showed, the divergence DIV-20 in docs/design/divergences.md, whose notes on the certificate give the conditions."
+
+[[artefact]]
+id = "crl/ca-name-constraints"
+path = "crl/ca-name-constraints.crl"
+sha256 = "bb1a51526351df77ba927bf5c8207a9678a98decb46041c9fb52f2b02840a1d3"
+kind = "crl"
+purpose = "Current CRL of the name-constrained CA, which revokes no certificate."
+expected-openssl = "verified"
+expected-dss = { indication = "PASSED" }
+links = { issuer = "pki/ca-name-constraints", chain = ["pki/ca-name-constraints", "pki/root-ca"] }
+notes = "Covered certificate: pki/signer-within-name-constraints."
 
 [[artefact]]
 id = "crl/ca-ecdsa-expired"
@@ -1372,6 +1443,28 @@ expected-openssl = "verified"
 expected-dss = { indication = "INDETERMINATE", sub-indication = "REVOKED_NO_POE" }
 links = { issuer = "pki/ocsp-responder", chain = ["pki/ocsp-responder", "pki/ca-ecdsa", "pki/root-ca"] }
 notes = "Covered certificate: pki/signer-p256-revoked-after-signing. openssl ocsp compares thisUpdate and nextUpdate with the current time only, so the expected OpenSSL result covers the parsing of the response, its signature and the path of its signer at the validation time, and not its freshness."
+
+[[artefact]]
+id = "ocsp/signer-within-name-constraints"
+path = "ocsp/signer-within-name-constraints.der"
+sha256 = "2c9b09320cc34730689a447a0183705425c4a6f84bc5539b1f746625b86c69b8"
+kind = "ocsp-response"
+purpose = "OCSP response of pki/ca-name-constraints for pki/signer-within-name-constraints, whose status is good."
+expected-openssl = "verified"
+expected-dss = { indication = "PASSED" }
+links = { issuer = "pki/ca-name-constraints", chain = ["pki/ca-name-constraints", "pki/root-ca"] }
+notes = "Covered certificate: pki/signer-within-name-constraints. openssl ocsp compares thisUpdate and nextUpdate with the current time only, so the expected OpenSSL result covers the parsing of the response, its signature and the path of its signer at the validation time, and not its freshness."
+
+[[artefact]]
+id = "ocsp/signer-outside-name-constraints"
+path = "ocsp/signer-outside-name-constraints.der"
+sha256 = "694daccc7e16a75a3e6b6fb895e1a5f742720d40694212f6ce76f0e6ebfed510"
+kind = "ocsp-response"
+purpose = "OCSP response of pki/ca-name-constraints for pki/signer-outside-name-constraints, whose status is good."
+expected-openssl = "verified"
+expected-dss = { indication = "INDETERMINATE", sub-indication = "CERTIFICATE_CHAIN_GENERAL_FAILURE" }
+links = { issuer = "pki/ca-name-constraints", chain = ["pki/ca-name-constraints", "pki/root-ca"] }
+notes = "Covered certificate: pki/signer-outside-name-constraints. Signed by pki/ca-name-constraints, by key. The response itself is valid, and the name constraints of that CA do not apply to it. Its DSS results are those of the certificate it covers, whose names violate those constraints: INDETERMINATE with CERTIFICATE_CHAIN_GENERAL_FAILURE (RFC 5280, section 6.1.3, steps (b) and (c); ETSI EN 319 102-1 V1.4.1, clause 5.2.6.4, step 4 e)), which DSS 6.5.1 gives under delta 5 of the aligned policy, proposed in ADR-0033, by its sources. Under version 1 of the aligned policy of ADR-0023, which kept NameConstraints at level WARN, it gave PASSED with a warning, as run 51444539275 of the fixture verification with DSS showed. openssl ocsp compares thisUpdate and nextUpdate with the current time only, so the expected OpenSSL result covers the parsing of the response, its signature and the path of its signer at the validation time, and not its freshness."
 
 [[artefact]]
 id = "ocsp/unknown"

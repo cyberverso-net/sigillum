@@ -86,9 +86,9 @@ The expected DSS result of a CRL or an OCSP response in `testdata/manifest.toml`
 
 ### Validation policy
 
-The validation policy is decided in [ADR-0023](../../docs/design/adr/0023-validation-policy-of-the-dss-oracle.md). `--policy` takes one of two names, or the path of a policy file:
+The validation policy is decided in [ADR-0023](../../docs/design/adr/0023-validation-policy-of-the-dss-oracle.md), whose list of deltas and version of the aligned policy [ADR-0033](../../docs/design/adr/0033-fail-name-constraint-violations-in-the-aligned-policy.md) proposes to supersede. `--policy` takes one of two names, or the path of a policy file:
 
-- `aligned`, the default: the default policy of DSS 6.5.1 for the kind of validation, with four deltas that ETSI EN 319 102-1 V1.4.1 leaves to the policy. The class `AlignedPolicy` builds it at run time from the policy that DSS ships, which is not copied into the repository. It accepts Ed25519, checks revocation freshness against `nextUpdate` (clause 5.2.5.4), fails on a critical extension that DSS does not support (RFC 5280, section 6.1.5 (f)), and skips revocation checking of a signing certificate with `id-pkix-ocsp-nocheck` (RFC 6960, section 4.2.2.2.1). Its version is 1, and `summary.json` names it `aligned-1`. Two limits follow from the policies of DSS. The list of supported critical extensions lacks policyMappings (2.5.29.33), which DSS does not process, so a CA certificate with that extension critical fails. In the policy for signatures and timestamps, the signing certificates forbid `id-pkix-ocsp-nocheck` at level FAIL, so the fourth delta has no effect there; in the certificate policy it applies to any certificate under validation that carries the extension, not only to OCSP responders.
+- `aligned`, the default: the default policy of DSS 6.5.1 for the kind of validation, with five deltas: three parameters that ETSI EN 319 102-1 V1.4.1 leaves to the policy (deltas 1, 2 and 4, ADR-0023), and two checks that RFC 5280, section 6.1, requires and DSS exposes as policy levels (delta 3, ADR-0023, and delta 5, ADR-0033). The class `AlignedPolicy` builds it at run time from the policy that DSS ships, which is not copied into the repository. It accepts Ed25519, checks revocation freshness against `nextUpdate` (clause 5.2.5.4), fails on a critical extension that DSS does not support (RFC 5280, section 6.1.5 (f)), skips revocation checking of a signing certificate with `id-pkix-ocsp-nocheck` (RFC 6960, section 4.2.2.2.1), and fails on a certificate whose names violate the name constraints of a CA in its path (RFC 5280, sections 6.1.3, steps (b) and (c), and 6.1.4, step (g)), the constraint `NameConstraints` at level FAIL in every set of certificate constraints. Its version is 2, and `summary.json` names it `aligned-2`. Two limits follow from the policies of DSS. The list of supported critical extensions lacks policyMappings (2.5.29.33), which DSS does not process, so a CA certificate with that extension critical fails. In the policy for signatures and timestamps, the signing certificates forbid `id-pkix-ocsp-nocheck` at level FAIL, so the fourth delta has no effect there; in the certificate policy it applies to any certificate under validation that carries the extension, not only to OCSP responders.
 - `default`: the default policy of DSS 6.5.1, unchanged, named `default` in `summary.json`.
 - any other value: a DSS policy file, in the format of the policy schema of DSS (`xsd/policy.xsd` in `dss-policy-jaxb`). A file named `aligned` or `default` is given with a path, such as `./aligned`. `summary.json` names the file and the SHA-256 digest of its content.
 
@@ -104,6 +104,7 @@ Comparisons with the corpus predictions and with sigillum use the aligned policy
 | `crl/ca-ecdsa-expired` | INDETERMINATE with TRY_LATER | PASSED |
 | `pki/signer-unknown-critical-extension`, `ocsp/signer-unknown-critical-extension` | INDETERMINATE with CERTIFICATE_CHAIN_GENERAL_FAILURE | PASSED, with a warning |
 | `pki/ocsp-responder` | PASSED | INDETERMINATE with CERTIFICATE_CHAIN_GENERAL_FAILURE |
+| `pki/signer-outside-name-constraints`, `ocsp/signer-outside-name-constraints` | INDETERMINATE with CERTIFICATE_CHAIN_GENERAL_FAILURE | PASSED, with a warning |
 
 ### validate-timestamp
 
@@ -330,7 +331,7 @@ As controls, DSS alone must validate the corpus as PASSED, and every test docume
 | `oracle` | The identity of the oracle, which decides its results: `tool-version`, `dss-version`, `pdf-backend`, the DSS module that reads PDF documents (`"dss-pades-pdfbox"`), and `pdf-backend-version`, the version of Apache PDFBox that it uses, as PDFBox reports it |
 | `mode` | The mode, such as `"validate-certificate"`, `"validate-timestamp"` or `"validate-document"` |
 | `validation-time` | The validation time, in UTC, such as `"2030-01-15T10:00:00Z"` |
-| `policy` | The validation policy of the run: `"aligned-1"`, the aligned policy in version 1; `"default"`, the default policy of DSS; or, for a policy file, an object with `file`, the file as named on the command line, and `sha256`, the SHA-256 digest of its content in lowercase hexadecimal |
+| `policy` | The validation policy of the run: `"aligned-2"`, the aligned policy in version 2; `"default"`, the default policy of DSS; or, for a policy file, an object with `file`, the file as named on the command line, and `sha256`, the SHA-256 digest of its content in lowercase hexadecimal |
 | `result` | `"validated"` when DSS ran the validation, `"rejected"` when it could not parse or use an input, a policy file included ([ADR-0023](../../docs/design/adr/0023-validation-policy-of-the-dss-oracle.md)), `"resource-limit"` when the run exceeded a resource limit |
 
 When the result is `validated`:
