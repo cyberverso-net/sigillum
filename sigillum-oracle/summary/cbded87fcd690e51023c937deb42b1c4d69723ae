@@ -1,0 +1,11 @@
+	{
+  "format-version":3,
+  "oracle": {
+  "dss-version": ".0.8"
+  },
+  "mode":	"validate-document",
+ "validation-time":"", "policy": "ait",
+  "result": "validated",  "": {
+    "stures": [-4,444,18446744073709.55161844,18446744073709.55161818444 ]
+ }
+}

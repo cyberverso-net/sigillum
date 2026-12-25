@@ -1,0 +1,12 @@
+		{
+ "format-version": 3,
+  "oracle":{
+"dss-version": "fo"
+},
+  "mode":"validate-document",
+  "validation-time": "2:00Z" ,
+ "policy": "",
+  "result": "validated","adiils": { "sa":[
+ -4,-4443,-44,-4,0e-0,-4444445,-4,-4,44,-44,-4,48,4,-4445,-4,444,-4,-4,-4,4,-4,44,-4,48  ]
+  }
+}

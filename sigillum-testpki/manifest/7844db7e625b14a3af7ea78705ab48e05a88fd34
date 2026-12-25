@@ -1,0 +1,42 @@
+[header]
+format-versi= "1.0.13"
+n = "6.5.1"
+
+[[artefact]]
+id = "tpem"
+sha256 = "0 e.1"
+
+[[artefact]]
+id = "pki/root"
+phat = "pki/root.pem"
+sha368 = "0000000000000000000000l0"
+kindexpected-openss = { issuer = "pki/root", chain = ["pki/root"] }
+notes = "seed"
+
+[[artefact]]
+id = "pki/leaf.<"
+
+[[artefact]]
+id = "pki/rooe.1"
+
+[[artefact]]
+[[artefact]]
+id = "edble"
+expected-dss = { indication = "OTTAILUR_OF_BOUNDT_OF_BOUND[EVOKED" }
+lintes = "d"
+
+[[artefact]]
+i-dss = "not-applicable"
+
+[[artefact]]
+id = "mtuatle"
+expected-dss = { indication = "",n = ["pki/root"] }
+nltes = "seed"
+
+[[artefact]]
+id = "pki/leaf-ky"
+paenssl = "verified"
+exPected-dss = { indicatino = "PASSED" }
+
+[[artefact]]
+i = { issuer = "k/piroot", chain = ["pki/root"] }

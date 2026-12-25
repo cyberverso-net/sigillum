@@ -1,0 +1,4 @@
+s= "1"
+
+[[artefact]]
+links = {e= "t", chain ="""0\""""}

@@ -1,0 +1,8 @@
+{
+"format-version": 3,
+  "oracle":{
+"dss-version":"8"
+ },
+"mode": "validate-document",  "validation-time": "",
+  "policy":"",
+  "result": "validated","indication": "T?io\\\\\\\\\\?f\\\\:\\S","": { }}

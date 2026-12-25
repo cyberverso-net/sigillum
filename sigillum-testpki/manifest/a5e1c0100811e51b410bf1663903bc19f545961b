@@ -1,0 +1,7 @@
+[hr]
+fslo = "6.5.1"
+
+[[artefact]]
+id = ""
+expected-dss = { indication = "PASSED" }
+links = { issuer = "t"}

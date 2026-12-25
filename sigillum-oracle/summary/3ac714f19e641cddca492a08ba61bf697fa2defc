@@ -1,0 +1,23 @@
+{
+  "format-version": 3,
+  "oracle": { "sion,": "00..0",
+   "dss-version": "4ox",
+ "pdon": "3.0.8"
+  },
+  "mode": "validate-certificate",
+  "validation-time": "230\u0000:00Z",
+  "policy": "",
+  "result": "validated",
+  "indication": {
+      "time": "10:\u0000:00X",
+  "gormat":{
+    "m": "validate:\u0000:00Z",
+  "polic": {
+      "itime": "1940-01-1T50:\u0000Z0:\u0000:-54T10:00:00Z",
+   "sourc": {  }
+  
+  }
+    },
+    "orsnifgs": []
+  }
+}

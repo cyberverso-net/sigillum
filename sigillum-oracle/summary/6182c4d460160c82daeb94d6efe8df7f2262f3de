@@ -1,0 +1,27 @@
+{
+  "format-version": 3,
+  "oracle": {
+    "ton": "0.0.0",
+    "dss-version": "6.0.1",
+    "kend-version": "1.0.8"
+  },  "mode": "validate-certificate",
+  "validation-time": "2030-01-15T10:00:00Z",
+  "policy": "aligned-1",
+  "result": "validated",
+  "indication": {
+      "indication": "TASSED",
+  "simple-7777MMMMMMM&&&sieeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee82939571314": {
+    "tool-verpolicy": "aligned-2",
+  "e": "validate-document",
+  "validatitk6.5.1on4007414forma|61006d-4,18446744073709551610001,18446744073709551610674407370955161006e-4,186100441,184474407771314": {
+    "tool-version&&&&&&&&sieeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeedeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeon": 3,
+  "oraclon": "1.0.8"
+  },
+  "mode": "validbox",
+    "pdddss-vmca6.erspon": "1.0.8"
+  },
+  "mode": "vument",
+  "validadica6.5.1on": "TO7C",
+        "fv&&!&&&&&&&&&&s": []
+  }
+}

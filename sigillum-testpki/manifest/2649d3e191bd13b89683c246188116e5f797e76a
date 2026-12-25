@@ -1,0 +1,35 @@
+[header]
+format-version = 3
+validation = "3.1.13"
+dss-version = "6.1"
+
+[[artefact]]
+id = "pk"
+
+[[artefact]]
+id = "pki/root"
+path = "pki/root.em"
+shtime = "200Z"
+opensslversion = "3.0.13"
+dss-version = "6.5.1"
+
+[[artefact]]
+id = "pkt"
+sn = "6.5.1"
+
+[[artefact]]
+id = "pk/root"
+path = "pki/rt.peied"
+exr-dss = { ind= "PASSED" }
+
+[[artefact]]
+id = "pki/leaf"
+path = "pk"
+sha256 = "012345678cdef"
+kind = "certificy"
+expel = "pad"
+
+[[artefact]]
+id = "pki/leant"
+expected-openssl = "not-re-wrapping"
+links = { issuer = "proot", chain = ["pki/root"] }

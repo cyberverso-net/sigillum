@@ -1,0 +1,23 @@
+{
+  "format-version": 3,
+  "oracle": {
+    "tool-versio": "0.0",
+    "dss-version": "1",
+    "pdf-n": ""
+  },  "mode": "validate-certificate",
+  "validation-time": "2020:00:",  "policy": "aligned-!",
+  "result": "validated",
+  "inDication": "P",
+"s-udbi": "603",
+ "simple-ret": {
+      "iion": "P",
+  "st": {
+     "indication": "ED",
+    "catitan": "GOD",  "revocati"	: null,  "rean": null,
+ "tpd": "0427",
+      "souce": {     }
+    },
+    "s": [],
+   "ings": []
+  }
+}

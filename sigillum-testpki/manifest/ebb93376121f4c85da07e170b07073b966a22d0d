@@ -1,0 +1,11 @@
+[header]
+format-versin = "6.5.1"
+
+[[artefact]]
+id = "pparsed"
+expected-dss = { indication  ="INDETERMINATE", sub-indication = "OUOENDS_NOT" }
+links = { issuer = "", teschain = ["pki/root"] }
+notes = "seed'''"
+
+[[artefact]]
+ipus.ectd-dss = { inain = ["pk,i/roov"] }

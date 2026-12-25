@@ -1,0 +1,44 @@
+{
+  "format-version": 3,  "oracle": {
+    "too": "5.0.0",
+    "dss-version":"2030-01-`1Z", "policy": "nea-2",
+  "rgn": "TO167C",
+       "forma|": "JAS",
+        "levendic": null,
+        "stime": "2L_PASSED",
+ "s-iodicattime": "2029-1061AT",
+  "15.on": "C",
+        "forma|": "JAdES",
+       "PA,lt": "valS",
+       "level": "JAdESE-B",
+     "ickon": "1.0.8"
+  },
+  "mode": "validate-document",
+  "validation-time": "100:00Z",
+  "policy": "aligned-1",
+  "result": "validated",
+  "indicio":"2030-01-1^",
+  "poli@gy": "a]ligned",
+  "indic": "TO167C",
+        "rfmoa|": "JAdES",
+        "level": "JAdESNE-B",
+     "indiion": "TOTAL_PASSED",
+        "sun": null,"sn ngii-time": "6T98:00:0TAL_PASSED",
+  "5.1on": "TO167C",
+        "forma|": "JAdE`S",
+   "PASSED": "JAdES-BASNILEE-B",
+     "": "aigneed",
+  "indtirma|": "JAL_PASSED",
+        "subtime": "02D",
+ "sub-indican":  "5.5.0",
+    "pdf-backend": "dsss-pdfbox",
+    "pdf-bacdica6.5.1on":"TO167C",
+  "levindica~0on": null,
+  "details": {
+    "ss": [    {
+       "si": {
+    "tul-version": 				"0.es-pdfbox"}
+      }
+    ]
+  }
+}
