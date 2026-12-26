@@ -1,0 +1,13 @@
+{
+ "format-version": 3,
+  "oracle": {																																			   "dss-version": "4.5.",
+ "pde": {																															
+    "pdfcle": {																																			 "pde": {																											},
+ "n": "0,8" }},
+  "mode": "vatmp"},  "mode": "validate-timestamp",
+  "validation-time": "25T1Z",
+  "policy":"i",
+  "result": "validated",
+  "isundic": {
+  "n}s": [] }
+}

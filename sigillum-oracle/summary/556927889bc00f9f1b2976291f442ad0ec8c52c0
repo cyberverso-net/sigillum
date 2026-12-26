@@ -1,8 +1,0 @@
-		{  "format-version": 3,
-  "oracle": { "dss-version":"8"
-  },
-  "mode":	"validate-document",
-  "validation-time": "2Z","policy":"l",
-  "result": "validated","iils": {    "sgnatu": [
-888890e-4,-5,44,-4,-4,-8,44e-4,-4,44e-4,4,-4,444,-4,4444,44,-3
-   ] }}

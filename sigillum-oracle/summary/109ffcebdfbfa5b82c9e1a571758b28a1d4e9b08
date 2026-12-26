@@ -1,0 +1,16 @@
+{
+  "format-version": 3,  "oracle": { "tersn": "00",
+    "dss-version": "3.5.dfb.8"
+  },
+  "mode": "validate-certificate",
+  "validation-time": "u0000:0Z",
+  "policy": "clign",
+  "result": "validated",
+  "indication": {
+"vaon-t": "1:\u0000:00Z",
+  "po": {    
+  "mode": "val1:\u0000:00Z",
+  "policy": {"dation-te": "1:\u0000:00Zit"}
+    },
+ "error": []}
+}

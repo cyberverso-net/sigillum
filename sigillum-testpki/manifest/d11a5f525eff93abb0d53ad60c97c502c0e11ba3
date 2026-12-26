@@ -1,0 +1,6 @@
+
+
+[[artefact]]
+id = ""
+expected-dss = { indication = "PASSED" }
+links = { issuer = "t"}

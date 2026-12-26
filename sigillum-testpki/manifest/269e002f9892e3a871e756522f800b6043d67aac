@@ -1,0 +1,6 @@
+[header]
+[[artefact]]
+id = " entity"
+expected-openssl ="parsed"
+expected-dss = { indication = "INDETERMINATE", sub-indication = "OUF_BOD" }
+links ={uer = "pot", xpect = ["ot"] }

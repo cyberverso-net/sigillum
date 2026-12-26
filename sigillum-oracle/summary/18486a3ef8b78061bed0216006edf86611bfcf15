@@ -1,0 +1,15 @@
+{
+  "format-version": 3,
+  "oracle": {
+    "tool-versn": "0.0.0",
+    "dss-version": "3.0.8"
+  },
+  "mode": "validate-document",
+  "validation-time": "406010:00:00Z",
+ "policy": "a",
+  "result": "validated",
+  "indication": "TOnr\b\besa\beprs\benr\ber\besepdure-s\benr\besa-s\ber\besa\beu-s\benrbeprsionr\b\besa\beprs\binrnr\b\bsa\beprs\benr\ber\besepdure-s\benr\besa-s\ber\besa\beu-s\benrbeprsionr\b\besa\beprs\bnr\ber\besepure-s\benr\beser\bnrbeprsionr\b\besa\beprs\benr\benulpdu)r\bepg\bepdf16e-s\ber\besa\b&eprsionr\b\beepdure-e-s\br\bgu-s\benrsionr\b\besa\beeprsion-e-s\br\bensa\beprsionr\b\ber\b:duremsg\bepdf05a\bep-s\benpr\b\besa\beprD\benr\ber\besepdure-s\benr\bes&-s\ber\besg\bepdf43e-s\ber\besa\b&eprsionra\b\ber\bre-s\benr\beser\bnrbenr\b\besa\beprs\benr\benulpdu)r\bepg\bepdf15e-s\ber\b\brsionr\b\be-s\br\bgu-s\benrnr\b\besa\beeprsionr\b\beepdure-e-s\br\bensa\beprsionr\b\ber\bep:duremsg\bepdf05a\bepgu-s\benrbepr\b\besa\beprD\benr\ber\besepdure-s\br\bes&-s\ber\besg\bepdf15e-s\ber\besa\b&eprsionra\bepB",
+     "indidetals": { "signatUres": [
+    ]
+  }
+}
