@@ -64,7 +64,7 @@ class AlignedPolicyTest {
     }
 
     private static void assertAligned(ConstraintsParameters base, ConstraintsParameters aligned) {
-        assertTrue(aligned.getName().startsWith("sigillum aligned policy 1"), aligned.getName());
+        assertTrue(aligned.getName().startsWith("sigillum aligned policy 2, from "), aligned.getName());
         assertTrue(aligned.getName().contains(base.getName()), aligned.getName());
 
         // Delta 1: Ed25519.
@@ -80,6 +80,7 @@ class AlignedPolicyTest {
         assertEquals(certificateConstraints(base).size(), constraints.size());
         assertTrue(constraints.size() >= 4, String.valueOf(constraints.size()));
         int skips = 0;
+        int nameConstraints = 0;
         for (Constraint constraint : constraints) {
             CertificateConstraints c = constraint.constraints();
             // Delta 2: revocation freshness from thisUpdate and nextUpdate.
@@ -88,6 +89,11 @@ class AlignedPolicyTest {
             // Delta 3: unknown critical extensions fail.
             if (c.getSupportedCriticalExtensions() != null) {
                 assertEquals(Level.FAIL, c.getSupportedCriticalExtensions().getLevel());
+            }
+            // Delta 5: a name constraints violation fails (RFC 5280, section 6.1.3, steps (b) and (c)).
+            if (c.getNameConstraints() != null) {
+                assertEquals(Level.FAIL, c.getNameConstraints().getLevel());
+                nameConstraints++;
             }
             // Delta 4: id-pkix-ocsp-nocheck skips revocation checking of a signing certificate.
             if (constraint.signing()) {
@@ -98,14 +104,23 @@ class AlignedPolicyTest {
             }
         }
         assertTrue(skips >= 2, String.valueOf(skips));
+        // The default policies of DSS 6.5.1 have NameConstraints, at the level WARN, in every certificate
+        // constraint; the delta changes the level and adds none.
+        assertEquals(constraints.size(), nameConstraints);
+        for (Constraint constraint : certificateConstraints(base)) {
+            assertEquals(Level.WARN, constraint.constraints().getNameConstraints().getLevel());
+        }
     }
 
     @Test
-    void theCertificatePolicyIsTheDefaultOfDssWithTheFourDeltas() throws Exception {
+    void theCertificatePolicyIsTheDefaultOfDssWithTheFiveDeltas() throws Exception {
         ConstraintsParameters base = AlignedPolicy.base(AlignedPolicy.CERTIFICATE_BASE);
         ConstraintsParameters aligned = AlignedPolicy.apply(AlignedPolicy.base(AlignedPolicy.CERTIFICATE_BASE));
         assertAligned(base, aligned);
         assertEquals("Certificate policy TL based", base.getName());
+        // NameConstraints appears in the four certificate constraints of the certificate policy: the signing
+        // and CA certificates of the signature and of the revocation data.
+        assertEquals(4, certificateConstraints(aligned).size());
         // The delta leaves the other constraints alone.
         assertEquals(base.getModel().getValue(), aligned.getModel().getValue());
         assertEquals(base.getSignatureConstraints().getBasicSignatureConstraints().getSigningCertificate()
@@ -116,7 +131,7 @@ class AlignedPolicyTest {
     }
 
     @Test
-    void theDocumentPolicyIsTheDefaultOfDssWithTheFourDeltas() throws Exception {
+    void theDocumentPolicyIsTheDefaultOfDssWithTheFiveDeltas() throws Exception {
         ConstraintsParameters base = AlignedPolicy.base(AlignedPolicy.DOCUMENT_BASE);
         ConstraintsParameters aligned = AlignedPolicy.apply(AlignedPolicy.base(AlignedPolicy.DOCUMENT_BASE));
         assertAligned(base, aligned);
@@ -152,7 +167,7 @@ class AlignedPolicyTest {
     @Test
     void thePoliciesHaveTheirNamesAndIdentifiers() {
         assertEquals("aligned", OraclePolicy.ALIGNED.commandName());
-        assertEquals("aligned-1", OraclePolicy.ALIGNED.identifier());
+        assertEquals("aligned-2", OraclePolicy.ALIGNED.identifier());
         assertEquals("default", OraclePolicy.DEFAULT.commandName());
         assertEquals("default", OraclePolicy.DEFAULT.identifier());
         assertEquals(java.util.Optional.of(OraclePolicy.ALIGNED), OraclePolicy.fromCommandName("aligned"));

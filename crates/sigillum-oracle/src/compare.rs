@@ -11,8 +11,8 @@ use time::format_description::well_known::Rfc3339;
 use crate::summary::Summary;
 
 /// The name that `summary.json` gives the aligned policy of ADR-0023 in
-/// its version 1.
-const ALIGNED_POLICY: &str = "aligned-1";
+/// its version 2.
+const ALIGNED_POLICY: &str = "aligned-2";
 
 /// What a `summary.json` must contain: a JSON object whose members must
 /// all be in the summary with the same values. Members that it does not
@@ -79,7 +79,7 @@ impl Expected {
     /// otherwise. As `sigillum-testpki verify --dss` requires, the summary
     /// must also name the mode of the artefact, the validation time and
     /// DSS version of the manifest, and the aligned policy of ADR-0023,
-    /// `aligned-1`. `None` when DSS does not process the artefact, and for
+    /// `aligned-2`. `None` when DSS does not process the artefact, and for
     /// a manifest built by the caller whose validation time RFC 3339
     /// cannot write, which a parsed manifest never holds.
     pub fn of_artefact(manifest: &Manifest, artefact: &Artefact) -> Option<Self> {
