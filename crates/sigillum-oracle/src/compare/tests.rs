@@ -31,7 +31,7 @@ fn validated(indication: &str, sub_indication: Option<&str>) -> Value {
         "oracle": { "tool-version": "0.0.0", "dss-version": "6.5.1" },
         "mode": "validate-certificate",
         "validation-time": "2030-01-15T10:00:00Z",
-        "policy": "aligned-1",
+        "policy": "aligned-2",
         "result": "validated",
         "indication": indication,
         "sub-indication": sub_indication,
@@ -273,8 +273,8 @@ fn the_expected_results_of_the_manifest_are_written_as_dss_writes_them() {
         Some(Expected::indication(Indication::Failed, Some("REVOKED")))
     );
     assert_eq!(
-        Expected::from_object(object(json!({ "policy": "aligned-1" }))).members(),
-        &object(json!({ "policy": "aligned-1" }))
+        Expected::from_object(object(json!({ "policy": "aligned-2" }))).members(),
+        &object(json!({ "policy": "aligned-2" }))
     );
     let custom = Expected::from_object(object(json!({ "mode": "validate-document" })))
         .member("result", json!("validated"))
@@ -296,7 +296,7 @@ fn of_the_corpus(manifest: &Manifest, mode: &str, expected: Expected) -> Expecte
     expected
         .member("mode", json!(mode))
         .member("validation-time", json!("2030-01-15T10:00:00Z"))
-        .member("policy", json!("aligned-1"))
+        .member("policy", json!("aligned-2"))
         .member(
             "oracle",
             json!({ "dss-version": manifest.header.dss_version }),

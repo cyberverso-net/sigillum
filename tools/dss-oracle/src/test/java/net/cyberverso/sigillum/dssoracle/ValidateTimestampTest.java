@@ -119,7 +119,7 @@ class ValidateTimestampTest {
     }
 
     private void assertValidated(Path directory, String indication, String subIndication) throws Exception {
-        assertValidated(directory, "aligned-1", indication, subIndication);
+        assertValidated(directory, "aligned-2", indication, subIndication);
     }
 
     private void assertValidated(Path directory, String policy, String indication, String subIndication)

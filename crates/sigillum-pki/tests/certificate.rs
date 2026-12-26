@@ -138,9 +138,9 @@ fn known(text: &str) -> Result<ObjectIdentifier, String> {
 #[test]
 fn every_certificate_of_the_corpus_decodes() -> TestResult {
     let entries = manifest()?;
-    assert_eq!(entries.len(), 42);
+    assert_eq!(entries.len(), 45);
     let certificates = decoded()?;
-    assert_eq!(certificates.len(), 41);
+    assert_eq!(certificates.len(), 44);
     for (entry, certificate) in certificates.values() {
         let der = der_of(&entry.path)?;
         assert_eq!(certificate.as_der(), der.as_slice(), "{}", entry.id);
@@ -240,7 +240,7 @@ fn each_issuer_is_the_subject_of_the_linked_issuer() -> TestResult {
             entry.id
         );
     }
-    assert_eq!(linked, 40);
+    assert_eq!(linked, 43);
     // The Ed25519 key of small order of DIV-8 is refused when it is used
     // to verify, not when the certificate is decoded.
     assert!(certificates.contains_key("pki/signer-ed25519-small-order"));
@@ -297,8 +297,15 @@ fn the_extensions_of_the_corpus_are_those_it_was_issued_with() -> TestResult {
         get("pki/signer-rsa-pss-sha256")?.signature_algorithm(),
         SignatureAlgorithm::RsaPss(DigestAlgorithm::Sha256)
     );
+    // The name constraints of the name-constrained CA are critical, and
+    // the decoder does not recognise the extension until name constraints
+    // are applied (#137).
+    assert_eq!(
+        get("pki/ca-name-constraints")?.unrecognised_critical_extensions(),
+        [known("2.5.29.30")?]
+    );
     for (id, (_, certificate)) in &certificates {
-        if id != "pki/signer-unknown-critical-extension" {
+        if id != "pki/signer-unknown-critical-extension" && id != "pki/ca-name-constraints" {
             assert!(
                 certificate.unrecognised_critical_extensions().is_empty(),
                 "{id}"
@@ -632,7 +639,7 @@ fn the_fields_are_those_that_openssl_reads() -> TestResult {
         );
         checked += 1;
     }
-    assert_eq!(checked, 41);
+    assert_eq!(checked, 44);
     Ok(())
 }
 

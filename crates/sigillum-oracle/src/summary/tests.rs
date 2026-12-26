@@ -22,7 +22,7 @@ fn summary(mode: &str, result: Value) -> Value {
         },
         "mode": mode,
         "validation-time": "2030-01-15T10:00:00Z",
-        "policy": "aligned-1",
+        "policy": "aligned-2",
     });
     if let (Some(summary), Some(result)) = (summary.as_object_mut(), result.as_object()) {
         summary.extend(result.clone());

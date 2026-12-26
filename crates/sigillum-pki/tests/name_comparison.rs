@@ -112,7 +112,7 @@ fn corpus() -> Result<Corpus, Box<dyn std::error::Error>> {
 #[test]
 fn the_chaining_of_the_corpus_gives_the_links_of_the_manifest() -> TestResult {
     let certificates = corpus()?;
-    assert_eq!(certificates.len(), 41);
+    assert_eq!(certificates.len(), 44);
     let mut undetermined_pairs = Vec::new();
     for (id, (certificate, linked)) in &certificates {
         // Every certificate of the corpus whose subject compares with the
@@ -164,7 +164,7 @@ fn the_chaining_of_the_corpus_gives_the_links_of_the_manifest() -> TestResult {
         }
     }
     assert_eq!(undetermined_pairs, expected);
-    assert_eq!(undetermined_pairs.len(), 160);
+    assert_eq!(undetermined_pairs.len(), 172);
     Ok(())
 }
 

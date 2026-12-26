@@ -150,7 +150,7 @@ impl Summary {
     /// The result of the run as the manifest of the corpus writes it: an
     /// indication with hyphens and its sub-indication, or `rejected`. It is
     /// read as `sigillum-testpki verify --dss` reads it, so the summary must
-    /// name the aligned policy of ADR-0023, `aligned-1`.
+    /// name the aligned policy of ADR-0023, `aligned-2`.
     ///
     /// # Errors
     ///
