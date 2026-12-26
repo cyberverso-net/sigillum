@@ -1728,9 +1728,12 @@ version = "0.0.0"
 name = "sigillum-cms"
 version = "0.0.0"
 dependencies = [
+ "base64ct",
  "cms 0.3.0-rc.2",
  "const-oid 0.10.3",
  "der 0.8.3",
+ "proptest",
+ "sigillum-pki",
  "spki 0.8.1",
  "x509-cert 0.3.0",
 ]
