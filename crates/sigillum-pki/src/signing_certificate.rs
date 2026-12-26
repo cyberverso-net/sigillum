@@ -139,6 +139,17 @@ impl ConformanceFinding {
 /// signature with `algorithm` at the signing time of `context`, before
 /// anything is signed (ADR-0026, decisions 1 and 8; threats G3 and G4).
 ///
+/// The checks use the signing time that the caller claims in `context`.
+/// They guard against mistakes, such as signing with an expired
+/// certificate or a key that is no longer in scope, and are not a
+/// security boundary: a caller who claims a false time can pass the
+/// checks of validity and of the rule on legacy RSA keys of ETSI TS 119
+/// 312 V2.1.1. When the signature is timestamped, the time that binds it
+/// is the generation time of its timestamp. At level B-T, the rule on
+/// legacy RSA keys is to be applied again at that time (#150). The
+/// validity period of the certificate is not checked again when the
+/// signature is created.
+///
 /// The checks run in this order, and the first that fails gives the
 /// error:
 ///
