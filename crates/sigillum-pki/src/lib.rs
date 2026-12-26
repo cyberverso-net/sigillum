@@ -129,6 +129,26 @@
 //!   that runs them with a signer and a fetcher, within the round and
 //!   request limits of the context.
 //!
+//! It checks the signing certificate before anything is signed (ADR-0026,
+//! decisions 1 and 8; threats G3 and G4):
+//!
+//! - [`check_signing_certificate`], which `prepare`, `assemble` and
+//!   `resume` are to run on the first certificate of the signer chain
+//!   (wired into CAdES by #147 and into JAdES by #152): its key
+//!   matches the signature algorithm and is in the scope of creation, an
+//!   RSA key of fewer than 3000 bits is not used after 2028-12-31, the
+//!   signing time falls within its validity period, its key usage is
+//!   type A, B or F of Table 1 of ETSI EN 319 412-2 V2.4.1, with
+//!   `nonRepudiation`, as requirements NAT-4.3.2-1 and NAT-4.3.2-2
+//!   require, and its extended key usage, when present, allows signing
+//!   documents (RFC 5280, section 4.2.1.12);
+//! - [`ConformanceFinding`], with its [`FindingKind`], which records a
+//!   requirement that a certificate accepted by a choice of the caller
+//!   does not meet, such as a key usage of `digitalSignature` alone, or no
+//!   key usage extension, that
+//!   [`Context::allow_signing_without_non_repudiation`] accepts
+//!   (ADR-0017, decision 4).
+//!
 //! It verifies signature values through the provider, the one way in which
 //! every format crate checks them (ADR-0010; threat K9):
 //!
@@ -157,6 +177,7 @@ mod oid;
 mod path;
 mod provider;
 mod signature_value;
+mod signing_certificate;
 mod state;
 mod time;
 
@@ -184,5 +205,6 @@ pub use limits::{EncodingKind, InputKind, Limits};
 pub use oid::ObjectIdentifier;
 pub use path::{CertificationPath, CertificationPaths};
 pub use signature_value::{SignatureEncoding, SignatureValue};
+pub use signing_certificate::{ConformanceFinding, FindingKind, check_signing_certificate};
 pub use state::{StateField, StateLayout, StateStep, StateValue};
 pub use time::{UnixTime, X509Time};

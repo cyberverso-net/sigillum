@@ -81,6 +81,7 @@ fn a_new_context_has_defaults_and_no_relaxation() -> TestResult {
         assert!(context.ocsp_responses().is_empty());
         assert_eq!(context.limits(), &Limits::default());
         assert!(!context.allows_lower_level_on_unknown_revocation());
+        assert!(!context.allows_signing_without_non_repudiation());
     }
     Ok(())
 }
@@ -111,6 +112,10 @@ fn limits_and_relaxations_are_set_explicitly() -> TestResult {
         .with_limits(limits)
         .allow_lower_level_on_unknown_revocation();
     assert_eq!(context.limits(), &limits);
+    assert!(context.allows_lower_level_on_unknown_revocation());
+    assert!(!context.allows_signing_without_non_repudiation());
+    let context = context.allow_signing_without_non_repudiation();
+    assert!(context.allows_signing_without_non_repudiation());
     assert!(context.allows_lower_level_on_unknown_revocation());
     Ok(())
 }
