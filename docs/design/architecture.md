@@ -48,7 +48,7 @@ flowchart TB
 
     subgraph ext["External crates"]
         UNIFFI["uniffi, wasm-bindgen"]
-        FORMATS["der, spki, x509-cert, cms (der 0.8 generation)"]
+        FORMATS["der, spki, x509-cert (der 0.8 generation)"]
         RC["RustCrypto primitives and ed25519-dalek"]
         JSON["serde_json"]
     end
@@ -110,7 +110,7 @@ The security objectives, trust boundaries and threats that these choices address
 | JAdES payloads and detached mechanisms | Unencoded payloads and `HttpHeaders` excluded; `ObjectIdByURI` with one object only | [ADR-0018](adr/0018-restrict-jades-payloads-and-detached-mechanisms.md) |
 | XAdES | Deferred; reviewed once the phase 3 XML component for trusted lists exists | [ADR-0009](adr/0009-keep-xades-deferred.md) |
 | Cryptographic backend | RustCrypto behind a provider interface; `rsa` for public-key operations only, enforced by lint | [ADR-0010](adr/0010-cryptographic-backend.md) |
-| ASN.1, X.509 and CMS | RustCrypto formats crates, not exposed in the public API; the `der` 0.8 generation in the library, with `cms` and `rsa` at pinned release candidates; own OCSP and RFC 3161 structures; `sigillum-testpki` on the `der` 0.7 generation | [ADR-0011](adr/0011-asn1-x509-cms-foundations.md), [ADR-0025](adr/0025-build-phase-1-on-der-0-8.md) |
+| ASN.1, X.509 and CMS | RustCrypto formats crates, not exposed in the public API; the `der` 0.8 generation in the library, with `rsa` updated on its own; own encoding and decoding of the CMS structures, with `cms` as an independent reader in the tests only; own OCSP and RFC 3161 structures; `sigillum-testpki` on the `der` 0.7 generation | [ADR-0011](adr/0011-asn1-x509-cms-foundations.md), [ADR-0025](adr/0025-build-phase-1-on-der-0-8.md), [ADR-0034](adr/0034-own-cms-encoding-and-decoding.md) |
 | Untrusted input | Caller-configurable size limits; DER length walk in `sigillum-pki` before decoding; untrusted object identifiers checked before parsing, with arcs below 2^32 (DIV-2); each certificate decoded by `x509-cert` encodes again to its own octets, with the structural checks of RFC 5280 added; fuzz target per entry point | [ADR-0024](adr/0024-bounded-decoding-of-untrusted-input.md) |
 | Accepted advisories | RUSTSEC-2023-0071, public data and test keys only. RUSTSEC-2026-0387 for `sigillum-testpki` only, which uses test keys; the library crates are on the `der` 0.8 generation, with `crypto-bigint` 0.7, and a CI check keeps `crypto-bigint` 0.5 and `der` 0.7 out of their dependency graph | [ADR-0020](adr/0020-accepted-advisories-der-0-7.md), [ADR-0025](adr/0025-build-phase-1-on-der-0-8.md) |
 | Certificate path validation | Own implementation of RFC 5280 at an explicit validation time, with results in AdES terms | [ADR-0012](adr/0012-certificate-path-validation.md) |

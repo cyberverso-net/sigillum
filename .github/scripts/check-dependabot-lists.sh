@@ -13,10 +13,12 @@ set -euo pipefail
 
 file="${1:-.github/dependabot.yml}"
 
-# ADR-0025, rule 2: cms is pinned to a release candidate, and rsa, now
-# stable, stays outside the rustcrypto-dalek group as ADR-0025 says, so
-# that each new release of either arrives in its own pull request. They keep their ignore rules. Change this list together
-# with the group and the ignore rules of dependabot.yml.
+# cms, a development dependency of sigillum-cms (ADR-0034, decision 5),
+# pinned to a release candidate and outside the rustcrypto-dalek group as
+# decided in #333, and rsa, now stable, outside the group by ADR-0025,
+# rule 2, each arrive in a pull request of their own. They keep their
+# ignore rules. Change this list together with the group and the ignore
+# rules of dependabot.yml.
 individual='cms
 rsa'
 

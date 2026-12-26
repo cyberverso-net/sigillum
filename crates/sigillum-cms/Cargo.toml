@@ -13,9 +13,6 @@ readme = "../../README.md"
 
 # ADR-0025, rule 1: the der 0.8 generation of the RustCrypto crates.
 [dependencies]
-# ADR-0025, rule 2: a release candidate, pinned exactly and updated on its
-# own, with its default features and its `builder` feature off.
-cms = { version = "=0.3.0-rc.2", default-features = false }
 const-oid = "0.10.3"
 der = { version = "0.8.3", features = ["alloc", "derive", "oid"] }
 sigillum-pki = { path = "../sigillum-pki", version = "0.0.0" }
@@ -25,6 +22,14 @@ x509-cert = { version = "0.3.0", default-features = false }
 [dev-dependencies]
 # Decodes the PEM certificates of the corpus in the tests.
 base64ct = { version = "1.8.3", features = ["alloc"] }
+# ADR-0034, decision 5: an independent reader of the output in the tests,
+# not a dependency of the library. A release candidate, so it stays pinned
+# exactly and outside the rustcrypto-dalek group of Dependabot: a new
+# release changes what the tests check and is adopted on its own. Its
+# default features and its `builder` feature stay off.
+cms = { version = "=0.3.0-rc.2", default-features = false }
+# ADR-0034, decision 5: the test on the der generation needs `ber`.
+der = { version = "0.8.3", features = ["ber"] }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 
 [lints]
