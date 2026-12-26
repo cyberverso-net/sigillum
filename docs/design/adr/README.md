@@ -49,7 +49,7 @@ When the lead maintainer accepts an ADR directly, without a *Proposed* stage, th
 | [0008](0008-include-jades-baseline.md) | Include JAdES baseline in scope | Accepted; order of delivery superseded by [ADR-0027](0027-jades-alongside-cades.md) |
 | [0009](0009-keep-xades-deferred.md) | Keep XAdES deferred | Accepted |
 | [0010](0010-cryptographic-backend.md) | Use RustCrypto as the cryptographic backend | Accepted |
-| [0011](0011-asn1-x509-cms-foundations.md) | Build ASN.1, X.509 and CMS on the RustCrypto formats crates | Accepted; choice of generation and of `x509-ocsp` and `x509-tsp` superseded by [ADR-0025](0025-build-phase-1-on-der-0-8.md) |
+| [0011](0011-asn1-x509-cms-foundations.md) | Build ASN.1, X.509 and CMS on the RustCrypto formats crates | Accepted; choice of generation and of `x509-ocsp` and `x509-tsp` superseded by [ADR-0025](0025-build-phase-1-on-der-0-8.md); encoding and decoding of the CMS structures superseded by [ADR-0034](0034-own-cms-encoding-and-decoding.md) |
 | [0012](0012-certificate-path-validation.md) | Implement certificate path validation in sigillum | Accepted; retrieval through the caller's fetcher during signature creation superseded by [ADR-0026](0026-public-api-conventions.md) |
 | [0013](0013-dss-oracle-command-line-tool.md) | Run DSS through a purpose-built command-line tool | Accepted |
 | [0014](0014-test-pki-and-corpus.md) | Generate the test PKI and corpus, and verify them independently | Accepted |
@@ -63,7 +63,7 @@ When the lead maintainer accepts an ADR directly, without a *Proposed* stage, th
 | [0022](0022-x509-cert-structures-for-test-crls.md) | Build test CRLs from x509-cert structures only | Accepted |
 | [0023](0023-validation-policy-of-the-dss-oracle.md) | Validation policy of the DSS oracle | Accepted; list of deltas and version of the aligned policy superseded by [ADR-0033](0033-fail-name-constraint-violations-in-the-aligned-policy.md) |
 | [0024](0024-bounded-decoding-of-untrusted-input.md) | Bounded decoding of untrusted input | Accepted; move of `check_der` to `sigillum-pki` superseded by [ADR-0025](0025-build-phase-1-on-der-0-8.md) |
-| [0025](0025-build-phase-1-on-der-0-8.md) | Build phase 1 on the der 0.8 generation | Accepted |
+| [0025](0025-build-phase-1-on-der-0-8.md) | Build phase 1 on the der 0.8 generation | Accepted; use of `cms` in the library crates (rule 2, and rule 4 and the Consequences where they concern `cms`) superseded by [ADR-0034](0034-own-cms-encoding-and-decoding.md) |
 | [0026](0026-public-api-conventions.md) | Set the conventions of the public signing API | Accepted |
 | [0027](0027-jades-alongside-cades.md) | Develop JAdES alongside CAdES and PAdES | Accepted |
 | [0028](0028-classify-refused-certificate-encodings.md) | Classify refused certificate encodings as malformed or not supported | Accepted |
@@ -72,4 +72,5 @@ When the lead maintainer accepts an ADR directly, without a *Proposed* stage, th
 | [0031](0031-post-quantum-backend-crates.md) | Use the RustCrypto crates for ML-DSA and ML-KEM, and choose the SLH-DSA crate before stage C | Proposed |
 | [0032](0032-ascii-case-of-name-comparison.md) | Compare distinguished names by the ASCII case of RFC 5280, section 7.1 | Accepted |
 | [0033](0033-fail-name-constraint-violations-in-the-aligned-policy.md) | Fail name constraint violations in the aligned policy of the DSS oracle | Accepted |
+| [0034](0034-own-cms-encoding-and-decoding.md) | Encode and decode CMS structures with sigillum's own code | Accepted |
 
