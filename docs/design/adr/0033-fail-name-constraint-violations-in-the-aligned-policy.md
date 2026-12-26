@@ -1,6 +1,6 @@
 # ADR-0033: Fail name constraint violations in the aligned policy of the DSS oracle
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-23
 - **Issue:** #311
 
@@ -22,7 +22,7 @@ ADR-0023 already speaks of a "fifth delta", in its paragraph on the differences 
 2. **Version 2.** As ADR-0023 requires of a change to the deltas, the aligned policy takes version 2. `summary.json` names it `aligned-2`, and the simple report of DSS names it "sigillum aligned policy 2, from" followed by the name of the policy of DSS. `sigillum-testpki verify --dss` and `sigillum-oracle` require summaries of version 2.
 3. **Supersession.** This record supersedes, in ADR-0023, the list of deltas, which gains delta 5, and the version of the aligned policy, which becomes 2. The rest of ADR-0023 stays in force. The "fifth delta" that ADR-0023 mentions is the `id-kp-OCSPSigning` requirement described in the Context, which was never added; the numbering here is that of the deltas that `AlignedPolicy` applies.
 
-On acceptance, the status line of ADR-0023 and its row in the index become *Accepted; list of deltas and version of the aligned policy superseded by ADR-0033*, and ADR-0023 receives a dated note that names this record, as rule 6 of the [ADR process](README.md) describes. Until then, ADR-0023 is unchanged.
+The status line of ADR-0023 and its row in the index read *Accepted; list of deltas and version of the aligned policy superseded by ADR-0033*, and ADR-0023 has a dated note that names this record, as rule 6 of the [ADR process](README.md) describes.
 
 ## Alternatives considered
 

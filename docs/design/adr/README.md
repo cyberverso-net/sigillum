@@ -61,7 +61,7 @@ When the lead maintainer accepts an ADR directly, without a *Proposed* stage, th
 | [0020](0020-accepted-advisories-der-0-7.md) | Accepted advisories on the der 0.7 generation | Accepted; rule 4 superseded by [ADR-0025](0025-build-phase-1-on-der-0-8.md) |
 | [0021](0021-x509-cert-builder-for-test-certificates.md) | Assemble test certificates with the x509-cert builder only | Accepted |
 | [0022](0022-x509-cert-structures-for-test-crls.md) | Build test CRLs from x509-cert structures only | Accepted |
-| [0023](0023-validation-policy-of-the-dss-oracle.md) | Validation policy of the DSS oracle | Accepted |
+| [0023](0023-validation-policy-of-the-dss-oracle.md) | Validation policy of the DSS oracle | Accepted; list of deltas and version of the aligned policy superseded by [ADR-0033](0033-fail-name-constraint-violations-in-the-aligned-policy.md) |
 | [0024](0024-bounded-decoding-of-untrusted-input.md) | Bounded decoding of untrusted input | Accepted; move of `check_der` to `sigillum-pki` superseded by [ADR-0025](0025-build-phase-1-on-der-0-8.md) |
 | [0025](0025-build-phase-1-on-der-0-8.md) | Build phase 1 on the der 0.8 generation | Accepted |
 | [0026](0026-public-api-conventions.md) | Set the conventions of the public signing API | Accepted |
@@ -71,5 +71,5 @@ When the lead maintainer accepts an ADR directly, without a *Proposed* stage, th
 | [0030](0030-openssl-as-post-quantum-oracle.md) | Use OpenSSL and known-answer vectors as the oracle for the post-quantum stages | Accepted |
 | [0031](0031-post-quantum-backend-crates.md) | Use the RustCrypto crates for ML-DSA and ML-KEM, and choose the SLH-DSA crate before stage C | Proposed |
 | [0032](0032-ascii-case-of-name-comparison.md) | Compare distinguished names by the ASCII case of RFC 5280, section 7.1 | Accepted |
-| [0033](0033-fail-name-constraint-violations-in-the-aligned-policy.md) | Fail name constraint violations in the aligned policy of the DSS oracle | Proposed |
+| [0033](0033-fail-name-constraint-violations-in-the-aligned-policy.md) | Fail name constraint violations in the aligned policy of the DSS oracle | Accepted |
 

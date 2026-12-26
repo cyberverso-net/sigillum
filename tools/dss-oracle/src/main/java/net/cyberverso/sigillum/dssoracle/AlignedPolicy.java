@@ -21,9 +21,9 @@ import java.util.List;
 
 /**
  * The aligned validation policy of ADR-0023, with the delta and the version
- * that ADR-0033 proposes. It is built at run time from the default policy
- * that DSS ships in {@code dss-policy-jaxb}, which is not copied into the
- * repository, and applies five deltas. Deltas 1, 2 and 4 set parameters that
+ * of ADR-0033. It is built at run time from the default policy that DSS
+ * ships in {@code dss-policy-jaxb}, which is not copied into the repository,
+ * and applies five deltas. Deltas 1, 2 and 4 set parameters that
  * ETSI EN 319 102-1 V1.4.1 leaves to the validation policy. Deltas 3 and 5
  * set to FAIL checks that RFC 5280, section 6.1, requires and that DSS
  * exposes as policy levels:
