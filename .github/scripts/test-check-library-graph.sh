@@ -33,6 +33,10 @@ stand_in curve25519-dalek 5.0.0
 stand_in curve25519-dalek 5.1.0
 stand_in curve25519-dalek 5.1.0-rc.0
 stand_in ed25519-dalek 2.2.0 "curve25519-dalek = { path = \"../curve25519-dalek-4.1.3\" }"
+stand_in cms 0.3.0-rc.2 "der = { path = \"../der-0.8.3\" }"
+stand_in cms 0.2.3 "der = { path = \"../der-0.7.10\" }"
+stand_in cmsx 1.0.0
+stand_in signer 1.0.0 "cms = { path = \"../cms-0.3.0-rc.2\" }"
 
 dep() { printf '%s = { path = "%s/deps/%s-%s" }' "$1" "$scratch" "$1" "$2"; }
 
@@ -79,7 +83,7 @@ $(dep der 0.8.3)" "[dependencies]
 $(dep elliptic-curve 0.13.8)
 $(dep der 0.7.10)"
 expect 0 "the der 0.8 generation in the library, der 0.7 in a tooling crate" \
-  "No library crate depends on crypto-bigint 0.5, der 0.7 or curve25519-dalek below 5.1 (1 crate checked: lib)."
+  "No library crate depends on crypto-bigint 0.5, der 0.7, curve25519-dalek below 5.1 or cms (1 crate checked: lib)."
 
 workspace "[dependencies]
 $(dep crypto-bigint 0.5.5)" ""
@@ -140,7 +144,7 @@ workspace "[dependencies]
 $(dep curve25519-dalek 5.1.0)" "[dependencies]
 $(dep ed25519-dalek 2.2.0)"
 expect 0 "curve25519-dalek 5.1 in the library, 4 in a tooling crate" \
-  "No library crate depends on crypto-bigint 0.5, der 0.7 or curve25519-dalek below 5.1"
+  "No library crate depends on crypto-bigint 0.5, der 0.7, curve25519-dalek below 5.1 or cms"
 
 workspace "[dependencies]
 $(dep curve25519-dalek 5.0.0)" ""
@@ -153,6 +157,27 @@ expect 1 "curve25519-dalek 4 through ed25519-dalek 2 in the library" "lib depend
 workspace "[dependencies]
 $(dep curve25519-dalek 5.1.0-rc.0)" ""
 expect 1 "a release candidate of curve25519-dalek 5.1.0 in the library" "lib depends on curve25519-dalek v5.1.0-rc.0"
+
+# ADR-0034, decision 1: cms only in the tests of sigillum-cms.
+workspace "[dev-dependencies]
+$(dep cms 0.3.0-rc.2)" ""
+expect 0 "cms in the tests of a library crate only" \
+  "No library crate depends on crypto-bigint 0.5, der 0.7, curve25519-dalek below 5.1 or cms"
+
+workspace "[dependencies]
+$(dep cms 0.3.0-rc.2)" ""
+expect 1 "cms in the library" "lib depends on cms v0.3.0-rc.2" "ADR-0034"
+
+workspace "[build-dependencies]
+$(dep signer 1.0.0)" ""
+expect 1 "cms through another crate, as a build dependency" \
+  "lib depends on cms v0.3.0-rc.2"
+
+workspace "[dependencies]
+$(dep cmsx 1.0.0)" "[dependencies]
+$(dep cms 0.2.3)"
+expect 0 "a crate named like cms in the library, cms 0.2 in a tooling crate" \
+  "No library crate depends on crypto-bigint 0.5, der 0.7, curve25519-dalek below 5.1 or cms"
 
 if [ "$failures" -ne 0 ]; then
   echo "$failures case(s) failed." >&2
