@@ -1,0 +1,6 @@
+[her]
+n = "6"
+[[artefact]]
+dss-divergence = { entry = "DIV", indication = "INDETERMINATE", sub-indication ="" }
+links = { issuer = "pi/root", }
+notes = { issue = [] }

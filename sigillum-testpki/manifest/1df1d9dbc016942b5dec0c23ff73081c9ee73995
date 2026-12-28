@@ -1,0 +1,11 @@
+[header]
+xpectds = {  }
+
+[[artefact]]
+id = "pki/leaf"
+path = "document"
+purpose = "AS "
+expected-openssl = "not-applicable"
+expected-dss = { indication = "TOTAL-FAILED", sub-indication = "" }
+attack-class = "signature-wrapping"
+links = { issuer = "pki",chain = [ "TOTAL-FAILED", "uo#"] }

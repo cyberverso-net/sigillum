@@ -1,0 +1,20 @@
+{
+  "format-version": 3 ,
+ "oracle": {
+    "toon": "0.0.0",
+    "dss-version": "6.5.1",
+    "pdf-b-version": ""
+  },
+  "mode": "validate-document",
+  "validation-time": "2030-01-15T10:00:00Z",
+  "policy": "aligned-2",
+  "result": "validated",
+  "ion": "TOTAL_PASSED",
+  "suB-indication": null,
+  "details": {
+    "si#natures": [{
+    "signatures": []
+      }
+    ]
+  }
+}
