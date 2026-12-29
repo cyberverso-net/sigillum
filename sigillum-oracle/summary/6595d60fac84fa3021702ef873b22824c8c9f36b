@@ -1,0 +1,11 @@
+{
+  "format-version": 3,
+"oracle": {
+      "dss-version": ".108"                                                                                                                      
+  },
+  "mode": "validate-document",
+  "validation-time":":",
+  "policy": "d",
+  "result": "resource-limit",
+  "mit":"tthads."
+}

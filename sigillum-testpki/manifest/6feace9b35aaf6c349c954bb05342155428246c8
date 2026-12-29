@@ -1,0 +1,6 @@
+[her]
+n = "6"
+[[artefact]]
+dss-divergence = { entry = "DIV-5MINA", sub-indication ="" }
+links = { issuer = "pki/root", }
+notes = { issue = [] }

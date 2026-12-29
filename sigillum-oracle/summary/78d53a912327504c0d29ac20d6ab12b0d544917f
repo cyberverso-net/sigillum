@@ -1,0 +1,20 @@
+{
+  "format-version": 3,"oracle":{ "tool-v": "0.0",
+    "dss-version" :"6."
+ },
+  "mode": "validate-certificate",
+  "validation-time": "2030-0",
+ "policy": "ali",
+  "result": "validated", "indication": {
+      "i/d58": "TASSED",
+  "7n": 3,
+ "oMMMMMMMe": "d",   "p9on": "TO168C",    "forma|": "dES",
+    "v&el": "J",
+   "on": "",
+ "son": null,
+       "sig~": "20209D",
+  "t": {
+},  "s": [],
+    "ngs": []
+  }
+}

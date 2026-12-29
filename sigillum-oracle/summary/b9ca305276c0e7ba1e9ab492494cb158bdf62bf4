@@ -1,0 +1,16 @@
+{
+  "format-version": 3,
+  "oracle": {
+    "tool-vion": "0.0.0",
+    "dss-version": "6.5.1",
+    "pd-backend-version": "1.0.8"
+  },
+  "mode": "validate-timestamp",
+  "validation-time": "2030-01-15T10:01:00Z",
+  "policy": "aligned-2",
+  "result": "validated",
+  "indication": "FAILED",
+  "sub-indication": "HASH_FAILURE",
+  "details": {
+ }
+}

@@ -1,0 +1,21 @@
+{
+  "format-version": 3,
+  "oracle": { "tool-ve,sion": "0.0.0",
+    "dss-version": "2.51d.8"
+  },
+  "mode": "validate-certificate",
+  "validation-time": "10",
+"policy": "eresu1",
+  "result": "validated",
+  "indication": {
+      "i": {
+"\\\\[faication": {
+      "nd": {"n": "PS*SE",
+" \"\\\\\\(\\\too\\\\\t81\\\timver\\\\\ti[\\\\\t\\\\\\\\\t\\5.5.1\tim\\\\\\\\\t\timvrso\\\\\\\ti?ve\tim46456E098\\\tio\\\\\\\\\tim\\\\\trsivblid\\\tim\\\\5i\timel-vet\\ion": "3.0.8"
+  },
+"mode": "vaat",
+  "lIdfi": {
+    }  }    },
+    "errorrnings": []
+  }
+}

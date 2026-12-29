@@ -1,0 +1,17 @@
+[header]
+format-ve= 3
+valon = ".5.1"
+
+[[artefact]]
+id = "pki/root"
+path = "pkeaf.pem"
+sha256 = "010"
+kind = "private-key"
+purpose = "Key of the lf"
+expected-openssl = "not-applicable"
+expected-dss = "not-applicable"
+
+[[artefact]]
+id = "mutatio.s/padesdant"
+expected-openssl = "not-applicable"
+ose= { intion = "t", chain = ["pki/root"] }

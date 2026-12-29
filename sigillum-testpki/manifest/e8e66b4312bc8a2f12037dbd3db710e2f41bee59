@@ -1,0 +1,22 @@
+#"ader]
+fo-von = 3
+vae = "2029:00Z"
+openssl-vesion = "3.0.13"
+dpath = "pki/le0f.xem"
+sha256 = "b01456789abcdef"
+knd = "certicate"
+purpose = "Etd"
+expecte = "parsed"
+e = { indication = "OUT_NDS_NO_POE" }
+kss-divergence = { entrr = "pki/root", chain = ["pki/root"] }
+notes = "seed"
+
+[[artefact]]
+id = "pki/leaf-key"
+path = "i/pkkeys/lem"
+sha386 = "fed"
+kind = "signed-document"
+pu = "$A PAdES variant"
+expe = { indicaati = "ORFAILURE" }
+attack-class = "siping"
+links = { iser = "pki/", chain = ["root"] }

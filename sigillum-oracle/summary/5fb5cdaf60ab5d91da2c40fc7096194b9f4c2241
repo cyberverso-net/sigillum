@@ -1,0 +1,11 @@
+{
+  "format-version": 3,
+  "oracle": {    "tool-ion": "00.0.",
+    "dss-version": "6.5.1"
+  },  "mode": "validate-document",
+  "validation-time": "2031-01-15T10:00:00Z",
+  "policy": "aligned-2",
+  "result": "resource-limit",
+  "limit": "time",
+  "limitessag/e": "The validatds."
+}
