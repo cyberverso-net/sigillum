@@ -68,9 +68,15 @@ A queued merge does not change the pull request branch. The independent review o
 
 The checks "Developer Certificate of Origin" and "Verified commit signatures" read the commits of a pull request. In a merge group they pass without checking its commits, as `.github/workflows/ci.yml` states. The merge group holds commits that the queue creates, not the contributor's commits, and those were already checked on the pull request before it could be queued. The ruleset on `main` still requires a verified signature on every commit that reaches `main`.
 
-The checks "Test (macos-latest)" and "Mobile targets" need a macOS runner, whose capacity on GitHub is limited. In a merge group they pass on an Ubuntu runner without running, so that a merge group never waits for a macOS runner. They ran on macOS on the pull request before it could be queued, and they run again on macOS on `main` after the merge. A failure that only the combination with `main` causes on macOS is therefore found on `main`, after the merge. The maintainer checks the runs of `main` every week. A failed run caused by infrastructure, such as a runner not assigned or a registry or GitHub API error, and followed by a green run of the same workflow, is recorded by the maintainer with its cause and needs no bug. The maintainer opens a bug for a failed run that repeats or has no explanation. The Linux and Windows tests still run on every merge group.
-
 Every workflow that reports a required check has the `merge_group` trigger. A check that is not reported for a merge group blocks the queue until the status check timeout. A new required check therefore needs the trigger, and it must not depend on a `paths` filter, before it is added to the ruleset.
+
+## macOS
+
+The jobs "Test (macos-latest)" and "Mobile targets" need a macOS runner, whose capacity on GitHub is limited. They are in `.github/workflows/macos.yml` and run on push to `main` and weekly, not on pull requests or in the merge queue, and they are not required checks (#332). On pull requests and in the merge queue, "Mobile targets (Linux)" checks the iOS and Android targets on an Ubuntu runner, and the Linux and Windows tests run on every pull request and merge group.
+
+Before a merge, the author runs the commands of the Tests gate of [quality-gates.md](quality-gates.md#automated-gates), `cargo test --workspace --all-features --exclude sigillum-oracle` and `cargo test -p sigillum-oracle`, on macOS on the tree of the pull request head, and the pull request states the result. A change that cannot affect macOS, such as one confined to documentation, says so instead, with the reason. A contributor without a macOS machine states it in the pull request, and the run on `main` is then the check. For a Dependabot pull request, which states no such run, the run on `main` is the check. A change to `.github/workflows/macos.yml` is also run on its work branch through manual dispatch (`gh workflow run macos.yml --ref <branch>`), and the pull request names the run. A failure on macOS is therefore found before the merge, or on `main` after it.
+
+The maintainer checks the runs of `main` and the scheduled runs every week. A failed run caused by infrastructure, such as a runner not assigned or a registry or GitHub API error, and followed by a green run of the same workflow, is recorded by the maintainer with its cause and needs no bug. The maintainer opens a bug for a failed run that repeats or has no explanation. This applies to the macOS runs as to any other.
 
 ## Definition of Done
 
@@ -103,7 +109,7 @@ Versions follow Semantic Versioning. Before 1.0, minor versions may contain brea
 
 ## Dependency updates
 
-Dependabot proposes version updates weekly, as configured in `.github/dependabot.yml`. Its pull requests pass the same checks as any other.
+Dependabot proposes version updates weekly, as configured in `.github/dependabot.yml`. Its pull requests pass the same checks as any other; for the run on macOS, the run on `main` is the check ([macOS](#macos)).
 
 | Entry | Groups | Review |
 | --- | --- | --- |

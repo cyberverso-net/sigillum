@@ -1,20 +1,21 @@
 name: Mobile targets on Linux
 
 # Checks the library crates for the iOS and Android targets on an Ubuntu
-# runner. Proposed in #313 as the required check for pull requests in
-# place of the job "Mobile targets" of ci.yml, which checks the same
-# targets on macOS, so that a pull request need not wait for a macOS
-# runner. `cargo check` compiles without linking. At the time of #313, no
-# crate of the library graph for these targets compiled C or called the
-# Apple SDK or the Android NDK in a build script, so neither is installed;
-# a crate that later needs them would make this job fail, not pass.
+# runner. Since #313 and #332 it is the required check for pull requests
+# and the merge queue, so that neither waits for a macOS runner. The job
+# "Mobile targets" of macos.yml checks the same targets on macOS on push
+# to main and weekly. `cargo check` compiles without linking. At the
+# time of #313, no crate of the library graph for these targets compiled
+# C or called the Apple SDK or the Android NDK in a build script, so
+# neither is installed; a crate that later needs them would make this
+# job fail, not pass.
 
 on:
   push:
     branches: [main]
   pull_request:
-  # The check is proposed as a required check, and the merge queue does
-  # not merge a group until every required check is reported for it.
+  # This workflow reports a required check. The merge queue does not merge
+  # a group until every required check is reported for it.
   merge_group:
     types: [checks_requested]
 

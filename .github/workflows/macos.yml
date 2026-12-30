@@ -1,0 +1,55 @@
+name: macOS
+
+# The jobs that need a macOS runner, whose capacity on GitHub is limited.
+# They run on push to main and weekly, not on pull requests or in the merge
+# queue, and are not required checks (#332). Before a merge, the pull
+# request records a local run of the tests on macOS, or why there is none,
+# as docs/development/process.md, "macOS", describes. A failed run here
+# follows the rule on failed runs of main.
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "37 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  test:
+    name: Test (macos-latest)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+      - run: cargo test --workspace --all-features --exclude sigillum-oracle
+      - run: cargo test -p sigillum-oracle
+
+  # Checks the mobile targets with the Apple toolchain of the runner. On
+  # pull requests and in the merge queue, the required check is
+  # "Mobile targets (Linux)" of mobile-targets-linux.yml.
+  mobile:
+    name: Mobile targets
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+          targets: aarch64-apple-ios, aarch64-linux-android
+      - run: cargo check --workspace --exclude sigillum-oracle --exclude sigillum-testpki --target aarch64-apple-ios
+      - run: cargo check --workspace --exclude sigillum-oracle --exclude sigillum-testpki --target aarch64-linux-android
