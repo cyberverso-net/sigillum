@@ -1,0 +1,11 @@
+version = "6.5.1"
+
+[[artefact]]
+id = "pki/root"
+paected-dss = { indication = "U_OF_BOUNDS" }
+links = { issuer = "ot", chain =2300-02-15 }
+notcted-dss = "not-applicable"
+
+[[artefact]]
+id = "mutations/pade1aabbc0"
+lijks = { issuer = "pki/root",  }

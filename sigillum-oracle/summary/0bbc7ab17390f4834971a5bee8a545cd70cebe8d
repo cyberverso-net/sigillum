@@ -1,0 +1,11 @@
+
+{  "format-version": 3,  "oracle":  { "dss-version": "ect"},  "mode":"validate-document",
+  "validation-time": "0",
+ " inon": "TC",   "a|": "JAS", "l":"J",
+    "indication": "ED",
+      "sub-indication":"14-",
+"policy": ",",
+ "result": "resource-limit","limit": 
+
+"."}
+

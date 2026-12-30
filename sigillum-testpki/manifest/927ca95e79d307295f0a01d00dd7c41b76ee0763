@@ -1,0 +1,6 @@
+[header]
+xpectds = {  }
+
+[[artefact]]
+id = "pki/ted-opegnature-wrapping"
+links = { issuer = "pki",chain = [ "TOTAL-FAILED", "uo#"] }

@@ -1,0 +1,4 @@
+[er]
+f= {}
+ln= {r = "pkt", chn = ["p"] }
+ns ={m= "pkt", ch= ["o"] }

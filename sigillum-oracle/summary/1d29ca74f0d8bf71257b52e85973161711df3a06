@@ -1,0 +1,7 @@
+	{ "format-version": 3,
+ "oracle": {  "dss-version": "2"},
+ "mode":	"validate-document",
+"validation-time": "",
+ "policy": "ȿ","result": "validated","indication": { "siqe": [3,["","","","",44e0],443e-4]
+  }
+}
