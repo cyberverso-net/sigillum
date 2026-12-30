@@ -16,7 +16,8 @@ Closes #
 - [ ] Changelog fragment added under `changelog.d/`, or not needed (reason given above)
 - [ ] Commits signed off
 - [ ] Maven dependency licences checked against `tools/dss-oracle/README.md`, or `tools/dss-oracle/pom.xml` unchanged
+- [ ] Tests run on macOS on the tree of the pull request head, with the result below; or the change cannot affect macOS, with the reason; or no macOS machine is available, and the run on `main` is the check ([process.md](https://github.com/cyberverso-net/sigillum/blob/main/docs/development/process.md#macos))
 
 ## Quality report
 
-<!-- Coverage of changed code, mutation score, fuzzing time per target, differential test results. Justify any shortfall. -->
+<!-- Coverage of changed code, mutation score, fuzzing time per target, differential test results, and the result of the run on macOS. Justify any shortfall. -->

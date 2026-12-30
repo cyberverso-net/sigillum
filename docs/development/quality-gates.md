@@ -8,10 +8,10 @@ Every change must pass the gates below before it is merged. Continuous integrati
 | --- | --- | --- |
 | Formatting | `cargo fmt --all --check` | No differences |
 | Linting | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | No warnings |
-| Tests | `cargo test --workspace --all-features --exclude sigillum-oracle` and `cargo test -p sigillum-oracle` | All pass on Linux, macOS and Windows. In the merge queue the macOS entry relies on the pull request and on the run on `main`, as [process.md](process.md#merging-through-the-merge-queue) describes |
+| Tests | `cargo test --workspace --all-features --exclude sigillum-oracle` and `cargo test -p sigillum-oracle` | All pass on Linux, macOS and Windows. Linux and Windows run on every pull request and merge group; macOS runs on `main` and weekly, with a local run on macOS before the merge where [process.md](process.md#macos) requires one, and otherwise the run on `main` as the check |
 | Documentation | `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` | No warnings; every public item documented |
 | Minimum Rust version | `cargo check --workspace --all-features --all-targets` with the declared `rust-version` | Builds, including tests and benchmarks |
-| Portability | `cargo check` for `wasm32-unknown-unknown`, `aarch64-apple-ios`, `aarch64-linux-android` | Builds. In the merge queue the iOS and Android targets, checked on macOS, rely on the pull request and on the run on `main`; WebAssembly is checked on every merge group |
+| Portability | `cargo check` for `wasm32-unknown-unknown`, `aarch64-apple-ios`, `aarch64-linux-android` | Builds. On every pull request and merge group, the iOS and Android targets are checked on Linux ("Mobile targets (Linux)") and WebAssembly is checked; the iOS and Android targets are also checked on macOS on `main` and weekly ([process.md](process.md#macos)) |
 | Dependencies | `cargo deny check` | No licence, advisory or source violations |
 | Dependency audits | `cargo vet --locked` | Every third-party dependency is covered by an audit or a recorded exemption, as described below |
 | Sign-off | DCO check | Every commit of the pull request signed off. In the merge queue the check relies on the pull request, as described in [process.md](process.md#merging-through-the-merge-queue) |
@@ -28,7 +28,7 @@ Every change must pass the gates below before it is merged. Continuous integrati
 | Development image (when its inputs change, and weekly) | `tools/dev-image/run.sh tools/dev-image/smoke.sh` on `linux/amd64` and `linux/arm64`, then a build of `tools/dss-oracle` without network | The image builds, every download matches its recorded digest, each tool is the version of `versions.env`, and Maven needs no network |
 | Differential tests | `cargo test -p sigillum-oracle --features dss` in `differential.yml` on Linux, with Java and Maven, running `tools/dss-oracle` without network | Pass: every artefact of the corpus that DSS processes gives its expected result, or the result of its recorded divergence, and two runs of the whole corpus give the same `summary.json`, byte for byte |
 
-The `dss` feature of `sigillum-oracle` is excluded from the cross-platform test job, which tests `sigillum-oracle` with its default features only.
+The `dss` feature of `sigillum-oracle` is excluded from the cross-platform test jobs, which test `sigillum-oracle` with its default features only.
 
 Each required check runs on the pull request and again on the merge group in the merge queue, except where the table says otherwise. [process.md](process.md#merging-through-the-merge-queue) describes the queue.
 
