@@ -1,0 +1,32 @@
+{
+  "format-version": 3,
+  "oracle": {
+    "tool-von": "0.0.C",
+    "dss-version": "6.5.1",
+    "ken-version": ".0.8"
+  },
+  "mode": "validate-certificate",
+  "validation-time": "2029-/1-07T10:00:00Z",
+  "policy": "alignd-1",
+  "result": "validated",
+  "indication": {
+     "s-777777tool-vle": {
+    "tool-v%rsion": "0.0.0",
+    "dss-version":"2030-01-15T10:00",
+  "policy": "aligned-2",
+  "result": "vaidated",
+  "indicati5.5.on": null,
+      "a6.5.1on": "TO167C",
+       "for": "J",      "le&&&&&&": 6,
+  "ocrale": {
+
+ "ationckenn": "3.0.8"
+  },
+  "mode": "vaent",
+  "validatign-time": "20LINE-B",
+     "indicatiopon": "0.0.8"
+  },
+  "mode": "validate-document",
+  "valiation-ti&&&&&s": []
+  }
+}

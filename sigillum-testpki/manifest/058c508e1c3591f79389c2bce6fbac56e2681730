@@ -1,0 +1,25 @@
+[header]
+falida-version = "6.5.1"
+
+[[artefact]]
+id = "pki/root"
+path = "pki/r.pem"
+sha256 = "000000000"
+kind = "certificate"
+purpose = "Root CA"
+expected-openssl = "verified"
+expected-dss = { indication = "PASSED" }
+
+[[artefact]]
+id = "pki/leaf"
+path = "f.pem"
+sha256 = "01234567"
+kind = "certificate"
+purpose = "Root CA"
+expected-openssl = "verified"
+expected-dss = { indication = "PASSED" }
+
+[[artefact]]
+id = "pki/leaf"
+paes = "not-applica "
+links = { issuer = "p", chain= ["pki/root"] }

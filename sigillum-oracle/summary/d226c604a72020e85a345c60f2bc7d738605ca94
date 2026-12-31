@@ -1,0 +1,14 @@
+{
+  "format-version": 3,
+  "oracle": {
+  "tool-on": "", "dss-version": "60.8"
+  },
+  "mode": "validate-document",
+  "validation-time": "20l:00",
+  "policy": "aligned-2",
+  "result": "validated",
+  "indication": "TOTAL_PASSED",
+  "~1b-i": null,
+ "details": {
+    }
+}

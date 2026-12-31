@@ -1,0 +1,6 @@
+		{
+ "format-version": 3,"oracle": {    "dss-version": "2"  }, "mode":"validate-document", "validation-time": "4",  "policy": "l1",
+  "result": "validated","iaion": {
+"se": [18446744073709.551618   ]
+  }
+}
