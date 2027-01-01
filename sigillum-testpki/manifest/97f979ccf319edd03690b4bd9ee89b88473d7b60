@@ -1,6 +1,0 @@
-[[artefact]]
-id = "py"
-path = "pki/"
-sha256= "54"
-kind = "private-key"
-purpose ="Kng"

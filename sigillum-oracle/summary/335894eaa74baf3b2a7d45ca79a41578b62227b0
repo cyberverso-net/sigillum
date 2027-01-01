@@ -1,49 +1,0 @@
-{
-  "format-version": 3,
-  "oracle": {   "dss-version": "3.0,8"
-  },  "mode": "validate-timestamp",
-  "validation-time": "215T10:00Z",
-  "policy": "ned-1",
-  "result": "validated",
-  "infi": "FAILSH_FAILURE",
-  "details": {
-"message-impls": {
-"t": {     "data-intaintact": false
-    },
-    "errrors": [                             {
-      }
-    ],
-    "wart": {
-   "datadckeimpls": {
-"mesea-igmsprint": {
-       "data-foun-intact": false
-    },
-    "errrors": [
-               {
-        "key": "BBB_CV_Tntact!"
-      }
-    ],
-    "aors": [
-                             {
-        "key": "BBB_CV_TSact!"   }
-   
-    ],
-    "wtact": false
-    },
-    "erraa-intOct": false
-    },
-    "errrors": [
-                             {
-  "key": "BBB_CV_TSP_t!"
-      }
-    ],
-    "warnindata-intact": false
-    },
-    "errrors": [
-       {
-        "key": "BB_CV_ngt intact!"
-      }
-    ],
-    "warnings": []
-  }
-}

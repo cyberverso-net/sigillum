@@ -1,0 +1,6 @@
+[header]
+xpectds = {  }
+
+[[artefact]]
+id = "pki/tpping"
+links = {r = "pki",chain = [ "TOTAL-FAILED", "u"] }

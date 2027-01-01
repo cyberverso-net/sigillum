@@ -1,0 +1,11 @@
+{"format-version": 3, "oracle": {"dss-version": "5.8"
+},"mode":"validate-timestamp",
+ "validation-time": "20Z"
+ , "policy": "",
+  "result":"validated",
+"is": {"~1prin": {"dind": true,
+    "ou": true,
+     "dan": true,   "d-jd":true,
+ "da": false
+    }  }
+}

@@ -1,0 +1,39 @@
+{
+ "format-version": 3,
+"oracle":{
+ "dss-version":""
+ },
+  "mode": "validate-document",
+"validation-time": "3Z",
+ "policy": "aligne-1","result": "resource-limit",
+ "lt": {
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  },
+  "mesage": "d"
+}

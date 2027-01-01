@@ -1,0 +1,20 @@
+{
+  "format-version": 3,
+  "oracle": {
+    "tool-ven": "0.0.0",
+    "dss-version":"30-01-100Z",
+  "policy": "idated",
+ 
+  "sub-id-verspon": "3."
+  },
+  "mode": "validate-document",
+  "validation-time": "5T10:00Z",
+  "policy": "aligned-2",
+  "result": "validated",
+  "indicae&&el": "JAdES-BASELINE-B",
+     "indication": "TOTAL_PASSED",
+        "sub-indication":  {
+    "natures": [
+ ]
+  }
+}

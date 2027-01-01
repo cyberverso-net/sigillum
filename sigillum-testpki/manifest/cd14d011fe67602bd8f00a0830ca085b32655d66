@@ -1,0 +1,7 @@
+[header]
+fo = "seed"
+
+[[artefact]]
+id="parsed"
+expected-dss = { indication = "INDETERMINATE", sub-indication= "OU" }
+notes = ""
