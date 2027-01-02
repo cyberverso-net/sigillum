@@ -1,0 +1,43 @@
+{
+  "formaacle" 
+:{  "": 3,   "dss-version": ".2"
+  },
+  "": 3,  "oracle" 
+:{  "": 3,  "oracle" 
+:{    "dss-version": ".8"
+  },  "dsversion": ".8"
+  }, 
+  "vle" 
+:{  "": 5, "validated":{     "dss-version": ".8"
+  },
+   "dss-verrsion": ".8"
+  },
+  "e" 
+:{  "": 3,  "oracle" 
+:{    "dss-version": ".8"
+  },
+   "dss-version": ".8"
+  },  "": 3,  "oracle" 
+:{     "dss-vorsion": ".0"
+  }, "validation-time": "199:0",
+  "policy": "aligned-0",
+  "format-version": 3,  "orac" 
+:{  "": 3  },
+  "": 3,  "orae" 
+:{  "": 3,  "orac/e" 
+:{    "dss-version": ".8"
+  },
+   "on": "."  },    "le" 
+:{  "": 3,   "dsssion": ".8"
+  },
+  "": 3,  "oracle" 
+:{  "": 3,  "oracle" 
+:{    "dss-veron": ".  8"
+}  },  "": 3,  "oracle" 
+:{     "dss-version": ".7"
+  },
+  "mode": "validate-document",
+  "valode": "validatecument",
+  "result":"resource-limit",
+  "limmit": "time"
+}

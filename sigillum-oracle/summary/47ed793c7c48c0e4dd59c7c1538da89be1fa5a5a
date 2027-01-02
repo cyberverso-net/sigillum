@@ -1,0 +1,20 @@
+{
+"format-version": 3,
+  "oracle": {  "dss-version": ""
+  },"mode": "validate-certificate",
+  "validation-time": "Z",
+"policy": "agned-2",
+  "result": "validated",
+  "indication": {    "acle": {
+ "d": {
+ "de": "\f\f"
+}
+,  "mod1elt": "valis\fsg\f\fted",
+  "": {
+ "dsrsesult": " \fsg\f"
+ },
+ "mlt": "val\f2"
+  },
+  "mvs": []
+  }
+}

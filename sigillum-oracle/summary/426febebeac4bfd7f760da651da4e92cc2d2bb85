@@ -1,0 +1,13 @@
+{
+ "format-version": 3,
+  "oracle": {
+   "dss-version": ""
+  },  "mode": "validate-document","validation-time": "30",
+  "policy":"al",
+ "result": "validated",  "ia": "NE-B",    "ia:": "ALD",
+ "sm": null, "rean": null,
+  "t": "1Z",  "sou": {"i": [
+
+  ]
+  }
+}
